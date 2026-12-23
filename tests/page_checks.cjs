@@ -1,0 +1,574 @@
+// Runs the page's own scripts in a small simulated page. test_hub.py starts it when Node.js is installed.
+//     node tests/page_checks.cjs
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+let issues = 0, count = 0;
+function check(name, good, evidence) {
+  count++;
+  if (!good) issues++;
+  console.log(good ? 'PASS ' : 'ISSUE', name, JSON.stringify(evidence));
+}
+
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.style = { setProperty(name, value) { this[name] = value; } };
+    this.dataset = {};
+    this.children = [];
+    this.text = this.value = '';
+    this.hidden = this.disabled = this.isConnected = false;
+    this.offsetWidth = 0;
+    const classes = new Set();
+    this.classList = {
+      add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x),
+      toggle: (x, on) => on ? classes.add(x) : classes.delete(x)
+    };
+  }
+  set className(v) { v.split(' ').forEach(this.classList.add); }
+  set textContent(v) { this.text = v; this.children = []; }
+  get textContent() { return this.text + this.children.map(x => x.textContent ?? x).join(''); }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.text = ''; this.children = nodes; }
+  get firstElementChild() { return this.children[0]; }
+  get lastElementChild() { return this.children.at(-1); }
+  setAttribute(k, v) {
+    (this.attributes ||= {})[k] = v;
+    if (k === 'id') this.id = v;
+    if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v);
+  }
+  removeAttribute() {}
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  contains() { return false; }
+  focus() {}
+}
+
+const taskId = '123456789abc';
+const setup = { mode: 'solo', members: ['a'], folder: 'project', edit: true, rounds: 1, models: {}, summary: '' };
+function page() {
+  const nodes = new Map(), calls = [];
+  const select = s => {
+    if (!nodes.has(s)) nodes.set(s, new Element(s));
+    return nodes.get(s);
+  };
+  for (const id of ['#help', '#folderButton', '#relay', '#rowMenu', '#flowButton']) select(id).append(new Element('child'));
+  const document = {
+    hidden: true, querySelector: select, querySelectorAll: () => [],
+    documentElement: new Element('html'), body: new Element('body'),
+    createElement: t => new Element(t), createElementNS: (_, t) => new Element(t),
+    getElementById: k => select('#' + k), addEventListener() {}
+  };
+  const transport = { reply: async () => ({id: taskId}) };
+  const sandbox = {
+    document, Intl, Blob, URL, crypto:require('node:crypto'), navigator: { language: 'en' }, location: { hash: '' },
+    matchMedia: () => ({ matches: false }), setTimeout() {}, clearTimeout() {}, setInterval() {},
+    addEventListener() {}, ResizeObserver: class { observe() {} },
+    fetch: async (url, init) => {
+      const body = init.body ? JSON.parse(init.body) : undefined;
+      calls.push({ url, body });
+      const data = await transport.reply(url, body);
+      return { ok: true, json: async () => data };
+    }
+  };
+  vm.createContext(sandbox);
+  const run = source => vm.runInContext(source, sandbox);
+  for (const file of ['web/text.js', 'web/said.js', 'web/motion.js', 'web/app.js', 'web/work.js', 'web/track.js', 'web/actions.js', 'web/start.js']) {
+    vm.runInContext(read(file), sandbox, { filename: file });
+  }
+  run("confirmation = async () => true");
+  run("state = { unlocked:true, channels:[], running:[], usage:0, problems:[], members:['A','B','C'].map(n => ({ id:n.toLowerCase(), name:n, models:[], kind:n==='C'?'api':'cli', can_edit:n!=='C', connected:true })) }");
+  const go = async id => { sandbox.location.hash = '#' + id; await run('draw()'); };
+  function restore(row) {
+    sandbox.row = row;
+    run("open=row; location.hash='#'+row.id; delete forms[row.id]; refresh()");
+  }
+  const form = () => JSON.parse(run('JSON.stringify(form())'));
+  run("memory.set('guide', '1'); $('#text').value='example'; refresh()");
+  return { run, go, form, restore, calls, select, transport };
+}
+
+function languages() {
+  const { run } = page();
+  const keys = run('Object.keys(TEXT.en).join()');
+  for(const language of ['en','zh','ko','ja']) {
+    const sample=run("T=TEXT."+language+"; limitRow({name:'7 days',value:21,length:604800,period:79,resets_at:'2026-12-28T00:00:00Z',runs_out:1798000000,mood:'critical'},true).textContent");
+    check('Usage forecast and early discussion label in '+language,!!sample && run("typeof T.endDiscussionEarly==='string' && typeof T.early==='function'"),sample);
+  }
+  for (const l of ['zh', 'ko', 'ja']) check('Same entries in ' + l, run(`Object.keys(TEXT.${l}).join()`) === keys, l);
+  check('Every message has three translations', run('SAID.every(r => r.length === 4 && r.slice(1).every(x => typeof x === "string" && x))'), run('SAID.length'));
+  check('No part of a message gets lost', run('SAID.every(r => (r[0].source.match(/(?<!\\\\)\\((?!\\?:)/g) || []).length === new Set(r[1].match(/\\$\\d/g)).size && r.slice(2).every(x => new Set(x.match(/\\$\\d/g)).size === new Set(r[1].match(/\\$\\d/g)).size))'), 'counts');
+  run("lang = 'zh'; T = TEXT.zh");
+  const pools=run("quotaGroups({rows:[{name:'Claude & GPT · 5 hours',kind:'percent',at:2,mood:'fine'}, {name:'Gemini: 7 days',kind:'percent',mood:'critical'}, {name:'Claude & GPT: 7 days',kind:'percent',mood:'watch'}, {name:'Claude & GPT: 5 hours',kind:'percent',at:1,state:'gone'}]})");
+  check('Independent quota cards use the correct warnings and keep newer readings', pools.length===2 && pools[0].family==='Gemini' && pools[0].mood==='critical' && pools[1].mood==='watch' && pools[1].rows.length===2 && pools[1].rows[0].at===2,JSON.stringify(pools));
+  check('Localized quota labels and currency',run("say('Claude & GPT · 5 hours')==='Claude & GPT · 5 小时' && say('Balance (CNY)')==='余额（CNY）' && say('7 days')==='7 天'"),'labels');
+  run("lang = 'ja'; T = TEXT.ja");
+  check('A message is translated and its details stay', run("say('Codex stopped with exit code 1\\nmore <b>text</b>')") === 'Codex は終了コード 1 で停止しました\nmore <b>text</b>', run("say('Codex stopped with exit code 1')"));
+  check('Unknown messages stay as they are', run("say('Something new')") === 'Something new', 'ok');
+  for (const [system, want] of [['ko-KR', 'ko'], ['ja', 'ja'], ['zh-TW', 'zh'], ['fr-FR', 'en'], ['en-GB', 'en']]) check('Computer language ' + system, run(`navigator.language = '${system}'; pickLang()`) === want, want);
+}
+
+async function controls() {
+  languages();
+  for (const lang of ['en', 'zh', 'ko', 'ja']) {
+    const { run, select, calls } = page();
+    run("lang='" + lang + "'; T=TEXT[lang]; words()");
+    run("$('#mode').onchange({target:{value:'compare'}}); $('#recipients').lastElementChild.onclick()");
+    run("$('#options').lastElementChild.lastElementChild.onchange({target:{value:'c'}})");
+    run("$('#recipients').lastElementChild.onclick(); $('#recipients').children[2].lastElementChild.onclick()");
+    const label = select('#note').textContent;
+    await run('sendNow()');
+    const { members, summary } = calls.at(-1).body;
+    check('Conclusion recipient visible or cleared (' + lang + ')',
+      !summary || members.includes(summary) || label.includes('C'), {label, members, summary});
+  }
+  {
+    const { run, form, go, transport, calls, select } = page();
+    run("$('#folder').oninput({target:{value:'project'}}); $('#access').onchange({target:{value:'1'}})");
+    await run('sendNow()');
+    transport.reply = async () => ({id:taskId, title:'Example', status:'done', updated:10, setup, messages:[]});
+    await go(taskId);
+    await go('');
+    check('Fresh composer defaults to read-only', !form().edit, form());
+    await go(taskId);
+    run("state.members[0].connected=false; refresh(); $('#text').value='a follow-up'; $('#text').oninput({target:$('#text')})");
+    const before = calls.length;
+    if (!select('#send').disabled) await run('sendNow()');
+    const body = calls.length > before ? calls.at(-1).body : null;
+    check('Disconnect does not transfer edit access', !body?.edit || body.members[0] === 'a', body);
+  }
+  {
+    const { run, transport, select } = page();
+    let resolve;
+    transport.reply = () => new Promise(r => { resolve = r; });
+    const sending = run('sendNow()');
+    await new Promise(r => setImmediate(r)); // The request is on its way.
+    run("$('#text').value='new draft'; $('#text').oninput({target:$('#text')})");
+    resolve({id:taskId});
+    await sending;
+    check('Typing during send preserves the new draft',
+      select('#text').value === 'new draft' || run("drafts['']") === 'new draft',
+      { current: select('#text').value, draft: run("drafts['']") ?? null });
+  }
+  {
+    const { run, transport, select, go } = page();
+    let resolve;
+    transport.reply = async url => {
+      if (url === '/api/quota/refresh') return new Promise(r => { resolve = r; });
+      if (url.startsWith('/api/quota')) return { members: [] };
+      if (url === '/api/tasks/' + taskId) return {id:taskId, title:'Example', status:'done',
+        updated:10, setup, messages:[{id:1, turn:1, who:'user', role:'task', status:'done', text:'Example task'}]};
+      throw Error('Unexpected call ' + url);
+    };
+    await go('usage');
+    const button = select('#view').firstElementChild.children[0].children[2];
+    const pending = button.onclick({currentTarget:button});
+    await go(taskId);
+    const before = select('#view').textContent;
+    resolve([]);
+    await pending;
+    await run('draw()');
+    const after = select('#view').textContent;
+    check('Late usage result keeps the task on screen', after === before, {before, after, active:run('key()')});
+  }
+  {
+    const { run } = page();
+    let error;
+    try { run("state.members[0].name='   '; refresh()"); } catch (e) { error = e.message; }
+    check('Blank display name renders safely', !error, error ?? 'ok');
+    const tree = run("markdown('Ordinary <b>sample</b> **bold**')");
+    const children = tree.firstElementChild.children.map(x => x.tag || x);
+    check('Simple HTML-looking sample stays text', children[0] === 'Ordinary <b>sample</b> ', children);
+  }
+  {
+    const { run, form, restore, calls, select } = page();
+    restore({ id: taskId, status: 'done', setup });
+    run("put(0,'b')");
+    check('The choice stays when someone else does the work', form().edit && form().members[0] === 'b', form());
+    run("$('#access').onchange({target:{value:''}}); put(0,'a'); put(0,'b')");
+    check('Read-only stays as well', !form().edit, form());
+    run("$('#access').onchange({target:{value:'1'}})");
+    check('It can be allowed', form().edit, form());
+    run('drawDock()');
+    check('The permission is short and its scope is in the tooltip', select('#access').children.map(o=>o.textContent).join()===run('[T.readOnly,T.allowEdit].join()') && select('#access').title===run('T.canEdit') && select('#folderButton').lastElementChild.textContent.endsWith(run('T.allowEdit')), select('#access').title);
+    run("state.members[1].connected=false; refresh(); $('#text').value='x'; canSend()");
+    check('Someone who dropped out blocks sending', select('#send').disabled && select('#note').textContent.includes('B') && form().members[0] === 'b', select('#note').textContent);
+    run("put(0,'a'); $('#text').value='x'; canSend()");
+    check('Picking someone else allows it again', !select('#send').disabled && form().edit, form());
+    run("state.members[0].can_edit=false; refresh()");
+    check('Someone who did not pass the file test only reads', !form().edit && form().allow, form());
+    run("state.members[0].can_edit=true; $('#access').onchange({target:{value:'1'}})");
+    await run('sendNow()');
+    check('Allowed work is sent', calls.at(-1).body.edit === true && calls.at(-1).body.members[0] === 'a', calls.at(-1).body);
+  }
+}
+
+async function second() {
+  {
+    const { run, form, select } = page();
+    run("state.members.forEach((m, i) => { m.connected = i < 1; }); setMode('review')");
+    const before = form().members.length;
+    run("state.members[1].connected = true; refresh(); $('#text').value='x'; canSend()");
+    check('A new form takes someone who connected later', before === 1 && form().members.length === 2 && !select('#send').disabled, form().members);
+  }
+  {
+    const { run, restore, calls } = page();
+    run("state.members[0].models = ['m1', 'm3']");
+    restore({ id: taskId, status: 'done', setup: { ...setup, models: { a: 'gone' } } });
+    run("$('#text').value='x'");
+    await run('sendNow()');
+    check('A removed model is not sent', !calls.at(-1).body.models.a, calls.at(-1).body.models);
+  }
+  {
+    const { run } = page(); // This page has no localStorage at all.
+    run("memory.set('key', 'k')");
+    check('The key survives without storage', run("memory.get('key')") === 'k', 'ok');
+  }
+}
+
+// Models, workflows, parallel work and the round limit
+async function newer() {
+  const lists = { choices: [{ id: '', name: '', efforts: ['low', 'high'] }, { id: 'big', name: 'Big', efforts: ['high'] }], default: ['big', 'high'], listed: [] };
+  {
+    const { run, calls } = page();
+    run(`state.members[0].choice = ${JSON.stringify(lists)}; refresh()`);
+    await run('sendNow()');
+    check('The default model and effort are sent', calls.at(-1).body.models.a === 'big' && calls.at(-1).body.efforts.a === 'high', calls.at(-1).body);
+    run("$('#text').value='x'; form().models.a = ''; form().efforts.a = 'low'; refresh()");
+    await run('sendNow()');
+    check('A choice for one task wins', calls.at(-1).body.models.a === '' && calls.at(-1).body.efforts.a === 'low', calls.at(-1).body);
+    run("$('#text').value='x'; form().models.a = 'big'; form().efforts.a = 'low'; refresh()");
+    await run('sendNow()');
+    check('An effort the model lacks is not sent', calls.at(-1).body.efforts.a === '', calls.at(-1).body.efforts);
+  }
+  {
+    const { run, calls } = page();
+    run(`state.members[0].choice = ${JSON.stringify(lists)}`);
+    await run("modelCard(state.members[0]); modelMenus('a', ['big', ''], (model, effort) => 0); [...function* find(n) { if (n?.id === 'usual-effort-a') yield n; for (const c of n?.children || []) yield* find(c); }(modelCard(state.members[0]))][0].onchange({ target: { value: 'high' } })");
+    const sent = calls.find(c => c.url?.includes('models/choose'))?.body;
+    check('A new default effort is saved with its model', sent?.model === 'big' && sent?.effort === 'high', sent || calls.at(-1));
+  }
+  {
+    const { run, calls, form, select } = page();
+    run("setMode('review'); form().milestones = true; form().rounds = 0; refresh()");
+    check('Step by step starts with five rounds', select('#count').textContent.includes('22'), select('#count').textContent);
+    await run('sendNow()');
+    check('Step by step is sent', calls.at(-1).body.milestones === true && calls.at(-1).body.rounds === 5, calls.at(-1).body);
+    run("setMode('parallel'); form().folder = 'project'; $('#access').onchange({target:{value:'1'}})");
+    check('An API can’t change files in parallel work', !form().edit && form().members.length === 3, form());
+    run("choose('c'); $('#access').onchange({target:{value:'1'}})");
+    check('Parallel work with files is allowed for workers who passed', form().edit && form().members.join() === 'a,b', form());
+    run("choose('c')");
+    check('A new worker has to be allowed again', !form().edit, form());
+  }
+  {
+    const { run, calls, select, form } = page();
+    run("setMode('custom'); $('#text').value = 'x'; refresh(); canSend()");
+    check('An example workflow starts read-only', form().steps.length === 3 && !form().steps.some(s => s.edit) && !select('#send').disabled, form().steps);
+    run("form().steps[1].edit = true; refresh()");
+    check('A workflow that changes files needs a folder', select('#send').disabled, select('#note').textContent);
+    const folder = name => run(`$('#folder').oninput({target:{value:'${name}'}}); $('#folder').onchange()`);
+    folder('project');
+    check('The page says who may change files', form().steps[1].edit && select('#note').textContent.includes('A may change files'), select('#note').textContent);
+    await run('sendNow()');
+    const { steps, members } = calls.at(-1).body;
+    check('A workflow is sent with its steps', steps.length === 3 && steps[1].edit && steps[0].task && members.length > 0, calls.at(-1).body);
+    run("setMode('custom'); form().steps[1].edit = true");
+    folder('one');
+    folder('two');
+    check('Another folder has to be allowed again', !form().steps.some(s => s.edit), form().steps);
+  }
+  {
+    const { run, select, restore, calls } = page();
+    restore({ id: taskId, status: 'done', setup });
+    run("$('#text').value='for the old task'; canSend()");
+    const before = select('#send').disabled;
+    run("location.hash = '#aaaaaaaaaaaa'");
+    await run('submit()');
+    run('canSend()');
+    check('Nothing is sent while another task opens', !before && select('#send').disabled && !calls.length, calls);
+  }
+  {
+    const { run, transport, calls } = page();
+    const v = (who, more) => ({ who, kind: 'added', diff: '@@ -0,0 +1 @@\n+x', failed: false, ...more }), file = (name, more, ...versions) => ({ name, used: null, collide: false, unseen: false, versions, ...more });
+    const pack = approved => ({ id: 3, folder: 'p', approved, left: [], files: [file('constructor', {}, v('a')), file('ok.txt', {}, v('a')), file('half.txt', {}, v('a', { failed: true })), file('long.txt', { unseen: true }, v('a'))] });
+    transport.reply = async () => pack(true);
+    run('openSheet = (title, body) => { sheetBody = body; }; var sheetBody');
+    await run(`reviewChanges('${taskId}')`);
+    const go = () => run('sheetBody.at(-1).lastElementChild'), button = { disabled: false };
+    await go().onclick({ currentTarget: button });
+    check('Only finished and reviewed files are picked beforehand', Object.keys(calls.find(c => c.url.endsWith('/use')).body.picks).join() === 'constructor,ok.txt', calls);
+    check('The change keeps its number', calls.find(c => c.url.endsWith('/use')).body.id === 3, 'ok');
+    check('A changed line that looks like a header is shown', run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new\\n\\\\ Line endings').children.length") === 4 , run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new').textContent"));
+  }
+  {
+    const { run } = page();
+    check('Dates and lengths', run("T.dur(2, 5, 0)") === '2 d 5 h' && run('dur(5400)') === '1 h 30 min', run('dur(5400)'));
+    check('Two days back is a valid range', run("range = {kind:'days', days:2}; span()[1] - span()[0]") === 172801, 'ok');
+  }
+}
+
+async function daily() {
+  const {run, form, select, calls, restore} = page();
+  const checkCode=(name,expr)=>check(name,!!run(expr),expr);
+  run("var q={id:20,body:[{question:'one',options:['a','b']},{question:'two',options:[]}]}, part=(box,i)=>box.children[i].children, box=n=>questionBox({id:'t',status:'running'},n||q)");
+  run("var first=box(); part(first,1)[2].children[0].onchange(); part(first,2)[1].value='text'; part(first,2)[1].oninput(); var again=box()");
+  checkCode('A3 selection survives refresh',"part(again,1)[2].children[0].checked && !part(again,1)[1].children[0].checked && part(again,2)[1].value==='text'");
+  checkCode('A3 answers stay with the right question',"var other=box({...q,id:21}); part(other,2)[1].value==='' && !part(other,1)[2].children[0].checked");
+  run("var press=n=>n.children.at(-1).lastElementChild.onclick()");
+  await run('press(again)');
+  check('A chosen option is sent',calls.at(-1).body.answers.join()==='b,text',calls.at(-1));
+  run("var third=box({...q,id:22}); part(third,1)[1].children[0].onchange(); part(third,1)[3].value='my own'; part(third,1)[3].oninput(); part(third,2)[1].value='x'; part(third,2)[1].oninput()");
+  checkCode('Typing takes the place of the option',"!part(third,1)[1].children[0].checked");
+  await run('press(third)');
+  check('My own answer is sent',calls.at(-1).body.answers.join()==='my own,x',calls.at(-1));
+  run("var fourth=box({...q,id:23}); part(fourth,1)[3].value='draft'; part(fourth,1)[3].oninput(); part(fourth,1)[1].children[0].onchange(); part(fourth,2)[1].value='x'; part(fourth,2)[1].oninput()");
+  await run('press(fourth)');
+  check('An option picked later counts and the text stays',calls.at(-1).body.answers.join()==='a,x' && run("part(fourth,1)[3].value==='draft'"),calls.at(-1));
+  calls.length=0;
+  checkCode('D1 model fallback', "modelName('a','')===T.ownModel && modelName('a','listed')==='listed'");
+  checkCode('D2 default folder never grants editing', "memory.set('defaultFolder','demo');blank().folder==='demo' && !blank().edit");
+  checkCode('D2 clear default folder', "memory.set('defaultFolder','');!blank().folder");
+  checkCode('Changing modes keeps the choice and comparing only reads', "form().allow=true;setMode('review');var a=form().edit;setMode('compare');var b=form().edit;setMode('solo');a&&!b&&form().edit");
+  checkCode('A new conversation starts read-only', "form().allow=true;refresh();delete forms[''];refresh();!form().edit");
+  checkCode('C2 ordinary drafts', "safeDraft('a draft') && !safeDraft('password: test') && !safeDraft('sk-abcdefghijklmnopqrstuv')");
+  checkCode('C4 Markdown', "markdown('|a|b|\\n|---|---|\\n|1|2|\\n> q\\n---\\n- [x] item').children.map(x=>x.tag).join()==='div,blockquote,hr,ul'");
+  run("var tree=n=>typeof n==='string'?n:n.tag+(n.children.length?'('+n.children.filter(x=>x!=='').map(tree).join(' ')+')':n.textContent?':'+n.textContent:'')");
+  const shape=text=>run('tree(markdown('+JSON.stringify(text)+'))').replace(/\s+/g,' ');
+  check('A list inside a list keeps the numbers of the outer one',shape('1. a\n   - b\n   - c\n\n2. d')==='div(ol(li(a ul(li(b) li(c))) li(d)))',shape('1. a\n   - b\n   - c\n\n2. d'));
+  check('A list goes back out by more than one level',shape('- a\n  - b\n    - c\n- d\n1. e')==='div(ul(li(a ul(li(b ul(li(c))))) li(d)) ol(li(e)))',shape('- a\n  - b\n    - c\n- d\n1. e'));
+  check('A numbered list goes on after a code block',run("markdown('1. a\\n   ```\\n   x\\n   ```\\n2. b').children.map(n=>n.tag+(n.attributes?.start||'')).join()")==='ol,pre,ol2',shape('1. a\n   ```\n   x\n   ```\n2. b'));
+  check('Emphasis is no multiplication',shape('2*3*4 and *this*')==='div(p(2*3*4 and em(this)))',shape('2*3*4 and *this*'));
+  const link=text=>run("(()=>{const out=[];const go=n=>{if(typeof n==='string')return;if(n.tag==='a')out.push(n.attributes.href);n.children.forEach(go)};go(markdown("+JSON.stringify(text)+"));return out.join(' ')})()");
+  check('Only web links become links',link('[a](https://e.com/x_(1)) https://e.com/y. (https://e.com/z)')==='https://e.com/x_(1) https://e.com/y https://e.com/z' && link('[a](javascript:alert(1)) [b](file:///c:/x) data:text/html,x `https://e.com` [c](/api/tasks)')==='',link('[a](https://e.com/x_(1)) https://e.com/y. (https://e.com/z)'));
+  const began=Date.now(); for(const odd of ['[','*a ','`a','[a](https://e.com/(','- '])run('inline('+JSON.stringify(odd.repeat(20000))+')');
+  check('Odd answers do not freeze the page',Date.now()-began<1500,Date.now()-began);
+  check('A named link shows its site',/bank\.com \(evil\.com\)/.test(run("markdown('[bank.com](https://evil.com/a)').textContent")),run("markdown('[bank.com](https://evil.com/a)').textContent"));
+  const parts=run("paragraphs('# T\\n\\nfirst\\n\\n---\\n\\n```\\na\\n\\nb\\n```\\n- x\\n- y')");
+  check('Parts keep code whole and headings with their text',parts.length===4 && parts[0]==='# T\n\nfirst' && parts[1]==='```\na\n\nb\n```',parts);
+  checkCode('A question counts only while the task runs',"asks({status:'running',pending:[1]}) && asks({status:'running',waiting:1}) && !asks({status:'running',pending:[],waiting:1}) && !asks({status:'done',waiting:1})");
+  checkCode('A failed task is not a failed test',"statusName('failed')===T.taskFailed && T.taskFailed!==T.failed && statusName('done')===T.done");
+  checkCode('C4 malformed table stays text', "markdown('a|b\\n---|q').children[0].tag==='p'");
+  checkCode('A11 export author, role, timestamp and source', "var exported=taskMarkdown({title:'demo',setup:{members:['a']},messages:[{id:1,who:'b',started:10,role:'review',info:{reviewed:[9]},text:'result'}]});exported.includes('B') && exported.includes('review') && exported.includes('1970-01-01') && exported.includes('↩ #9')");
+  checkCode('A11 export error without source', "var failedMd=taskMarkdown({title:'demo',setup:{members:['a']},messages:[{id:2,who:'a',role:'answer',started:10,error:'failed call'}]});failedMd.includes('failed call') && !failedMd.includes('↩')");
+  checkCode('C5 HTML and SVG download only', "!canPreview({name:'page.html',size:5}) && !canPreview({name:'page.svg',size:5}) && canPreview({name:'log.txt',size:10})");
+  checkCode('A9 no queue for dropped member', "relaySteps({setup:{mode:'compare',members:['a','b'],dropped:['b']},messages:[],status:'running'}).length===1");
+  checkCode('A7 restored proposal available', "keptAnswers({setup:{members:['a','b']},messages:['a','b','b'].map((who,i)=>({who,role:'answer',status:'done',turn:i}))}).length===2");
+  run(`function proposalCard(dropped) {
+    const card=el('article'), body=el('div'), meta=el('div');
+    card.querySelector=()=>body;
+    body.querySelector=()=>meta;
+    body.insertBefore=node=>body.append(node);
+    replyTools({id:'compare-test',status:'done',setup:{mode:'compare',members:['a','b'],dropped}},
+      {who:'a',id:18,role:'answer',status:'done',text:'sample'},card);
+    return {card, tools:body.firstElementChild.children, menu:meta.lastElementChild.children};
+  }
+  var keptCard=proposalCard([]), greyCard=proposalCard(['a']);`);
+  checkCode('A7 three proposal controls', "keptCard.tools.map(b=>b.textContent).join() === [T.continueWith,T.dropIt,T.fold].join()");
+  checkCode('A7 secondary actions in settings', "keptCard.menu.map(b=>b.textContent).join() === [T.copyAnswer,T.forkHere,T.annotate,T.askAbout,T.inspect,T.saveReply].join()");
+  checkCode('A7 restore replaces drop on a grey card', "greyCard.card.classList.contains('dropped') && greyCard.tools[0].disabled && greyCard.tools[1].textContent===T.restoreProposal && !greyCard.tools[1].disabled");
+  checkCode('A7 preserve last proposal', "proposalCard(['b']).tools[1].disabled && !keptCard.tools[1].disabled");
+  checkCode('B15 cumulative keeps unsampled decline', "chartPoints({points:[[1,7],[3,8]]},true,[{at:3,values:{a:[8,3]}},{at:2,values:{a:[5,-2]}},{at:1,values:{a:[7,null]}}],'a').at(-1)[1]===2");
+  checkCode('B16 no interpolation after a gap', "chartPoints({points:[[1,3],null,[2,1]]},true)[1]===null");
+  checkCode('B13 empty source list', "tasks=[{id:'x',title:'one'}];importCard('x',()=>{}).children.length===1");
+  checkCode('C3 fold control created for long user message', "var card=el('article'), box=el('div');card.querySelector=()=>box;box.insertBefore=x=>box.append(x);replyTools({id:'test',status:'done'},{who:'user',id:42,status:'done',text:'x'.repeat(501)},card);box.children[0].children.length===2");
+  await run("box.children[0].lastElementChild.onclick()");
+  checkCode('C3 fold preference saved', "card.classList.contains('folded') && memory.get('fold-test-42')==='1'");
+  await run("box.children[0].lastElementChild.onclick()");
+  checkCode('C3 expand clears preference', "!card.classList.contains('folded') && memory.get('fold-test-42')==='0'");
+  checkCode('C3 no fold for brief user message', "box.replaceChildren();replyTools({id:'test',status:'done'},{who:'user',id:43,status:'done',text:'x'},card);box.children[0].children.length===1");
+  checkCode('C6 explicit system default', "commonTheme()==='light'");
+  checkCode('C2 secret replaces the prior draft', "rememberDraft('a','keep');rememberDraft('a','token: test');memory.get('draft-a')===''");
+  checkCode('A7 overlap', "similar(grams('same paragraph'),grams('same paragraph!'))&&!similar(grams('different'),grams('text'))");
+  checkCode('A7 selection with blank lines', "paragraphs('\\n\\na\\n\\nb').length===2 && !paragraphs('').length");
+  checkCode('Image links keep a clickable label', "var imageLabels=new Map();answerText('[View original](C:/generated/demo.png)',[{id:'im',name:'demo.png',image:true}],imageLabels)==='demo.png' && imageLabels.get('im')==='View original'");
+  checkCode('C5 unrelated paths stay text', "answerText('[x](file:///else.txt)',[{name:'ok.txt'}]).includes('else.txt')");
+  checkCode('A2 filename in link', "answerText('![x](file:///my%20image.png)',[{name:'my image.png'}])==='my image.png'");
+  checkCode('B15 cumulative, excluding deposits', "chartPoints({points:[[1,9],[2,7],[3,10],[4,6]]},true).at(-1)[1]===6");
+  checkCode('B15 gaps remain gaps', "chartPoints({points:[[1,9],null,[3,6]]},false)[1]===null");
+  checkCode('B6 durations', "elapsed(125)==='02:05' && elapsed(-1)==='00:00'");
+  checkCode('C6 follow system', "memory.set('theme','dark');followTheme().children[0].onchange({target:{checked:true}});memory.get('theme')==='' && commonTheme()==='light'");
+  run("setMode('solo');mention('question@b')");
+  check('C1 emails are ignored',select('#mentions').children.length===0,'no choices');
+  run("mention('@B')");
+  await run("$('#mentions').firstElementChild.onclick()");
+  check('C1 picks member',form().members[0]==='b',form().members);
+  run("setMode('compare');$('#text').value='test';confirmation=async()=>false");
+  await run("sendNow()");
+  check('B10 canceled',!calls.length,calls);
+  run("var asked=0;confirmation=async()=>{asked++;return 'yes'}");
+  await run("authorize(form(),{members:['a','b'],models:{},efforts:{}},[],'example')");
+  await run("authorize(form(),{members:['a','b'],models:{},efforts:{}},[],'example')");
+  checkCode('B10 same operation confirmed once','asked===1');
+  checkCode('B11 retry id', "receipt('api',{text:'same'})===receipt('api',{text:'same'}) && receipt('api',{text:'other'})!==receipt('api',{text:'same'})");
+  checkCode('B13 excludes current task',"tasks=[{id:'x',title:'one'},{id:'y',title:'two'}];importCard('x',()=>{}).children.length===2");
+  checkCode('C3 long messages default to expanded',"!memory.get('fold-test')");
+  check('Closing the window quits, so there is no quit button', !read('web/index.html').includes('id="quit"'), 'index.html');
+  checkCode('A verdict is shown as a label', "var v=verdict({role:'review',status:'done',text:'**CHANGES** LAST: fix a'}); v.label===T.verdicts.changes && v.rest==='fix a'");
+  checkCode('The first point of a review keeps its bullet', "verdict({role:'review',status:'done',text:'CHANGES\\n\\n- one\\n- two'}).rest==='- one\\n- two'");
+  checkCode('A mixed verdict is no approval', "verdict({role:'review',status:'done',text:'APPROVED\\nCHANGES a'}).label===T.verdicts.changes");
+  for(const [text,step,want] of [['APPROVED? No, fix it',0,'changes'],['APPROVED, wait, CHANGES needed',0,'changes'],['APPROVED. No CHANGES needed',0,'passed'],['COMPLETE',0,'changes'],
+    ['APPROVED',2,'stepPassed'],['CONTINUE. Not COMPLETE yet',2,'stepPassed'],['COMPLETE',2,'passed']])
+    checkCode('The label agrees with the hub: '+text+' '+step,"verdict({role:'review',status:'done',info:{step:"+step+"},text:"+JSON.stringify(text)+"}).label===T.verdicts."+want);
+  checkCode('Deep lists cannot break the page',"!!markdown(Array.from({length:3000},(_,i)=>' '.repeat(i*2)+'- x').join('\\n'))");
+  checkCode('An answer keeps its first word', "verdict({role:'answer',status:'done',text:'APPROVED by all'})===null");
+  checkCode('Nothing to decide without an open review', "decision({status:'needs_you',messages:[]})===null && decision({status:'done',outcome:'changes',messages:[]})===null");
+  await lowUsage();
+  checkCode('A9 relay queues future steps', "relaySteps({setup:{mode:'discuss',members:['a','b'],rounds:1},status:'running',messages:[{turn:1,who:'user'}]}).every(x=>x.state==='wait')");
+  checkCode('D6 daily totals together', "dayBars([{row:{days:{'2024-01-02':4}},label:'a'},{row:{days:{'2024-01-02':8}},label:'b'}], '%',{}).textContent.includes('8 %')");
+  checkCode('D6 no daily data', "dayBars([], '%',{}).textContent===T.noReadings");
+  checkCode('B16 no data', "trackTable([],[]).textContent===T.noReadings");
+}
+async function lowUsage() {
+  const {run,transport,calls,form}=page(), soon=new Date(Date.now()+3600e3).toISOString(), past=new Date(Date.now()-3600e3).toISOString();
+  const left=(name,value,resets_at=soon)=>({name,kind:'percent',value,resets_at,at:1,mood:'watch'});
+  let data={settings:{quota_low:20},members:[
+    {id:'a',state:'ready',rows:[left('5 hours',9),left('7 days',60),left('30 days',3,past)]},
+    {id:'b',state:'ready',rows:[left('Gemini: 5 hours',5),left('Claude & GPT: 5 hours',0)]},
+    {id:'c',state:'ready',moods:{amount:'empty'},rows:[{name:'Balance (USD)',kind:'amount',value:0,at:1}]}]};
+  transport.reply=async url=>url.endsWith('/quota')?data:{id:taskId};
+  run("var shownRows=[],answer='yes';confirmation=async(a,rows)=>{shownRows.push(rows);return answer}");
+  const send=async(models='{}')=>{ run('shownRows=[]'); await run("authorize(form(),{members:form().members,models:"+models+",efforts:{}},[],'example')"); return run("shownRows.map(r=>r.map(x=>x.textContent??x).join('|')).join('#')"); };
+  run("setMode('solo');put(0,'a')");
+  check('Without usage readings nothing is asked',await send()==='' && !calls.some(c=>c.url.endsWith('/quota')),calls);
+  run("state.members.forEach(m=>m.quota='ready')");
+  let text=await send();
+  check('Low usage is said before sending, limits that began again are not',/5 hours.*9%/.test(text) && !/7 days|30 days/.test(text),text);
+  check('The same reminder comes once per task',await send()==='','silent');
+  calls.length=0; run("warned.clear();shownRows=[];answer=false;$('#text').value='x'"); await run('sendNow()');
+  check('A task for one assistant gets the reminder too',run('shownRows.length')===1 && !calls.some(c=>c.url.endsWith('/tasks')),calls);
+  run("answer=false;put(0,'c')");
+  check('An empty balance is said',/Balance/.test(await send()) && /Balance/.test(await send()),'again after cancelling');
+  run("answer='yes';location.hash='';put(0,'a')"); await run('sendNow()');
+  check('A new task remembers the reminder it was sent with',run("warned.get('"+taskId+"')?.size===1 && !warned.has('')"),run('[...warned.keys()]'));
+  run("open=null;location.hash='';put(0,'b')");
+  text=await send("{b:'Gemini 3 Pro'}");
+  check('Only the limit of the chosen model counts',/Gemini · 5 hours.*5%/.test(text) && !/GPT/.test(text),text);
+  text=await send("{b:'Claude Opus'}");
+  check('A used up limit is named',/Claude & GPT · 5 hours.*used up/.test(text) && !/Gemini/.test(text),text);
+  run("warned.clear();shownRows=[]");
+  await run("authorize(form(),{steps:[{who:'b',model:'Gemini 3 Pro'},{who:'b',model:'Claude Opus'}]},[],'example')"); text=run("shownRows.map(r=>r.map(x=>x.textContent??x).join('|')).join('#')");
+  check('One assistant with two models is told both limits',/Gemini · 5 hours/.test(text) && /Claude & GPT · 5 hours/.test(text),text);
+  run("warned.clear()"); data.members[1].rows[0].value=80;
+  check('With an unknown model, one low group is no reason to warn',await send("{b:''}")==='','another group has enough');
+  transport.reply=async()=>{throw Error('down')};
+  check('A failed reading never holds up a task',await send()==='','sent');
+  transport.reply=async url=>url.endsWith('/quota')?data:{id:taskId};
+  run("form().folder='project';form().allow=true;swapMember(form(),'b','a')");
+  check('A swap keeps the choice',form().members[0]==='a' && form().edit && run("$('#toast').textContent===T.swapped('A')"),run("$('#toast').textContent"));
+  run("state.members[1].can_edit=false;swapMember(form(),'a','b')");
+  check('A swap says when the new member only reads',!form().edit && run("$('#toast').textContent===T.cantEdit('B')"),run("$('#toast').textContent"));
+  run('state.members[1].can_edit=true');
+  run("setMode('compare');form().members=['a','b'];form().summary='a';swapMember(form(),'a','c')");
+  check('A swap keeps the others and the conclusion',form().members.join()==='c,b' && form().summary==='c',form());
+  run("setMode('custom');form().steps=[{who:'a',task:'1',edit:true},{who:'b',task:'2',edit:true}];swapMember(form(),'a','c')");
+  check('A swap in custom steps changes only that member',form().steps.map(s=>s.who+s.edit).join()==='cfalse,btrue',form().steps);
+  const stuck="{id:'0123456789ab',status:'needs_you',setup:{members:['a'],folder:''},messages:[{turn:2,who:'user'}],stuck:[{who:'a',what:'npm test',times:10}]}";
+  calls.length=0;
+  await run("tick=async()=>{};confirm=()=>true;stuckCard("+stuck+").lastElementChild.lastElementChild.onclick({currentTarget:{}})");
+  check('Going on continues the paused step',calls.some(c=>c.url.endsWith('/resume')),calls);
+  const base="id:'0123456789ab',setup:{members:['a'],folder:''},messages:[{turn:1,who:'user'}]", words=(t)=>run("stuckCard({"+base+","+t+"})?.textContent||''");
+  check('A missing report stops the step',words("status:'needs_you',late:[{who:'a'}],unfinished:[{slot:'a:answer:1',who:'a'}]").startsWith(run("T.lateTitle('A')")) && words("status:'needs_you',late:[{who:'a'}],unfinished:[{}]").includes(run('T.swapOther')),words("status:'needs_you',late:[{who:'a'}]"));
+  check('Twelve hours ask whether to go on',words("status:'needs_you',long:true,unfinished:[]").startsWith(run('T.longTitle')) && !words("status:'needs_you',long:true,unfinished:[]").includes(run('T.swapOther')) && words("status:'done',long:true")==='',words("status:'needs_you',long:true,unfinished:[]"));
+  check('Rounds of one step have a name',run("slotName('a:answer:1~3').includes(T.partTag(3)) && !slotName('a:answer:1').includes(T.partTag(1)) && slotName('a:answer:2').endsWith('2')"),run("slotName('a:answer:1~3')"));
+  const msg=(t)=>run("open={id:'0123456789ab',files:[],messages:[]};message({id:3,turn:1,who:'a',role:'answer',started:1,"+t+"},{id:'0123456789ab',setup:{mode:'solo',members:['a']},messages:[],files:[],status:'done'}).textContent");
+  check('A stage report is marked',msg("status:'done',text:'x',info:{more:true}").includes(run('T.stage(1)')) && msg("status:'done',text:'x',info:{part:2}").includes(run('T.partTag(2)')) && msg("status:'done',text:'x',info:{retry:2}").includes(run('T.retryTag(2)')),msg("status:'done',text:'x',info:{more:true}"));
+  check('The last words of a stopped step stay visible',msg("status:'stopped',text:'half a page',info:{}").includes('half a page') && msg("status:'running',text:'saved note',info:{}").includes('saved note'),msg("status:'stopped',text:'half a page',info:{}"));
+  run("open=null");
+  check('The pause says what was repeated',run("stuckCard("+stuck+").textContent.includes('npm test')") && run("stuckCard({status:'stopped',stuck:[{}]})===null && stuckCard({status:'needs_you',stuck:[]})===null"),'card');
+}
+async function modeSwitches() {
+  {
+    const {run,transport}=page();
+    const v={kind:'added',who:'a',diff:'',failed:false};
+    const sample={id:5,approved:true,folder:'project',left:[],report:null,files:[{name:'ok.py',versions:[v]}]};
+    transport.reply=async url => url.endsWith('/validate') ? {issues:[],checked:1} :
+      url.endsWith('/use') ? {...sample,files:[{...sample.files[0],used:'a'}]} : sample;
+    run('var parts;openSheet=(title,body)=>{parts=body};tick=async()=>{}');
+    await run("reviewChanges('sample')");
+    const checkButton=run('parts[4]'), result=run('parts[5]'), use=run('parts.at(-1).lastElementChild');
+    await checkButton.onclick({currentTarget:checkButton});
+    check('The selection report is visible after a check',result.textContent.includes('1'),result.textContent);
+    const pick=run("parts[2].firstElementChild.firstElementChild.lastElementChild.firstElementChild");
+    pick.onchange({target:{value:''}});
+    check('Changing the selection clears stale results and disables applying',!result.textContent && use.disabled,result.textContent);
+    pick.onchange({target:{value:'a'}});
+    await use.onclick({currentTarget:use});
+    check('Applied changes replace the initial unchanged-project hint',run('parts[0].textContent===T.usedNow(1)') && use.disabled && use.hidden,run('parts[0].textContent'));
+  }
+  {
+    const { run, form, select } = page();
+    run("setMode('discuss'); Object.assign(form(),{rounds:4,anonymous:true,early:true,summary:'c',members:['b','a']});refresh()");
+    check('An early end makes the displayed total a limit', select('#count').textContent==='Up to 9 steps', select('#count').textContent);
+    run("setMode('discuss')");
+    check('Clicking the current mode keeps its settings',form().rounds===4 && form().summary==='c',form());
+    run("setMode('review');form().draft_only=true;refresh()");
+    check('Deferred review lists just the author',!select('#note').textContent.includes('B, A') && select('#note').textContent.includes('Goes to B') && select('#count').textContent==='1 step',select('#note').textContent);
+    run("setMode('parallel'); Object.assign(form(), {milestones:true,rounds:2});refresh()");
+    check('Parallel milestones show a maximum',select('#count').textContent==='Up to 5 steps',select('#count').textContent);
+    run("setMode('solo');put(0,'c');setMode('discuss')");
+    check('Discussion retains participants, rounds, anonymity and writer',form().members.join()==='b,a' && form().rounds===4 && form().early && form().anonymous && form().summary==='c',form());
+    run("setMode('parallel')");
+    check('Parallel run settings stay separate',form().milestones && form().rounds===2 && !form().anonymous && !form().draft_only && !form().edit,form());
+    run("setMode('custom');form().steps[0].edit=true;form().steps[1].task='my task';setMode('review');setMode('custom')");
+    check('A custom draft keeps its text and its choices',form().steps[0].edit && form().steps[1].task==='my task',form().steps);
+    run("form().editFolder='project';setMode('review');form().folder='elsewhere';setMode('custom')");
+    check('Custom steps ask again in another folder',!form().steps[0].edit,form().steps);
+  }
+  {
+    const {run,restore,form,select,calls} = page();
+    restore({id:taskId,status:'done',setup:{...setup,mode:'solo',members:['a'],folder:'project',edit:true}});
+    run("state.members[0].can_edit=state.members[1].can_edit=true;refresh()");
+    check('An opened conversation keeps folder and permission',form().edit && form().folder==='project' && select('#folder').readOnly && !select('#folderButton').hidden,form());
+    run("$('#access').onchange({target:{value:''}});delete forms[open.id];refresh()");
+    check('A choice that was not sent yet survives a reload',!form().edit,form());
+    run("$('#access').onchange({target:{value:'1'}});setMode('compare')");
+    await run("confirmation=async()=>'yes';$('#text').value='x';sendNow()");
+    run("open.setup.edit=false;delete forms[open.id];refresh();if(form().mode!=='solo')setMode('solo')");
+    check('Comparing sends nothing that may edit and forgets nothing',calls.at(-1).body.edit===false && form().edit,calls.at(-1).body);
+    await run("var timesAsked=0;confirmation=async()=>{timesAsked++;return 'skip'};$('#text').value='x';sendNow()");
+    await run("$('#text').value='y';sendNow()");
+    const once=run('timesAsked');
+    await run("delete forms[open.id];form().allow=true;put(0,form().members[0]==='a'?'b':'a');$('#text').value='z';sendNow()");
+    check('Not asking again covers only the people already shown',once===1 && run('timesAsked')===2,[once,run('timesAsked')]);
+  }
+  {
+    const {run,restore,form,select} = page();
+    restore({id:taskId,status:'done',setup:{...setup,mode:'compare',members:['a','b','c'],dropped:['a'],edit:false}});
+    run("setMode('solo'); setMode('compare')");
+    check('Dropped members stay out after switching back',form().dropped.join()==='a' && select('#count').textContent==='2 steps' && !select('#note').textContent.includes('to A'),form());
+    check('Comparison cannot offer an invalid edit grant',select('#access').disabled,select('#access').disabled);
+    run("choose('c');form().dropped=['a','b'];refresh();canSend()");
+    check('Removing the last active proposal cannot send an empty comparison',select('#send').disabled,form());
+  }
+  {
+    const {run,calls} = page();
+    await run("setMode('custom');form().folder='project';form().steps=[{who:'a',task:'one',edit:true}];refresh();var prompted=false;confirmation=async()=>{prompted=true;return false};sendNow()");
+    check('One editable workflow step respects the ordinary confirmation',run('prompted') && !calls.length,calls);
+  }
+  {
+    const {run} = page();
+    run(`var work={mode:'parallel',members:['a','b','c'],milestones:true};
+      var history=[['a','preflight'],['c','answer',1],['b','answer',1],['a','review',1],['b','answer',2],['c','answer',2],['a','review',2]]
+        .map(([who,role,step],id)=>({who,role,info:{step},turn:1,id,status:'done',started:1,ended:2}));
+      var task={id:'mixed',messages:history,status:'done',setup:{mode:'solo',members:['a']},layouts:{1:work}};
+      message=m=>el('article',{},m.role+(m.info.step||''));
+      function order() {return thread(task).children.filter(n=>n.tag==='article'||n.classList?.contains('beside')).map(n=>n.textContent).join('|');}
+      var timeline='preflight|answer1answer1|review1|answer2answer2|review2';
+    `);
+    check('Each milestone has its own grid before the matching review',run('order()===timeline'),run('order()'));
+    run("memory.set('stack','1')");
+    check('Stacking comparisons leaves parallel grids intact',run('order()===timeline'),run('order()'));
+    const queue=run("relaySteps({status:'running',setup:work,messages:history.slice(0,5)}).filter(s=>s.state==='wait').map(s=>s.who).join()");
+    check('The second milestone queues its missing worker and judge',queue==='c,a',queue);
+    const direct=run("relaySteps({status:'running',setup:work,layouts:{2:{mode:'direct',members:['c']}},messages:[{who:'user',turn:2,info:{action:'reply'}},{who:'c',role:'answer',turn:2,status:'running'}]})");
+    check('A direct reply never queues other workers',direct.length===1 && direct[0].who==='c',direct);
+  }
+}
+controls().then(second).then(newer).then(daily).then(modeSwitches).then(() => {
+  console.log(`${count} checks, ${issues} problems`);
+  if (issues) process.exitCode = 1;
+}).catch(e => { console.error(e); process.exitCode = 2; });

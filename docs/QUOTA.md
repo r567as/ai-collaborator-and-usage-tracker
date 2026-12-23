@@ -1,0 +1,120 @@
+# Reading remaining usage
+
+The hub shows what is left and keeps a history. It knows nothing about any provider. Each member gets a small command, a reader, that prints JSON.
+
+## Ask first
+
+Ask for each member, program or API, whether the user wants to see its remaining usage. Explain the details only after a yes. If they don't want it, record that and stop:
+
+```json
+"quota": {"skip": true}
+```
+
+## Then find out whether it is possible
+
+For each member the user said yes to, in this order:
+
+1. **Look for a documented way.** A command, a local interface of the program, or an official usage endpoint for API keys.
+2. **Read the provider's terms** on automated use of that way.
+3. **Test it by hand** and compare the numbers with the tool's own usage screen.
+4. If any step fails, tell the user, record the reason in their language and stop:
+
+```json
+"quota": {"unsupported": "The provider has no permitted way to read this."}
+```
+
+Not acceptable: opening login files, copying tokens or cookies, scraping a web page behind a login, calling hidden endpoints, or guessing from the number of messages sent.
+
+## What a reader prints
+
+```json
+{
+  "windows": [
+    {"name": "5 hours", "left_percent": 62, "resets_at": "2026-01-31T18:00:00+00:00"}
+  ],
+  "balances": [
+    {"name": "Credit", "amount": 12.5, "currency": "USD"}
+  ],
+  "as_of": "2026-01-31T15:20:00+00:00"
+}
+```
+
+- Use `windows` for limits that reset and `balances` for money or credits. One of them is enough.
+- `left_percent` is what is **left**, from 0 to 100. Many tools report what is used, so check.
+- `resets_at` and `as_of` are optional and need a time zone. Use `as_of` when the numbers are older than the call.
+- On failure, print a short reason to standard error and end with a code other than 0. Don't print old or invented numbers.
+
+```json
+"quota": {"command": ["{python}", "{local}/adapters/quota_mytool.py"]}
+```
+
+If the reader needs a key from `local/.env`, add its name next to `command`: `"env": ["MY_KEY"]`. It gets no other key of the hub.
+
+```
+python hub.py quota mytool
+```
+
+The hub runs readers while it is open, and only for connected members: when it starts, on a schedule and shortly before a limit resets, so that the last bit of use is counted. If the hub is opened in the last minute before a reset, it reads right away. If a reading fails, it tries again.
+
+The user can change these settings on the tracking page. They are saved in `local/settings.json`:
+
+```json
+{"quota_auto": true, "quota_minutes": 30, "quota_low": 20, "quota_basis": 0}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `quota_auto` | `false` reads only when the user asks |
+| `quota_minutes` | Time between readings in minutes. The page accepts integers from 5 to 240. Older settings files can still use up to 1440 |
+| `quota_low` | The percentage at which a low usage notice goes out. The page also warns you before you send a task to an assistant at or below it |
+| `quota_basis` | How many recent hours the forecast looks at. `0` means the whole period |
+
+## Separate account histories
+
+Disabling an assistant pauses its readings. The hub keeps existing history. It holds unexpected readings separately until you identify a reset, a plan change, a different account or an ordinary fluctuation. It checks for large changes in percentage or balance, a change in units or a new set of limits. This is a prompt to check, not proof of a new account.
+
+For a different account, choose an existing label or a short new one. Leave out names, email addresses and credentials. Choosing a history in the chart only changes the view and CSV export. Sign in to the provider's program yourself to change the actual account.
+
+The overview groups subscription limits by period and balances by currency. Cumulative decline sums decreases and ignores deposits. Toggle series using the legend. Switch to the daily view to compare observed consumption by local calendar day. Select a point to locate its reading. Markers distinguish confirmed and suspected resets, failed checks and gaps. A long unsampled interval is an inference from timing. The hub cannot tell exactly when a computer was asleep.
+
+## What the tracking page counts
+
+- **Used** is the sum of all drops between two readings. After a reset it starts again, so seven days can add up to more than 100%. Use between the last reading and a reset, or while the hub was closed, may be missing. The page says so when it is.
+- **The forecast** goes on at the pace of the readings so far and compares the end with the next reset. Running out more than 24 hours early is shown as "Running out early", more than 72 hours as "Critical".
+- **A balance** that goes up is listed separately, because it may be a top-up or a refund.
+- **∞** means that a limit was reported before but not this time. A longer limit may still apply.
+
+The history stays in the database in `local/`. The page can export it as CSV.
+
+## What we know
+
+Checked on December 22, 2026. The three readers that come with the hub are set up like this, with `quota_codex.py`, `quota_claude.py` or `quota_agy.py`:
+
+```json
+"quota": {"command": ["{python}", "{hub}/adapters/quota_codex.py"]}
+```
+
+| Tool | Result |
+| --- | --- |
+| **Codex** with a ChatGPT plan | Works. [adapters/quota_codex.py](../adapters/quota_codex.py) asks Codex's own [app-server](https://learn.chatgpt.com/docs/app-server) with `account/rateLimits/read`. It finds the copy inside the Codex desktop app too. If Codex is somewhere else, add its full path as the last item of the command |
+| **Claude Code** with a plan | Works through the [status line](https://code.claude.com/docs/en/statusline), see below. The numbers are as old as the last answer in an interactive session |
+| **Antigravity** with a Google account | Works. [adapters/quota_agy.py](../adapters/quota_agy.py) runs `agy usage --json`, which the [documentation](https://antigravity.google/docs/cli/commands/usage) offers for scripts from version 1.5.22 on. Each group of models has its own limits. Not available with a Gemini API key |
+| **API keys** | Depends on the provider. Look for an official balance or usage endpoint. If there is none, say so and use `unsupported` |
+| **Local models** | `unsupported`, because there is no limit |
+
+### Claude Code
+
+Claude Code hands its status line command the used percentage of the 5 hour and 7 day windows. [adapters/quota_claude.py](../adapters/quota_claude.py) keeps those two numbers and their reset times, nothing else.
+
+This changes the user's Claude Code settings in `~/.claude/settings.json`, so ask first, unless they already said yes during setup. If they already have a `statusLine`, don't replace it. Show them both and let them choose.
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python \"/full/path/to/ai-collaborator-and-usage-tracker/adapters/quota_claude.py\" --statusline"
+  }
+}
+```
+
+After the next answer in an interactive session, `python hub.py quota claude` shows the numbers.

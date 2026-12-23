@@ -1,0 +1,1282 @@
+"""python -m unittest discover -s tests. No AI is called and nothing leaves this computer."""
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # Programs started by the tests leave no cache in the source folder.
+sys.path.insert(0, str(ROOT))
+import hub  # noqa: E402
+from core import access, check, config, copies, engine, lock, models, notes, notify, quota, runner, server, store, window, words  # noqa: E402
+
+FAKE = str(ROOT / "tests/fake_ai.py")
+
+
+def cli(key, mode="ok", **more):
+    row = dict(id=key, name=key.title(), kind="cli", command=["{python}", FAKE, "{access}"], access={"read": [mode]}, timeout=20)
+    row.update(more)
+    return row
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.temp.cleanup)
+        self.old, config.LOCAL = config.LOCAL, Path(self.temp.name).resolve() / "local"
+        self.addCleanup(setattr, config, "LOCAL", self.old)
+        config.LOCAL.mkdir()
+        self.project = Path(self.temp.name).resolve() / "project"
+        self.project.mkdir()
+
+    def members(self, *rows):
+        config.write_json("members.json", {"members": list(rows)})
+        return config.members()[0]
+
+    def connect(self, *rows):
+        for m in self.members(*rows):
+            check.save(m, connected=True, can_edit="edit" in m.get("access", {}), error=None)
+
+
+class ConfigTest(Case):
+    def bad(self, words, **change):
+        with self.assertRaisesRegex(config.ConfigError, words):
+            config.member(dict(cli("one"), **change))
+
+    def test_refuses_unsafe_or_unclear_entries(self):
+        self.bad("list of strings", command="claude -p")
+        self.bad("real key", env={"X": "sk-" + "b" * 30})
+        self.bad("unknown setting", key="x")
+        self.bad("access", command=["claude"])
+        self.bad("id must", id="../x")
+        self.bad("allowed", models=["x; rm"], command=["a", "{access}", "{model}"])
+        for url in ("http://example.com/v1", "https://user:pw@example.com", "ftp://example.com", "https://example.com/?key=1", "https://[bad"):
+            with self.assertRaises(config.ConfigError, msg=url):
+                config.member(dict(id="a", kind="api", style="openai-chat", base_url=url, models=["m"]))
+
+    def test_one_bad_entry_does_not_hide_the_others(self):
+        config.write_json("members.json", {"members": [cli("one"), {"id": "BAD"}, cli("one")]})
+        good, problems = config.members()
+        self.assertEqual([m["id"] for m in good], ["one"])
+        self.assertEqual(len(problems), 2)
+
+    def test_examples_are_valid(self):
+        for row in json.loads((ROOT / "examples/members.json").read_text("utf8"))["members"]:
+            config.member(row)
+
+
+class CheckTest(Case):
+    def test_the_user_can_read_what_a_sandbox_account_writes(self):
+        folder = config.scratch("ai-hub-test-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.assertEqual(list(folder.iterdir()), [])
+        if os.name == "nt":  # (I) marks rights that come from the user's own Temp folder.
+            self.assertIn("(I)", subprocess.run(["icacls", str(folder)], capture_output=True, text=True, errors="replace").stdout)
+
+    def result(self, mode, edit=False, **more):
+        m = self.members(cli("one", mode, **more))[0]
+        return m, *check.check(m, edit)
+
+    def test_a_real_answer_unlocks(self):
+        m, passed, _ = self.result("ok")
+        self.assertTrue(passed)
+        self.assertTrue(check.state(m)["connected"])
+        self.assertFalse(check.state(m)["can_edit"])
+
+    def test_repeating_the_question_does_not_unlock(self):
+        m, passed, _ = self.result("echo")
+        self.assertFalse(passed)
+        self.assertFalse(check.state(m)["connected"])
+
+    def test_a_read_only_mode_that_writes_is_refused(self):
+        _, passed, message = self.result("leaky")
+        self.assertFalse(passed)
+        self.assertIn("read-only", message)
+
+    def test_errors_hide_keys(self):
+        _, passed, message = self.result("fail")
+        self.assertFalse(passed)
+        self.assertIn("exit code 3", message)
+        self.assertNotIn("aaaa", message)
+
+    def test_changed_settings_lock_again(self):
+        m, *_ = self.result("ok")
+        changed = self.members(cli("one", "ok", env={"A": "b"}))[0]
+        self.assertFalse(check.state(changed)["connected"])
+        self.assertTrue(check.state(changed)["changed"])
+        renamed = self.members(cli("one", "ok", name="Other"))[0]
+        self.assertTrue(check.state(renamed)["connected"])
+
+    def test_edit_needs_its_own_test(self):
+        access = {"read": ["ok"], "edit": ["edit"]}
+        m, passed, message = self.result("ok", True, access=access)
+        self.assertFalse(passed)
+        self.assertTrue(check.check(m)[0])
+        self.assertTrue(check.check(m, True)[0])
+        self.assertTrue(check.state(m)["can_edit"])
+        self.assertTrue(check.check(m)[0])
+        self.assertTrue(check.state(m)["can_edit"])
+
+    def test_json_answers(self):
+        self.assertTrue(self.result("json", output="json", answer_path="result.text")[1])
+
+
+class RunnerTest(Case):
+    def test_prompt_is_never_expanded_or_run(self):
+        nasty = 'x" & echo {folder} {model} $(whoami) %PATH% `id`'
+        m = config.member(cli("one", command=["{python}", "-c", "import sys;print(sys.argv[2])", "{access}", "{prompt}"]))
+        self.assertEqual(runner.run(m, nasty, self.temp.name), nasty)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_batch_files_only_get_text_through_stdin(self):
+        bat = self.project / "ai.cmd"
+        bat.write_text("@echo hi\r\n", "utf8")
+        with self.assertRaisesRegex(runner.RunError, "standard input"):
+            runner.run(config.member(dict(cli("one"), command=[str(bat), "{access}", "{prompt}"])), "x & calc", self.temp.name)
+        self.assertEqual(runner.run(config.member(dict(cli("one"), command=[str(bat), "{access}"])), "x", self.temp.name), "hi")
+
+    def test_a_program_in_the_task_folder_is_not_used(self):
+        name = "codexfake.exe" if os.name == "nt" else "codexfake"
+        (self.project / name).write_bytes(b"MZ")
+        old = os.getcwd()
+        os.chdir(self.project)
+        try:
+            self.assertIsNone(config.program("codexfake"))
+        finally:
+            os.chdir(old)
+
+    def test_timeout_stop_and_empty(self):
+        m = config.member(cli("one", "slow"))
+        began = time.monotonic()
+        with self.assertRaisesRegex(runner.RunError, "No answer"):
+            runner.run(m, "x", self.temp.name, timeout=1)
+        stop = threading.Event()
+        threading.Timer(.5, stop.set).start()
+        with self.assertRaises(runner.Stopped):
+            runner.run(m, "x", self.temp.name, stop=stop)
+        self.assertLess(time.monotonic() - began, 12)
+        with self.assertRaisesRegex(runner.RunError, "empty"):
+            runner.run(config.member(cli("one", "empty")), "x", self.temp.name)
+
+    def test_api(self):
+        seen = []
+
+        class Api(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append((self.path, dict(self.headers), body))
+                if body["model"] == "moved":
+                    self.send_response(302)
+                    self.send_header("Location", "/stolen")
+                    self.end_headers()
+                    return
+                code, data = (401, {"error": "bad key " + "k" * 20}) if body["model"] == "bad" else (200, {
+                    "choices": [{"message": {"content": "chat"}}], "content": [{"type": "text", "text": "claude"}]})
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+            def log_message(self, *a):
+                pass
+
+        web = HTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        (config.LOCAL / ".env").write_text("MY_KEY=" + "k" * 20, "utf8")
+        base = dict(id="a", kind="api", base_url=f"http://127.0.0.1:{web.server_port}/v1", key_env="MY_KEY", models=["good", "bad", "moved"])
+        chat, claude = config.member(dict(base, style="openai-chat")), config.member(dict(base, style="anthropic-messages"))
+        self.assertEqual(runner.run(chat, "q", "."), "chat")
+        self.assertEqual(runner.run(claude, "q", "."), "claude")
+        self.assertEqual([s[0] for s in seen], ["/v1/chat/completions", "/v1/messages"])
+        with self.assertRaises(runner.RunError) as caught:
+            runner.run(chat, "q", ".", model="bad")
+        self.assertIn("401", str(caught.exception))
+        self.assertNotIn("kkkk", str(caught.exception))
+        with self.assertRaisesRegex(runner.RunError, "302"):
+            runner.run(chat, "q", ".", model="moved")
+        self.assertNotIn("/stolen", [s[0] for s in seen])
+        with self.assertRaisesRegex(runner.RunError, "can't change files"):
+            runner.run(chat, "q", ".", "edit")
+
+
+class EngineCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        self.store = server.store.Store()
+        self.addCleanup(self.store.close)
+        self.engine = engine.Engine(self.store, lambda *a: self.sent.append(a[0]))
+        self.addCleanup(self.engine.close)
+
+    def go(self, **data):
+        key = self.engine.create(dict(dict(text="Do it"), **data))
+        return self.wait(key)
+
+    def wait(self, key):
+        end = time.monotonic() + 25
+        while self.store.task(key)["status"] == "running":
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.03)
+        return self.store.task(key), self.store.messages(key)
+
+
+class EngineTest(EngineCase):
+
+    def test_locked_until_connected(self):
+        self.members(cli("one"))
+        with self.assertRaises(engine.Refused) as caught:
+            self.engine.create(dict(text="x", members=["one"]))
+        self.assertEqual(caught.exception.status, 423)
+        self.assertEqual(self.store.tasks(), [])
+
+    def test_solo_and_follow_up(self):
+        self.connect(cli("one"))
+        task, messages = self.go(members=["one"])
+        self.assertEqual((task["status"], messages[-1]["text"]), ("done", "answer from ok 你好 fresh"))
+        self.engine.reply(task["id"], dict(text="more"))
+        _, messages = self.wait(task["id"])
+        self.assertTrue(messages[-1]["text"].endswith("saw-history"))
+        self.assertEqual(self.sent, ["done", "done"])
+
+    def test_review_goes_back_until_approved(self):
+        self.connect(cli("one"), cli("two"))
+        task, messages = self.go(members=["one", "two"], mode="review")
+        self.assertEqual([m["role"] for m in messages], ["task", "answer", "review", "answer", "review"])
+        self.assertEqual(task["status"], "done")
+        task, _ = self.go(members=["one", "two"], mode="review", rounds=1)
+        self.assertEqual(task["status"], "needs_you")
+
+    def test_compare_answers_are_independent_and_survive_a_failure(self):
+        self.connect(cli("one"), cli("two"), cli("bad", "fail"))
+        task, messages = self.go(members=["one", "two", "bad"], mode="compare", summary="one")
+        answers = [m for m in messages if m["role"] == "answer" and m["status"] == "done"]
+        self.assertTrue(all(m["text"].endswith("fresh") for m in answers) and len(answers) == 2)
+        self.assertEqual((task["status"], task["note"]), ("needs_you", "1 answer failed"))
+        self.assertEqual(messages[-1]["role"], "summary")
+
+    def test_discuss_sees_earlier_answers(self):
+        self.connect(cli("one"), cli("two"))
+        _, messages = self.go(members=["one", "two"], mode="discuss", rounds=2)
+        self.assertEqual([m["text"].split()[-1] for m in messages[1:]], ["fresh"] + ["saw-history"] * 3)
+
+    def test_editing(self):
+        self.connect(cli("one", access={"read": ["ok"], "edit": ["edit"]}), cli("two"))
+        task, _ = self.go(members=["one"], folder=str(self.project), edit=True)
+        self.assertEqual(task["status"], "done")
+        self.assertTrue((self.project / "made.txt").is_file())
+        for change in (dict(members=["two"]), dict(folder=""), dict(folder="relative"), dict(folder=str(Path.home())),
+                       dict(folder=Path.home().anchor), dict(folder=str(config.LOCAL)), dict(mode="compare", members=["one", "two"])):
+            with self.assertRaises(engine.Refused, msg=change):
+                self.engine.create(dict(dict(text="x", members=["one"], folder=str(self.project), edit=True), **change))
+
+    def test_two_tasks_never_share_a_folder_while_one_edits(self):
+        self.connect(cli("one", access={"read": ["ok"], "edit": ["slow"]}), cli("two"))
+        key = self.engine.create(dict(text="x", members=["one"], folder=str(self.project), edit=True))
+        (self.project / "sub").mkdir()
+        with self.assertRaises(engine.Refused) as caught:
+            self.engine.create(dict(text="x", members=["two"], folder=str(self.project / "sub")))
+        self.assertEqual(caught.exception.status, 409)
+        self.assertTrue(self.engine.stop(key))
+        self.assertEqual(self.wait(key)[0]["status"], "stopped")
+        self.assertEqual(self.sent, [])
+
+    def test_restart_marks_lost_work(self):
+        self.store.begin("a" * 12, {}, "x", "t")
+        self.store.add_message("a" * 12, 1, "one", "answer")
+        self.store.interrupted()
+        self.assertEqual(self.store.task("a" * 12)["status"], "stopped")
+        self.assertEqual(self.store.messages("a" * 12)[-1]["status"], "failed")
+
+
+class ModelsTest(EngineCase):
+    def lists(self, **found):
+        config.write_json("models.json", dict(found={k: dict(models=v, at=1, error=None) for k, v in found.items()}))
+
+    def test_model_and_effort_reach_the_program(self):
+        one = cli("one", "args", command=["{python}", FAKE, "{access}", "-", "{model}"], effort_args=["--think", "{effort}"])
+        self.connect(one)
+        self.lists(one={"": dict(name="", efforts=["low", "high"]), "big": dict(name="Big", efforts=["high"]), "plain": dict(name="Plain", efforts=[])})
+        said = lambda **more: json.loads(self.go(members=["one"], **more)[1][-1]["text"])  # noqa: E731
+        self.assertEqual(said(), [])
+        self.assertEqual(said(models={"one": "big"}, efforts={"one": "high"}), ["--model", "big", "--think", "high"])
+        self.assertEqual(said(efforts={"one": "low"}), ["--think", "low"])
+        models.change("default", "one", ["big", "high"])
+        self.assertEqual(said(), ["--model", "big", "--think", "high"])
+        self.assertEqual(said(models={"one": ""}), [])
+        self.assertEqual(self.go(members=["one"])[1][-1]["info"], {"model": "big", "effort": "high"})
+        for more in (dict(models={"one": "big"}, efforts={"one": "low"}), dict(models={"one": "nope"}), dict(efforts={"one": "--x"}), dict(models={"one": 1})):
+            with self.assertRaises(engine.Refused, msg=more):
+                self.engine.create(dict(text="x", members=["one"], **more))
+        self.lists()  # The chosen default is gone, so the program's own one is used again.
+        self.assertEqual(said(), [])
+
+    def test_a_new_list_never_locks_an_assistant(self):
+        member = self.members(cli("one", command=["{python}", FAKE, "{access}", "{model}"]))[0]
+        before = config.fingerprint(member)
+        self.lists(one={"big": dict(name="Big", efforts=["high"])})
+        self.assertEqual(config.fingerprint(config.members()[0][0]), before)
+
+    def test_lists_from_the_three_programs(self):
+        with mock.patch.object(models, "talk", return_value=[dict(id=1), dict(id=2, result=dict(data=[
+                dict(id="g", displayName="G", isDefault=True, supportedReasoningEfforts=[dict(reasoningEffort="low")]), dict(id="old", hidden=True)]))]):
+            self.assertEqual(models.clean(models.from_codex("x", {})), {"": dict(name="", efforts=["low"]), "g": dict(name="G", efforts=["low"])})
+        with mock.patch.object(models, "talk", return_value=[dict(type="control_response", response=dict(response=dict(models=[
+                dict(value="default", supportedEffortLevels=["max", "low"]), dict(value="opus", displayName="Opus")])))]):
+            self.assertEqual(models.clean(models.from_claude("x", {}))[""]["efforts"], ["low", "max"])
+        with mock.patch.object(runner, "execute", return_value=(0, b"gem-low\tGem (Low)\ngem-high\tGem (High)\nsolo\tSolo\n", b"")), mock.patch.object(runner, "environment", return_value={}):
+            rows = models.clean(models.from_agy("x", {}))
+        self.assertEqual(rows, {"gem": dict(name="Gem", efforts=["low", "high"]), "solo": dict(name="Solo", efforts=[], bare=True)})
+        agy = config.member(cli("agy", command=["agy", "{access}", "{model}"]))
+        self.lists(agy=rows)
+        self.assertEqual(models.arguments(agy, "gem", "high"), ["--model", "gem-high"])
+        self.assertEqual(models.arguments(agy, "gem", ""), ["--model", "gem-low"])
+        self.assertEqual(models.arguments(agy, "solo", ""), ["--model", "solo"])
+        for lines in (b"gem\tGem\ngem-low\tGem (Low)\n", b"gem-low\tGem (Low)\ngem\tGem\n"):  # The order must not matter.
+            with mock.patch.object(runner, "execute", return_value=(0, lines, b"")), mock.patch.object(runner, "environment", return_value={}):
+                self.lists(agy=models.clean(models.from_agy("x", {})))
+            self.assertEqual((models.arguments(agy, "gem", ""), models.arguments(agy, "gem", "low")), (["--model", "gem"], ["--model", "gem-low"]))
+
+    def test_only_the_program_itself_is_asked(self):
+        for command, want in ((["claude", "-p"], "claude"), (["C:/x/codex.exe", "exec"], "codex"), (["{python}", "{hub}/adapters/ask_agy.py"], "agy"),
+                              (["my-program", "--profile", "agy", "{model}"], None), (["{python}", "{local}/ask_agy.py"], None), (["node", "claude"], None)):
+            self.assertEqual(models.tool(config.member(cli("one", command=[*command, "{access}"]))), want, command)
+
+    def test_a_program_is_ended_after_its_answer(self):
+        code = "import sys,time;print(sys.stdin.readline().strip().upper(), flush=True);time.sleep(60)"
+        began = time.monotonic()
+        self.assertEqual(runner.execute([sys.executable, "-c", code], str(self.project), dict(os.environ), b"hello\n", 20, done=b"HELLO")[1].strip(), b"HELLO")
+        self.assertLess(time.monotonic() - began, 10)
+
+    def test_api_lists_and_effort(self):
+        seen = []
+
+        class Api(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                self.answer(dict(data=[dict(id="m1"), dict(id="m2", capabilities=dict(effort=dict(low=dict(supported=True), max=dict(supported=False))))]))
+
+            def do_POST(self):
+                seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.answer(dict(choices=[dict(message=dict(content="hi"))], content=[dict(type="text", text="hi")]))
+
+            def answer(self, data):
+                data = json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        web = HTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        with mock.patch.dict(os.environ, {"TEST_KEY": "abc"}):
+            api = dict(id="api", kind="api", style="openai-chat", base_url=f"http://127.0.0.1:{web.server_port}/v1", key_env="TEST_KEY", models=["m1"])
+            member = config.member(api)
+            self.assertIsNone(models.refresh(member)["error"])
+            self.assertEqual(seen, [("/v1/models", "Bearer abc")])
+            self.assertEqual(models.choices(member)["m2"]["efforts"], ["low"])
+            runner.run(member, "x", str(self.project), model="m2", effort="low")
+            self.assertEqual((seen[-1]["model"], seen[-1]["reasoning_effort"]), ("m2", "low"))
+            runner.run(config.member(dict(api, style="anthropic-messages")), "x", str(self.project), model="m2", effort="low")
+            self.assertEqual(seen[-1]["output_config"], {"effort": "low"})
+            models.change("picked", "api", [])
+            self.assertEqual(list(models.choices(member)), ["m1"])
+
+
+class WaysToWorkTest(EngineCase):
+    def test_step_by_step(self):
+        self.connect(cli("one"), cli("two"))
+        task, messages = self.go(members=["one", "two"], mode="review", milestones=True)
+        self.assertEqual([m["role"] for m in messages], ["task", "answer", "review", "answer", "review"])
+        self.assertEqual((task["status"], task["setup"]["rounds"], messages[-1]["info"]["step"]), ("done", 5, 2))
+        task, _ = self.go(members=["one", "two"], mode="review", milestones=True, rounds=1)
+        self.assertEqual(task["status"], "needs_you")
+        for bad in (0, 101, "5"):
+            with self.assertRaises(engine.Refused):
+                self.engine.create(dict(text="x", members=["one", "two"], mode="review", milestones=True, rounds=bad))
+        self.engine.reply(task["id"], dict(text="more", milestones=False))
+        self.assertEqual(self.wait(task["id"])[0]["setup"]["rounds"], 3)
+
+    def test_custom_steps(self):
+        self.connect(cli("one", access={"read": ["ok"], "edit": ["edit"]}), cli("two"))
+        steps = [dict(who="two", task="Plan it"), dict(who="one", task="Build it", edit=True), dict(who="two", task="Check it")]
+        task, messages = self.go(mode="custom", steps=steps, folder=str(self.project))
+        self.assertEqual([(m["who"], m["role"]) for m in messages[1:]], [("two", "step"), ("one", "step"), ("two", "step")])
+        self.assertEqual((task["status"], task["setup"]["members"], task["setup"]["edit"]), ("done", ["two", "one"], True))
+        self.assertTrue((self.project / "made.txt").is_file())
+        for bad in ([], [dict(who="two", task="")], [dict(who="two", task="x", edit=True)], [dict(who="no", task="x")], [dict(who="two", task="x")] * 11, "x"):
+            with self.assertRaises(engine.Refused, msg=bad):
+                self.engine.create(dict(text="x", mode="custom", steps=bad, folder=str(self.project)))
+        self.engine.save_flow(dict(name=" Relay ", steps=steps))
+        self.assertEqual([x["name"] for x in self.store.flows()], ["Relay"])
+        self.store.delete_flow("Relay")
+        self.assertEqual(self.store.flows(), [])
+
+    def crew(self, **more):
+        self.connect(cli("judge"), *(cli(x, access={"read": ["ok"], "edit": ["worker"]}, env={"WORKER": x}) for x in ("ann", "bob")))
+        (self.project / "shared.txt").write_text("start", "utf8")
+        (self.project / "gone.txt").write_text("x", "utf8")
+        (self.project / ".env").write_text("SECRET=1", "utf8")
+        (self.project / "node_modules").mkdir()
+        return dict(dict(members=["judge", "ann", "bob"], mode="parallel", folder=str(self.project), edit=True), **more)
+
+    def test_parallel_work_waits_for_the_user(self):
+        task, messages = self.go(**self.crew())
+        self.assertEqual([m["role"] for m in messages], ["task", "preflight", "answer", "answer", "review"])
+        self.assertEqual(task["status"], "needs_you")
+        self.assertEqual((self.project / "shared.txt").read_text("utf8"), "start")  # Nothing was written yet.
+        row = self.store.changes(task["id"])
+        view = copies.view(row["body"])
+        files = {x["name"]: x for x in view["files"]}
+        self.assertEqual(sorted(files), ["ann.txt", "bob.txt", "gone.txt", "shared.txt"])
+        self.assertEqual((files["shared.txt"]["collide"], files["gone.txt"]["collide"], files["ann.txt"]["collide"]), (True, False, False))
+        self.assertIn("+by ann", files["shared.txt"]["versions"][0]["diff"])
+        self.assertIn(".env", view["left"])
+        self.assertFalse(view["approved"])
+        with self.assertRaises(engine.Refused):
+            self.engine.use(task["id"], row["id"], {"gone.txt": "ann"})
+        view = self.engine.use(task["id"], row["id"], {"shared.txt": "bob", "ann.txt": "ann"})
+        self.assertEqual((self.project / "shared.txt").read_text("utf8"), "by bob")
+        self.assertEqual({x["name"]: x["used"] for x in view["files"]}["ann.txt"], "ann")
+        (self.project / "bob.txt").write_text("mine", "utf8")
+        with self.assertRaisesRegex(engine.Refused, "changed in the project"):
+            self.engine.use(task["id"], row["id"], {"bob.txt": "bob"})
+        self.assertEqual((self.project / "bob.txt").read_text("utf8"), "mine")
+        self.assertEqual((self.project / ".env").read_text("utf8"), "SECRET=1")
+        self.assertEqual([x for x in Path(tempfile.gettempdir()).glob("ai-hub-copies-*") if x.stat().st_mtime > time.time() - 5], [])
+
+    def test_parallel_stops_when_the_plan_is_unclear(self):
+        self.connect(cli("judge"), cli("ann"), cli("bob"))
+        task, messages = self.go(members=["judge", "ann", "bob"], mode="parallel", text="x")
+        self.assertEqual([m["role"] for m in messages], ["task", "preflight", "answer", "answer", "review"])  # Without a folder it is text work.
+        key = self.engine.create(dict(text="OVERLAP", members=["judge", "ann", "bob"], mode="parallel"))
+        task, messages = self.wait(key)
+        self.assertEqual((task["status"], [m["role"] for m in messages]), ("needs_you", ["task", "preflight"]))
+
+    def test_changes_never_leave_the_project(self):
+        pack = dict(folder=str(self.project), used={}, files=[dict(name=n, was=None, before=None, versions={"a": "eA=="}) for n in ("../x", "/x", "a/../../x", ".git/hooks/x", "C:/x", "a\\b")])
+        for row in pack["files"]:
+            with self.assertRaises(runner.RunError, msg=row["name"]):
+                copies.use(pack, {row["name"]: "a"})
+        self.assertEqual(list(self.project.iterdir()), [])
+
+
+class NotesTest(EngineCase):
+    def test_notes_replace_the_older_conversation(self):
+        self.connect(cli("one", "notes"))
+        task, messages = self.go(members=["one"])
+        key = task["id"]
+        self.assertEqual(messages[-1]["text"], "The answer\nLONG-OLD")
+        self.assertEqual(notes.load(self.store.note(key, "card"), "card"), "CARD-ONE | next: test")
+        self.assertEqual(notes.load(self.store.note(key, "facts"), "facts")["Goal"], "Ship it")
+        self.engine.reply(key, dict(text="more"))
+        self.assertIn("card-seen old-talk", self.wait(key)[1][-1]["text"])  # The newest answer goes along in full.
+        self.engine.reply(key, dict(text="more"))
+        text = self.wait(key)[1][-1]["text"]
+        self.assertTrue("card-seen" in text and "old-talk" not in text)
+        self.store.add_note(engine.ALL, "memory", "user", notes.check("memory", dict(on=True, text="MEMORY-ONE")))
+        self.engine.reply(key, dict(text="more"))
+        self.assertIn("memory-seen", self.wait(key)[1][-1]["text"])
+        self.store.add_note(engine.ALL, "memory", "user", notes.check("memory", dict(on=False, text="MEMORY-ONE")))
+        self.engine.reply(key, dict(text="more"))
+        self.assertNotIn("memory-seen", self.wait(key)[1][-1]["text"])
+        self.engine.delete(key)
+        self.assertIsNone(self.store.note(key, "card"))
+
+    def test_reading_notes(self):
+        facts = "<facts-ab12>\n" + "\n".join(f"## {x}\n- a" for x in notes.SECTIONS) + "\n</facts-ab12>"
+        card, bad, long = "<handoff-ab12>c</handoff-ab12>", "A\n<facts-ab12>x</facts-ab12>", "A\n<handoff-ab12>" + "x" * 4000 + "</handoff-ab12>"
+        for text, want in ((f"A\n{facts}\n{card}", ("A", "c", True)), (f"A\n{card}\n{facts}", ("A", "c", True)), (f"A {card} B", (f"A {card} B", "", False)),
+                           (card, (card, "", False)), ("A\n<handoff-ab12>c</handoff>", ("A", "c", False)),
+                           ("Write <handoff>c</handoff>", ("Write <handoff>c</handoff>", "", False)), (bad, (bad, "", False)), (long, (long, "", False))):  # Nothing gets lost.
+            rest, found_card, found = notes.split(text, "ab12")
+            self.assertEqual((rest, found_card, found is not None), want)
+
+    def test_the_users_version_wins(self):
+        db = self.store
+        self.assertFalse(db.add_note("a", "card", "one", "first", after=0))  # No such task
+        db.begin("a", {}, "text", "title")
+        self.assertTrue(db.add_note("a", "card", "one", "first", after=0))
+        seen = db.note("a", "card")["id"]
+        self.assertTrue(db.add_note("a", "card", "user", "mine", after=seen))
+        self.assertFalse(db.add_note("a", "card", "one", "late", after=seen))
+        self.assertEqual(db.note("a", "card")["body"], "mine")
+        for kind, value in (("memory", "x"), ("memory", dict(on=True, text="x" * 2001)), ("facts", {}), ("card", "key sk-" + "a" * 30)):
+            with self.assertRaises(ValueError):
+                notes.check(kind, value)
+
+
+class QuotaTest(Case):
+    def reader(self, data, code=0):
+        return {"command": ["{python}", "-c", f"import sys;print({json.dumps(data)!r});sys.exit({code})"]}
+
+    def test_reads_saves_and_warns_once(self):
+        now = "2026-01-31T18:00:00+00:00"
+        rows = {"windows": [{"name": "5 hours", "left_percent": 12, "resets_at": now}], "balances": [{"name": "Credit", "amount": 3.5, "currency": "USD"}]}
+        self.connect(cli("one", quota=self.reader(rows)), cli("two", quota={"unsupported": "No way to read it"}), cli("three"), cli("four", quota={"skip": True}))
+        db, sent = server.store.Store(), []
+        self.addCleanup(db.close)
+        tracker = quota.Tracker(db, lambda *a: sent.append(a))
+        tracker.refresh()
+        tracker.refresh()
+        view = {x["id"]: x for x in tracker.view()["members"]}
+        self.assertEqual([(r["name"], r["value"], len(r["points"])) for r in view["one"]["rows"]], [("5 hours", 12, 2), ("Credit", 3.5, 2)])
+        self.assertEqual([view[x]["state"] for x in ("two", "three", "four")], ["unsupported", "missing", "skipped"])
+        self.assertEqual(len(sent), 1)
+
+    def test_bad_readings_are_not_saved(self):
+        for data in ({"windows": [{"name": "x", "left_percent": 140}]}, {"windows": []}, {"windows": [{"name": "x", "left_percent": True}]},
+                     {"windows": [{"name": "x", "left_percent": 1, "resets_at": "2026-01-31T18:00:00"}]}, []):
+            with self.assertRaises(ValueError, msg=data):
+                quota.parse(json.dumps(data))
+        self.connect(cli("one", quota=self.reader({}, 2)))
+        db = server.store.Store()
+        self.addCleanup(db.close)
+        tracker = quota.Tracker(db)
+        tracker.refresh(source="auto")
+        view = tracker.view()
+        self.assertTrue(view["members"][0]["error"])
+        self.assertEqual(view["members"][0]["rows"], [])
+        self.assertEqual((view["coverage"]["count"], view["coverage"]["failed"], view["next"]["source"]), (1, 1, "retry"))
+        tracker.refresh({"one"}, "retry")  # A retry that fails too is the last one.
+        self.assertEqual(tracker.view()["next"]["source"], "auto")
+
+    @staticmethod
+    def points(*pairs, name="7 days", kind="percent", reset=None):
+        return [dict(at=at, value=value, name=name, kind=kind, unit="USD", resets_at=reset(at) if reset else None) for at, value in pairs]
+
+    @staticmethod
+    def iso(at):
+        return datetime.fromtimestamp(at, timezone.utc).isoformat()
+
+    def test_forecast_starts_again_after_a_reset(self):
+        self.assertIsNone(quota.forecast(self.points((0, 90), (3600, 80))))
+        ends, rough = quota.forecast(self.points((0, 5), (100, 100), (3700, 90), (7300, 80)))
+        self.assertAlmostEqual(ends, 7300 + 80 / (20 / 7200), delta=1)
+        self.assertTrue(rough)
+        self.assertIsNone(quota.forecast(self.points((0, 50), (3600, 50), (7200, 50))))
+        # With a known reset, the whole period counts, also the part before the first reading.
+        week = 7 * 86400
+        ends, rough = quota.forecast(self.points((86400, 80), (90000, 80), (2 * 86400, 60), reset=lambda at: self.iso(week)))
+        self.assertAlmostEqual(ends, 5 * 86400, delta=1)
+        self.assertFalse(rough)
+
+    def test_moods(self):
+        day = 86400
+        for value, early, mood in ((0, 0, "empty"), (50, 4 * day, "critical"), (50, 2 * day, "danger"), (50, day / 2, "watch"), (10, -day, "watch"), (50, -day, "fine")):
+            self.assertEqual(quota.mood(value, 10 * day - early, 10 * day, 20), mood)
+        self.assertIsNone(quota.mood(50, None, None, 20))
+
+    def test_used_counts_only_what_readings_show(self):
+        reset = lambda at: self.iso(5000 if at < 5000 else 9000)  # noqa: E731
+        days = []
+        rows = self.points((1000, 60), (2800, 50), (4950, 45), (6000, 90), (7000, 88), reset=reset)
+        self.assertEqual(quota.spent(rows, 0, 9999, lambda *x: days.append(x)), dict(used=27, added=0, partial=False))
+        self.assertEqual([x[1] for x in days], [10, 5, 10, 2])
+        self.assertTrue(quota.spent(self.points((1000, 60), (6000, 90), reset=reset), 0, 9999)["partial"])  # The end of the old period wasn't seen.
+        self.assertEqual(quota.spent(self.points((1000, 60), (2000, 95)), 0, 9999), dict(used=0, added=0, partial=True))  # It rose without a known reset.
+        self.assertIsNone(quota.spent(self.points((0, 60), (90000, 20)), 80000, 99999))  # The hub was closed overnight.
+        self.assertEqual(quota.spent(self.points((0, 10), (10, 7), (20, 17), (30, 16), kind="amount"), 0, 99), dict(used=4, added=10, partial=False))
+
+    def test_schedule(self):
+        soon = time.time() + 600
+        rows = {"windows": [{"name": "5 hours", "left_percent": 50, "resets_at": self.iso(soon)}]}
+        self.connect(cli("one", quota=self.reader(rows)), cli("two", quota=self.reader(rows)))
+        db = store.Store()
+        self.addCleanup(db.close)
+        tracker = quota.Tracker(db)
+        self.assertEqual(tracker.plan()[1:], ("start", None))
+        tracker.refresh(source="start")
+        when, source, who = tracker.plan()
+        self.assertAlmostEqual(when, soon - 60, delta=1.1)
+        self.assertEqual((source, who), ("reset", {"one", "two"}))
+        config.save_settings({"quota_minutes": 5})
+        self.assertEqual(tracker.plan()[1], "auto")
+        config.save_settings({"quota_auto": False})
+        self.assertIsNone(tracker.plan())
+        with self.assertRaises(config.ConfigError):
+            config.save_settings({"quota_minutes": 1})
+        self.assertEqual(config.settings()["quota_minutes"], 5)
+
+    def test_view_of_a_range(self):
+        now = time.time()
+        self.connect(cli("one", quota=dict(command=["{python}", "{hub}/adapters/quota_codex.py"])))
+        db = store.Store()
+        self.addCleanup(db.close)
+        for i, value in enumerate((80, 70, 60, 50)):
+            at = now - (4 - i) * 1500
+            db.add_quota("one", [dict(name="7 days", kind="percent", value=value, resets_at=self.iso(now + 5 * 86400))], at)
+            db.add_reading(at, "auto", "one", 30, "It broke, =1+1" if i == 1 else None)
+        view = quota.Tracker(db).view(now - 6500, now)
+        gone, week = view["members"][0]["rows"]
+        self.assertEqual((gone["state"], gone["empty"], week["used"]["used"], week["period"], view["members"][0]["mood"]), ("gone", False, 30, 50, "critical"))
+        self.assertEqual((view["coverage"]["open"], view["coverage"]["count"], view["coverage"]["failed"]), (4500, 4, 1))
+        self.assertEqual([x["values"]["one/7 days"] for x in view["table"]], [[50, -10], [60, -10], [70, -10], [80, None]])
+        self.assertIn("one/7 days", quota.Tracker(db).csv(now - 6500, now).splitlines()[0])
+        old = quota.Tracker(db).view(now - 6500, now - 3500)
+        self.assertEqual((old["live"], old["next"], old["members"][0]["rows"][0]["value"], old["members"][0]["mood"]), (False, None, 70, None))
+        config.write_json("settings.json", {})
+        self.assertEqual(quota.line(db.quota(0), 0, [dict(at=now - 6000, every=5, error=None, data=None)])[1], None)  # The hub was closed.
+
+    def test_claude_status_line(self):
+        env = dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL))
+        script, later = str(ROOT / "adapters/quota_claude.py"), int(time.time()) + 3600
+        data = dict(model=dict(display_name="Claude"), session_id="private", rate_limits=dict(five_hour=dict(used_percentage=30, resets_at=later), seven_day=dict(used_percentage=70, resets_at=1)))
+        first = subprocess.run([sys.executable, script], env=env, capture_output=True, text=True)
+        self.assertNotEqual(first.returncode, 0)
+        line = subprocess.run([sys.executable, script, "--statusline"], env=env, input=json.dumps(data), capture_output=True, text=True)
+        self.assertIn("5 hours: 70% left", line.stdout)
+        self.assertNotIn("private", (config.LOCAL / "claude-usage.json").read_text("utf8"))
+        rows, as_of = quota.parse(subprocess.run([sys.executable, script], env=env, capture_output=True, text=True).stdout)
+        self.assertEqual([r["value"] for r in rows], [70, 100])
+        self.assertTrue(as_of)
+
+
+class NotifyTest(Case):
+    def test_titles_stay_private_unless_asked(self):
+        out = self.project / "out.txt"
+        save = ["{python}", "-c", f"import sys;open({str(out)!r}+sys.argv[1],'wb').write(sys.stdin.buffer.read())"]
+        config.write_json("notify.json", {"channels": [dict(name="a", command=save + ["a"], events=["done"]), dict(name="b", command=save + ["b"], include_title=True),
+                                                       dict(name="c", command=save + ["c"], events=["failed"])]})
+        notify.publish(notify.task_notice("done", "k", dict(members=["one"]), "Secret plan", {"one": "One"}, 1))
+        end = time.monotonic() + 10
+        while len(list(self.project.glob("out.txt*"))) < 2 or any(not p.stat().st_size for p in self.project.glob("out.txt*")):
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.05)
+        self.assertNotIn("Secret", (self.project / "out.txta").read_text("utf8"))
+        self.assertIn("Secret plan", (self.project / "out.txtb").read_text("utf8"))
+        self.assertFalse((self.project / "out.txtc").exists())
+
+    def test_webhook_addresses_belong_in_env(self):
+        config.write_json("notify.json", {"channels": [dict(name="a", command=["curl", "https://hooks.slack.com/services/T0/B0/x"])]})
+        with self.assertRaisesRegex(config.ConfigError, "local/.env"):
+            notify.channels()
+
+
+class ServerTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.server = server.Server(0)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, body=None, **headers):
+        web = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        send = {"X-AI-Hub": self.server.access.key, **{k.replace("_", "-"): v for k, v in headers.items()}}
+        web.request(method, path, None if body is None else json.dumps(body), {k: v for k, v in send.items() if v is not None})
+        reply = web.getresponse()
+        data = reply.read()
+        web.close()
+        return reply.status, data, reply.headers
+
+    def test_other_sites_are_refused(self):
+        for key in (None, "", "1", "x" * 43):
+            self.assertEqual(self.call("GET", "/api/state", X_AI_Hub=key)[0], 401)
+            self.assertEqual(self.call("POST", "/api/ticket", {}, X_AI_Hub=key)[0], 401)
+        self.assertEqual(self.call("GET", "/api/state", Host="evil.example")[0], 403)
+        self.assertEqual(self.call("GET", "/", Host=f"evil.example:{self.port}")[0], 403)
+        self.assertEqual(self.call("POST", "/api/tasks", {}, Origin="https://evil.example")[0], 403)
+        self.assertEqual(self.call("OPTIONS", "/api/state")[0], 501)
+        for path in ("/../hub.py", "/local/members.json", "/%2e%2e/local/.env", "/core/server.py"):
+            self.assertEqual(self.call("GET", path)[0], 404, path)
+        self.assertIn("default-src 'none'", self.call("GET", "/")[2]["Content-Security-Policy"])
+
+    def test_the_page_gets_all_its_files_and_knows_about_memory(self):
+        page = self.call("GET", "/")[1].decode("utf8")
+        for name in re.findall(r'(?:src|href)="/?([\w.]+\.(?:js|css|svg))"', page):
+            self.assertEqual(self.call("GET", "/" + name)[0], 200, name)
+        for name in ("work.js", "track.js", "start.js"):
+            self.assertIn(name, page)
+        state = lambda: json.loads(self.call("GET", "/api/state")[1])["memory"]
+        self.assertFalse(state())
+        self.assertEqual(self.call("POST", "/api/memory", dict(value=dict(on=True, text="Short answers"), after=0))[0], 200)
+        self.assertTrue(state())
+
+    def test_a_ticket_opens_the_page_once(self):
+        ticket = json.loads(self.call("POST", "/api/ticket", {})[1])["ticket"]
+        self.assertEqual(self.call("POST", "/api/open", dict(ticket="wrong"), X_AI_Hub=None)[0], 401)
+        self.assertEqual(self.call("POST", "/api/open", dict(ticket=ticket), X_AI_Hub=None, Origin="https://evil.example")[0], 403)
+        status, body, _ = self.call("POST", "/api/open", dict(ticket=ticket), X_AI_Hub=None)
+        self.assertEqual((status, json.loads(body)["key"]), (200, self.server.access.key))
+        self.assertEqual(self.call("POST", "/api/open", dict(ticket=ticket), X_AI_Hub=None)[0], 401)
+        self.server.access.tickets["old"] = time.monotonic() - 1
+        self.assertIsNone(self.server.access.redeem("old"))
+
+    def test_commands_find_only_the_real_hub(self):
+        self.assertEqual(access.find(), (f"http://127.0.0.1:{self.port}", self.server.access.key))
+        run = json.loads((config.LOCAL / "run.json").read_text("utf8"))
+        config.write_json("run.json", dict(run, key="another"))
+        self.assertIsNone(access.find())
+
+    def test_lock_check_work(self):
+        self.members(cli("one", env={"PRIVATE": "value"}))
+        state = json.loads(self.call("GET", "/api/state")[1])
+        self.assertFalse(state["unlocked"])
+        self.assertNotIn("PRIVATE", json.dumps(state))
+        self.assertEqual(self.call("POST", "/api/tasks", dict(text="x", members=["one"]))[0], 423)
+        self.assertTrue(json.loads(self.call("POST", "/api/check", {})[1])["one"]["passed"])
+        status, body, _ = self.call("POST", "/api/tasks", dict(text="x", members=["one"]))
+        self.assertEqual(status, 201)
+        path = "/api/tasks/" + json.loads(body)["id"]
+        end = time.monotonic() + 20
+        while (task := json.loads(self.call("GET", path)[1]))["status"] == "running":
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.05)
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(self.call("POST", path + "/delete", {})[0], 200)
+        self.assertEqual(self.call("GET", path)[0], 404)
+
+    def test_bad_requests(self):
+        self.connect(cli("one"))
+        for body in ([1], dict(text="x"), dict(text="", members=["one"]), dict(text="x", members="one"), dict(text="x", members=["one"], rounds="2"),
+                     dict(text="x", members=["one"], models={"one": "other"}), dict(text="x", members=["nope"]), dict(text="x", members=["one"], mode="boom")):
+            self.assertIn(self.call("POST", "/api/tasks", body)[0], (400, 423), body)
+        self.assertEqual(self.call("GET", "/api/nothing")[0], 404)
+
+    def test_models_notes_and_usage(self):
+        self.connect(cli("one", "notes", command=["{python}", FAKE, "{access}", "-", "{model}"]))
+        config.write_json("models.json", dict(found=dict(one=dict(models={"": dict(name="", efforts=["low"]), "big": dict(name="Big", efforts=["high"])}))))
+        ask = lambda path, body=None: (lambda r: (r[0], json.loads(r[1])))(self.call("GET" if body is None else "POST", path, body))  # noqa: E731
+        self.assertEqual(ask("/api/models/choose", dict(member="one", model="big", effort="low"))[0], 400)
+        self.assertEqual(ask("/api/models/choose", dict(member="one", model="", effort="low"))[1]["default"], ["", "low"])
+        self.assertEqual(ask("/api/models/choose", dict(member="one", picked=["x"]))[0], 400)
+        self.assertEqual([x["id"] for x in ask("/api/models/choose", dict(member="one", picked=[]))[1]["choices"]], [""])
+        self.assertEqual(ask("/api/models/refresh", dict(kind="cli"))[0], 404)  # The test assistant is no known program.
+        status, memory = ask("/api/memory", dict(value=dict(on=True, text="Short answers"), after=0))
+        self.assertEqual((status, memory["value"]["text"], len(memory["versions"])), (200, "Short answers", 1))
+        self.assertEqual(ask("/api/memory", dict(value=dict(on=True, text="x"), after=0))[0], 409)
+        path = "/api/tasks/" + ask("/api/tasks", dict(text="x", members=["one"]))[1]["id"]
+        end = time.monotonic() + 20
+        while (task := ask(path)[1])["status"] == "running":
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.05)
+        self.assertEqual((task["notes"], task["changes"]), (dict(card=True, facts=True), None))
+        card = ask(path + "/notes")[1]["card"]
+        self.assertEqual(ask(path + "/notes", dict(kind="card", value="mine", after=card["id"]))[1]["value"], "mine")
+        self.assertEqual(ask(path + "/changes")[0], 404)
+        self.assertEqual(ask("/api/flows", dict(name="A", steps=[dict(who="one", task="x")]))[1][0]["name"], "A")
+        self.assertEqual(ask("/api/flows/delete", dict(name="A"))[1], [])
+        now = time.time()
+        self.assertEqual(ask(f"/api/quota?from={now - 100}&to={now}")[1]["coverage"]["count"], 0)
+        for bad in ("from=x&to=1", "from=5&to=1", "from=0&to=99999999", "from=nan&to=nan", "from=1&to=inf"):
+            self.assertEqual(ask("/api/quota?" + bad)[0], 400, bad)
+        self.assertEqual(ask("/api/quota/settings", dict(quota_auto=False))[1]["quota_auto"], False)
+        self.assertEqual(ask("/api/quota/settings", dict(quota_minutes=1))[0], 409)
+        self.assertEqual(ask("/api/quota/settings", dict(port=9000))[0], 400)
+        self.assertIn("time,source", ask(f"/api/quota.csv?from={now - 100}&to={now}")[1]["csv"])
+
+
+class DesktopCopies(unittest.TestCase):
+    def test_newest_copy_is_used_and_a_path_is_taken_as_it_is(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path, "home", return_value=Path(folder)), \
+                mock.patch.object(config.shutil, "which", return_value=None):
+            for age, version in ((200, "2.1.9"), (100, "2.1.10")):
+                exe = Path(folder, "AppData/Roaming/Claude/claude-code", version, "claude.exe")
+                exe.parent.mkdir(parents=True)
+                exe.write_bytes(b"")
+                os.utime(exe, (time.time() - age,) * 2)
+            if os.name == "nt":
+                self.assertIn("2.1.10", config.program("claude"))
+            self.assertIsNone(config.program(str(Path(folder, "claude"))))
+            self.assertIsNone(config.program("no-such-tool"))
+
+
+class ScriptsTest(Case):
+    def test_usage_scripts_start_and_fail_politely(self):
+        for script, args in (("quota_codex.py", ["no-such-program"]), ("quota_agy.py", ["no-such-program"]), ("quota_claude.py", [])):
+            done = subprocess.run([sys.executable, str(config.ROOT / "adapters" / script), *args], input=b"", capture_output=True, timeout=30,
+                                  env=dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL)))
+            self.assertNotEqual(done.returncode, 0)
+            self.assertNotIn(b"Traceback", done.stderr)
+
+    def test_a_declined_reading_is_not_asked_for_again(self):
+        self.members(cli("one"), cli("two", quota={"skip": True}))
+        todo = " ".join(x for x in hub.status()["still_to_do"] if "usage" in x)
+        self.assertIn("of one.", todo)
+        self.assertNotIn("two", todo)
+        for bad in ({"skip": False}, {"skip": True, "unsupported": "x"}, {}):
+            with self.assertRaises(config.ConfigError):
+                config.member(cli("one", quota=bad))
+
+    def test_keys_are_found_by_name_and_never_shown(self):
+        (config.LOCAL / ".env").write_text("HERE_KEY=very-private\nEMPTY_KEY=\n", "utf8")
+        env = dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL), OTHER_KEY="also-private")
+        run = lambda *names: subprocess.run([sys.executable, str(config.ROOT / "hub.py"), "key", *names], env=env, capture_output=True, text=True, timeout=30)
+        done = run("HERE_KEY", "EMPTY_KEY", "OTHER_KEY", "NO_SUCH_KEY_X")
+        self.assertEqual(done.stdout.splitlines(), ["HERE_KEY: set in local/.env", "EMPTY_KEY: empty in local/.env", "OTHER_KEY: set on this computer", "NO_SUCH_KEY_X: not set"])
+        self.assertNotEqual(run("sk-" + "a" * 40).returncode, 0)
+        api = dict(id="a", kind="api", style="openai-chat", base_url="https://api.example.com/v1", models=["m"], key_env="NO_SUCH_KEY_X", quota={"skip": True})
+        self.members(api)
+        self.assertIn("NO_SUCH_KEY_X: not set", " ".join(hub.status()["still_to_do"]))
+        self.members(dict(api, key_env="HERE_KEY"))
+        self.assertNotIn(".env", " ".join(hub.status()["still_to_do"]))
+        self.assertNotIn("very-private", json.dumps(hub.status()))
+
+    def test_antigravity_scripts_read_its_output(self):
+        sys.path.insert(0, str(config.ROOT / "adapters"))
+        self.addCleanup(sys.path.remove, str(config.ROOT / "adapters"))
+        import ask_agy
+        import quota_agy
+        events = ['warning', '{"event": "init"}', '{"event": "result", "result": {"status": "SUCCESS", "response": "hi"}}']
+        self.assertEqual(ask_agy.answer(events)["response"], "hi")
+        self.assertEqual(ask_agy.answer(["nothing"]), {})
+        rows = [dict(window="weekly", remaining_fraction=.4733, reset_time="2026-12-28T01:33:19Z"), dict(window="5h", remaining_fraction=1)]
+        made = quota_agy.windows(dict(command=dict(data=dict(groups=[dict(name="Gemini Models", buckets=rows)]))))
+        self.assertEqual([(r["name"], r["value"]) for r in quota.parse(json.dumps(dict(windows=made)))[0]], [("Gemini: 7 days", 47.3), ("Gemini: 5 hours", 100)])
+
+    def test_window_is_open_while_the_browser_holds_its_lock(self):
+        folder = config.LOCAL / "window"
+        folder.mkdir(parents=True)
+        self.assertFalse(window.is_open())
+        (folder / "lockfile").write_bytes(b"")
+        self.assertTrue(window.is_open())
+
+
+class WorkCase(Case):
+    def engine(self):
+        kept = store.Store()
+        self.addCleanup(kept.close)
+        made = engine.Engine(kept)
+        self.addCleanup(made.close)
+        return made
+
+    def finish(self, made, key):
+        end = time.monotonic() + 20
+        while key in made.running:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.02)
+        return made.store.task(key)
+
+
+class ReleaseTest(WorkCase):
+    """Problems found in the review before the first release."""
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_page(self):
+        done = subprocess.run([shutil.which("node"), str(ROOT / "tests" / "page_checks.cjs")], capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout.decode("utf8", "replace") + done.stderr.decode("utf8", "replace"))
+
+    def test_one_hub_for_one_private_folder(self):
+        first = server.Server(0)
+        try:
+            with self.assertRaises(lock.Busy):
+                server.Server(0)
+        finally:
+            first.close()
+        server.Server(0).close()
+
+    def test_a_reply_saves_its_setup_and_edit_stays_with_one_assistant(self):
+        self.connect(cli("one", access={"read": [], "edit": []}), cli("two", access={"read": [], "edit": []}))
+        made = self.engine()
+        key = made.create(dict(text="x", members=["one"], folder=str(self.project), edit=True))
+        self.assertTrue(self.finish(made, key)["setup"]["edit"])
+        made.reply(key, dict(text="y", members=["two"]))
+        setup = self.finish(made, key)["setup"]
+        self.assertEqual((setup["members"], setup["edit"]), (["two"], False))
+
+    def test_a_turn_is_saved_completely_or_not_at_all(self):
+        kept = self.engine().store
+        self.assertIsNone(kept.begin("b" * 12, {}, "x"))
+        self.assertEqual(kept.messages("b" * 12), [])
+        kept.begin("a" * 12, {}, "x", "t")
+        kept.set_task("a" * 12, "done")
+        kept.db.execute("create trigger full before insert on messages begin select raise(abort, 'disk full'); end")
+        with self.assertRaises(sqlite3.Error):
+            kept.begin("a" * 12, {}, "y")
+        self.assertEqual(kept.task("a" * 12)["status"], "done")
+
+    def test_a_late_answer_changes_nothing(self):
+        kept = self.engine().store
+        kept.begin("a" * 12, {}, "x", "t")
+        row = kept.add_message("a" * 12, 1, "one", "answer")
+        kept.interrupted()
+        kept.end_message(row, "done", "late")
+        self.assertEqual(kept.messages("a" * 12)[-1]["status"], "failed")
+
+    def test_search_reaches_old_tasks(self):
+        kept = self.engine().store
+        for i in range(301):
+            kept.begin(f"{i:012x}", {}, "x", f"Task number {i}.")
+        self.assertEqual(len(kept.tasks()), 300)
+        self.assertEqual([t["title"] for t in kept.tasks("NUMBER 0.")], ["Task number 0."])
+
+    def test_programs_get_only_the_keys_named_for_them(self):
+        (config.LOCAL / ".env").write_text("HOOK_ONE=from-file\nAPI_ONE=mine\n", "utf8")
+        config.write_json("members.json", {"members": [dict(id="a", kind="api", key_env="API_TWO")]})
+        with mock.patch.dict(os.environ, {"API_ONE": "older", "API_TWO": "x", "UNRELATED": "stays"}):
+            self.assertEqual(config.secret("API_ONE"), "mine")
+            env = config.child_environment(["HOOK_ONE"])
+        self.assertEqual(env["HOOK_ONE"], "from-file")
+        self.assertEqual(env["UNRELATED"], "stays")
+        self.assertNotIn("API_ONE", env)
+        self.assertNotIn("API_TWO", env)
+
+    def test_nothing_goes_on_after_the_program_ended(self):
+        beat = self.project / "beat"
+        child = f"import time\nfor i in range(200):\n    open({str(beat)!r}, 'a').write('x')\n    time.sleep(.05)"
+        parent = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\ntime.sleep(1)\nprint('ok')"
+        code, out, _ = runner.execute([sys.executable, "-c", parent], str(self.project), dict(os.environ), timeout=20)
+        self.assertEqual((code, out.strip()), (0, b"ok"))
+        time.sleep(.3)
+        size = beat.stat().st_size
+        self.assertGreater(size, 0)
+        time.sleep(.6)
+        self.assertEqual(beat.stat().st_size, size)
+
+    def test_api_has_one_deadline(self):
+        with mock.patch.object(runner, "call_api", side_effect=lambda *a: time.sleep(3)):
+            began = time.monotonic()
+            with self.assertRaisesRegex(runner.RunError, "No answer after"):
+                runner.run(dict(id="a", name="A", kind="api", base_url="http://127.0.0.1", models=["m"], timeout=900), "x", str(self.project), timeout=.3)
+            self.assertLess(time.monotonic() - began, 2)
+
+    def test_a_new_default_model_needs_a_new_check(self):
+        row = dict(cli("one"), command=[*cli("one")["command"], "{model}"])
+        marks = {config.fingerprint(config.member(dict(row, models=m))) for m in (["a", "b"], ["b", "a"])}
+        self.assertEqual(len(marks), 2)
+        self.assertEqual(config.member(dict(row, name="  "))["name"], "one")
+
+    def test_approval_of_a_cut_answer_needs_the_user(self):
+        self.connect(cli("one"), cli("two"))
+        made = self.engine()
+        answers = iter(["long " * 20000, "APPROVED"])
+        with mock.patch.object(runner, "run", side_effect=lambda *a, **k: next(answers)):
+            key = made.create(dict(text="x", mode="review", members=["one", "two"]))
+            self.assertEqual(self.finish(made, key)["status"], "needs_you")
+
+
+class SecondReviewTest(WorkCase):
+    """Problems found in the second review."""
+    def test_output_of_a_leftover_program_stays_out_of_the_answer(self):
+        child = "import time; time.sleep(.3); print('noise', flush=True); time.sleep(9)"
+        parent = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}]); print('ok', flush=True)"
+        began = time.monotonic()
+        code, out, _ = runner.execute([sys.executable, "-c", parent], str(self.project), dict(os.environ), timeout=20)
+        self.assertEqual((code, out.strip()), (0, b"ok"))
+        self.assertLess(time.monotonic() - began, 3)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows ignores the case of variable names")
+    def test_names_of_keys_ignore_case_on_windows(self):
+        (config.LOCAL / ".env").write_text("some_api_key=mine\nEMPTY_ONE=\n", "utf8")
+        member = config.member(dict(cli("one"), env_remove=["other_key"]))
+        with mock.patch.dict(os.environ, {"SOME_API_KEY": "older", "OTHER_KEY": "x", "EMPTY_ONE": "older"}):
+            self.assertNotIn("SOME_API_KEY", config.child_environment())
+            self.assertNotIn("OTHER_KEY", runner.environment(member))
+            self.assertEqual((config.secret("SOME_API_KEY"), config.secret("EMPTY_ONE")), ("mine", ""))
+
+    def test_a_short_answer_after_a_long_one_can_be_approved(self):
+        self.connect(cli("one"), cli("two"))
+        made = self.engine()
+        answers = iter(["long " * 20000, "CHANGES shorter", "short", "APPROVED"])
+        with mock.patch.object(runner, "run", side_effect=lambda *a, **k: next(answers)):
+            key = made.create(dict(text="x", mode="review", members=["one", "two"]))
+            self.assertEqual(self.finish(made, key)["status"], "done")
+
+    def test_keys_from_the_computer_are_hidden_in_errors(self):
+        channel = dict(name="a", env=["SOME_HOOK"], command=[sys.executable, "-c", "import os, sys; sys.exit('no: ' + os.environ['SOME_HOOK'])"])
+        config.write_json("notify.json", {"channels": [channel]})
+        with mock.patch.dict(os.environ, {"SOME_HOOK": "https://example.com/hook/very-private"}):
+            self.assertEqual(notify.send(channel, {}), "no: [hidden]")
+
+    def test_saving_while_others_read(self):
+        errors, stop = [], threading.Event()
+
+        def read():
+            while not stop.is_set():
+                try:
+                    config._json("unlock.json", {})
+                except Exception as exc:
+                    errors.append(exc)
+        reader = threading.Thread(target=read)
+        reader.start()
+        try:
+            for n in range(150):
+                config.write_json("unlock.json", {"n": n})
+        finally:
+            stop.set()
+            reader.join()
+        self.assertEqual(errors, [])
+        self.assertEqual([x.name for x in config.LOCAL.glob("*.tmp")], [])
+
+    def test_a_window_opened_again_keeps_the_hub(self):
+        looks = iter([True, False])
+        made = mock.MagicMock()
+        made.hub.engine.running = {}
+        with mock.patch.object(window, "wait_until_closed") as waits, mock.patch.object(window, "is_open", side_effect=lambda: next(looks)):
+            hub.follow(made)
+        self.assertEqual((waits.call_count, made.shutdown.call_count), (2, 1))
+
+    def test_the_link_is_private_where_others_can_see_arguments(self):
+        with mock.patch.object(access.os, "name", "posix"), mock.patch.object(config, "private_folder"), \
+                mock.patch.object(Path, "as_uri", lambda self: "file:///" + self.name):
+            self.assertEqual(access.doorway("http://127.0.0.1:1/#open=abc"), "file:///open.html")
+        self.assertIn("#open=abc", (config.LOCAL / "open.html").read_text("utf8"))
+        made = access.Access(1)
+        self.assertEqual(made.redeem(made.ticket()), made.key)
+        self.assertFalse((config.LOCAL / "open.html").exists())
+
+    def test_a_stopped_api_call_is_closed(self):
+        closed = threading.Event()
+
+        class Slow(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.connection.settimeout(5)
+                try:
+                    if self.connection.recv(1) == b"":
+                        closed.set()
+                except OSError:
+                    closed.set()
+
+            def log_message(self, *args):
+                pass
+        web = HTTPServer(("127.0.0.1", 0), Slow)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        member = config.member(dict(id="a", kind="api", style="openai-chat", base_url=f"http://127.0.0.1:{web.server_port}/v1", models=["m"]))
+        with self.assertRaises(runner.RunError):
+            runner.run(member, "x", str(self.project), timeout=.4)
+        self.assertTrue(closed.wait(3))
+
+
+class ThirdReviewTest(EngineCase):
+    """Problems found in the review of parallel work, workflows, notes and usage tracking."""
+    def pack(self, *files, **more):
+        code = lambda x: None if x is None else copies.base64.b64encode(x.encode()).decode()  # noqa: E731
+        return dict(dict(folder=str(self.project), used={}, left=[], approved=True, stamp=1, failed=[], files=[
+            dict(name=n, was=None if old is None else copies.digest(old.encode()), before=code(old), versions={k: code(v) for k, v in versions.items()}) for n, old, versions in files]), **more)
+
+    def test_copies_leave_out_what_points_elsewhere(self):
+        (self.project / ".git").write_text("gitdir: elsewhere", "utf8")
+        (self.project / ".env").write_text("KEY=1", "utf8")
+        (self.project / "sub").mkdir()
+        (self.project / "sub" / ".GIT").mkdir()
+        (self.project / "sub" / ".GIT" / "config").write_text("x", "utf8")
+        (self.project / "ok.txt").write_text("ok", "utf8")
+        os.link(self.project / ".env", self.project / "other.txt")
+        if os.name == "nt":
+            with open("\\\\?\\" + str(self.project / ".env."), "w") as file:
+                file.write("odd")
+            self.addCleanup(os.unlink, "\\\\?\\" + str(self.project / ".env."))
+        files, left = copies.walk(self.project)
+        self.assertEqual([name for name, _ in files], ["ok.txt"])
+        self.assertIn("other.txt", left)
+
+    @unittest.skipUnless(copies.ANY_CASE, "Names differ by case here")
+    def test_one_file_with_two_spellings_is_one_choice(self):
+        work = copies.Work(self.project, ["a", "b"])
+        self.addCleanup(work.close)
+        (work.people["a"] / "FILE.txt").write_text("a", "utf8")
+        (work.people["b"] / "file.txt").write_text("b", "utf8")
+        files = copies.view(work.changes(1, ["b"]))["files"]
+        self.assertEqual((len(files), files[0]["collide"], [v["failed"] for v in files[0]["versions"]]), (1, True, [False, True]))
+
+    def test_a_folder_can_become_a_file(self):
+        (self.project / "x").mkdir()
+        (self.project / "x" / "a.txt").write_text("a", "utf8")
+        work = copies.Work(self.project, ["a", "b"])
+        self.addCleanup(work.close)
+        shutil.rmtree(work.people["a"] / "x")
+        (work.people["a"] / "x").write_text("now a file", "utf8")
+        self.assertEqual((work.together(work.changes(1)) / "x").read_text("utf8"), "now a file")
+
+    def test_the_user_sees_every_change(self):
+        rows = copies.view(self.pack(("a", "title\n", {"x": "title"}), ("b", "-- old\n", {"x": "++ new\n"}), ("c", "one\n", {"x": "one\r\n"})))["files"]
+        self.assertEqual([r["versions"][0]["diff"] for r in rows], [copies.ENDINGS, "@@ -1 +1 @@\n--- old\n+++ new", copies.ENDINGS])
+
+    def test_an_edit_during_writing_stays(self):
+        for name in "ab":
+            (self.project / name).write_text("old", "utf8")
+        pack, real = self.pack(("a", "old", {"x": "new"}), ("b", "old", {"x": "new"})), copies.replace
+
+        def replace(temp, path):
+            real(temp, path)
+            (self.project / "b").write_text("typed just now", "utf8")
+        with mock.patch.object(copies, "replace", replace), self.assertRaisesRegex(runner.RunError, "just changed"):
+            copies.use(pack, {"a": "x", "b": "x"})
+        self.assertEqual(((self.project / "b").read_text("utf8"), pack["used"]), ("typed just now", {"a": "x"}))
+        pack["used"] = {}  # As if the result couldn't be saved. A second try finds the file in place.
+        self.assertEqual(copies.use(pack, {"a": "x"})["used"], {"a": "x"})
+
+    def test_a_replaced_folder_gets_nothing(self):
+        pack = self.pack(("a", None, {"x": "new"}), root=copies.same(self.project))
+        self.project.rename(self.project.with_name("moved"))
+        self.project.mkdir()
+        with self.assertRaises(runner.RunError):
+            copies.use(pack, {"a": "x"})
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "nt", "Only Windows has these")
+    def test_streams_stay_with_the_file(self):
+        (self.project / "a").write_text("old", "utf8")
+        Path(str(self.project / "a") + ":info").write_text("kept", "utf8")
+        copies.use(self.pack(("a", "old", {"x": "new"})), {"a": "x"})
+        self.assertEqual(((self.project / "a").read_text("utf8"), Path(str(self.project / "a") + ":info").read_text("utf8")), ("new", "kept"))
+
+    @unittest.skipUnless(os.name == "nt", "Only Windows has these")
+    def test_another_spelling_is_the_same_folder(self):
+        self.assertEqual(engine.check_folder("\\\\?\\" + str(self.project), True), str(self.project))
+        for path in ("\\\\?\\" + str(config.LOCAL), "\\\\.\\C:\\", "\\\\?\\GLOBALROOT\\x"):
+            with self.assertRaises(engine.Refused, msg=path):
+                engine.check_folder(path, True)
+        self.assertTrue(engine.inside(Path("\\\\?\\" + str(self.project)), self.project))
+        self.assertFalse(engine.inside(config.LOCAL, self.project))
+
+    def test_leave_to_edit_ends_with_the_way_of_working(self):
+        self.connect(cli("one", "yes", access={"read": ["yes"], "edit": ["edit"]}), cli("two", "yes", access={"read": ["yes"], "edit": ["edit"]}))
+        task, _ = self.go(members=["one", "two"], mode="review", folder=str(self.project), edit=True)
+        self.assertTrue(task["setup"]["edit"])
+        self.engine.reply(task["id"], dict(text="more"))
+        self.assertTrue(self.wait(task["id"])[0]["setup"]["edit"])
+        self.engine.reply(task["id"], dict(text="more", mode="parallel"))
+        self.assertFalse(self.wait(task["id"])[0]["setup"]["edit"])
+
+    def test_leave_to_edit_can_be_taken_back_during_a_task(self):
+        rows = [cli("one", "slow"), cli("two", access={"read": ["ok"], "edit": ["edit"]})]
+        self.connect(*rows)
+
+        def run(member, *args, **more):
+            check.save(config.members()[0][1], can_edit=False)
+            return "fine"
+        with mock.patch.object(runner, "run", run):
+            task, messages = self.go(mode="custom", steps=[dict(who="one", task="a"), dict(who="two", task="b", edit=True)], folder=str(self.project))
+        self.assertEqual((task["status"], len(messages)), ("failed", 2))
+        self.assertIn("file change check", task["note"])
+
+    def test_only_a_clear_verdict_counts(self):
+        for text, want in (("READY", True), ("**READY**\nGo on", True), ("# Ready. All fine", True), ("> READY\nSTOP. Two workers need the same file.", False), ("> READY", False),
+                           ('"READY"', False), ("READY\nSTOP: no", False), ("STOP", False), ("Not READY", False), ("READYish", False)):
+            self.assertEqual(engine.first(text, "READY", "STOP"), want, text)
+
+    def test_old_changes_dont_hide_a_new_failure(self):
+        self.store.begin("t", dict(folder=""), "one", "title")
+        row = self.store.save_changes("t", 1, self.pack(("a", None, {"x": "new"}), ("b", None, {"x": "new"})))
+        self.store.begin("t", dict(folder=""), "two")
+        self.store.set_task("t", "failed", "It broke")
+        self.engine.use("t", row, {"a": "x", "b": "x"})
+        self.assertEqual((self.store.task("t")["status"], self.store.task("t")["note"]), ("failed", "It broke"))
+
+    def test_keys_go_no_further(self):
+        key, plain = "sk-" + "a1" * 12, "plain-looking-value-77"
+        (config.LOCAL / ".env").write_text(f"MY_KEY={plain}", "utf8")
+        with self.assertRaises(ValueError):
+            notes.check("memory", dict(on=True, text="use " + plain))
+        self.assertEqual(notes.check("card", "risk-assessment-framework"), "risk-assessment-framework")  # Not a key
+        self.connect(cli("one"))
+        seen, facts = [], "\n".join(f"## {x}\n- a" for x in notes.SECTIONS).replace("- a", "- https://hooks.slack.com/services/T0/B0/" + "x" * 20, 1)
+
+        def run(member, prompt, *args, **more):
+            seen.append(prompt)
+            code = re.search(r"<handoff-(\w+)>", prompt)[1]
+            return f"Found {key} and {plain}\n<facts-{code}>\n{facts}\n</facts-{code}>\n<handoff-{code}>next</handoff-{code}>"
+        with mock.patch.object(runner, "run", run):
+            task, _ = self.go(members=["one"])
+            self.engine.reply(task["id"], dict(text="more"))
+            self.wait(task["id"])
+        self.assertIn("Found [hidden] and [hidden]", seen[1])
+        self.assertEqual(notes.load(self.store.note(task["id"], "facts"), "facts")["Goal"], "- [hidden]")
+        view = copies.view(self.pack(("a", None, {"x": "k"}), ("big", None, {"x": "long line\n" * 400})))
+        shown, unseen = engine.show_changes(view, 2000)
+        self.assertEqual((unseen, "--- a" in shown, "big" in shown), ({"big"}, True, True))
+
+    def test_a_damaged_note_hides_no_others(self):
+        self.assertEqual(notes.load(dict(body='{"Goal": "x'), "facts")["Goal"], "")
+
+    def test_two_settings_at_once_both_stay(self):
+        config.write_json("settings.json", {})
+        jobs = [threading.Thread(target=config.save_settings, args=(x,)) for x in ({"quota_auto": False}, {"quota_minutes": 15}, {"quota_low": 5}, {"quota_basis": 24})]
+        real = config.write_json
+        with mock.patch.object(config, "write_json", lambda *a: (time.sleep(.05), real(*a))):
+            for job in jobs:
+                job.start()
+            for job in jobs:
+                job.join()
+        row = config.settings()
+        self.assertEqual((row["quota_auto"], row["quota_minutes"], row["quota_low"], row["quota_basis"]), (False, 15, 5, 24))
+
+    def test_usage_at_the_edges(self):
+        at = 1_800_000_000
+        reset = QuotaTest.iso(at)
+        rows = [dict(kind="percent", name="7 days", at=t, value=v, resets_at=r) for t, v, r in ((at - 14400, 60, reset), (at + 600, 60, None), (at + 1200, 55, None))]
+        self.assertEqual(quota.spent(rows, at, at + 3600), dict(used=45, added=0, partial=False))
+        rows = [dict(kind="percent", name="x", at=t, value=v, resets_at=None) for t, v in ((at, 90), (at + 18000, 50))]
+        self.assertTrue(quota.spent(rows, at, at + 20000)["partial"])  # It may have begun again in between.
+        rows = [dict(kind="percent", name="7 days", at=at - h * 3600, value=v, resets_at=None) for h, v in ((48, 100), (36, 90), (1, 80), (0, 60))]
+        self.assertTrue(quota.forecast(rows, 24)[1])
+        with self.assertRaises(ValueError) as caught:
+            quota.parse(json.dumps({"windows": [{"name": "a", "left_percent": 5, "resets_at": "sk-" + "a" * 30}]}))
+        self.assertNotIn("sk-", str(caught.exception))
+
+    def test_an_old_range_shows_only_its_own_values(self):
+        now = time.time()
+        self.connect(cli("one", quota=dict(command=["{python}", "x.py"])))
+        for ago, value in ((120, 95), (60, 80), (10, 70)):
+            self.store.add_quota("one", [dict(name="7 days", kind="percent", value=value)], now - ago)
+            self.store.add_reading(now - ago + 1, "manual", "one", 30, data=now - ago)  # The reader passed on a value it had kept.
+        view = quota.Tracker(self.store).view(now - 90, now - 30)
+        self.assertEqual((view["live"], view["members"][0]["rows"][0]["value"], len(view["table"]), view["table"][0]["source"]), (False, 80, 1, "manual"))
+        self.assertEqual(quota.Tracker(self.store).view(now - 50, now - 30)["members"][0]["rows"], [])
+
+    def test_a_late_start_still_reads_before_the_reset(self):
+        now = time.time()
+        self.connect(cli("one", quota=dict(command=["{python}", "x.py"])))
+        self.store.add_quota("one", [dict(name="5 hours", kind="percent", value=50, resets_at=QuotaTest.iso(now + 45))], now - 60)
+        self.store.add_reading(now - 60, "auto", "one", 30)
+        when, source, who = quota.Tracker(self.store).plan(now)
+        self.assertEqual((when, source, who), (now, "reset", {"one"}))
+
+    def test_a_restored_card_brings_back_later_messages(self):
+        hub_ = mock.Mock(store=self.store)
+        self.store.begin("t", {}, "x", "title")
+        self.store.add_note("t", "card", "one", "first", 5)
+        first = self.store.note("t", "card")["id"]
+        self.store.add_note("t", "card", "one", "second", 9)
+        server.Hub.save_note(hub_, "t", "card", dict(value="first", after=first + 1, **{"from": first}))
+        self.assertEqual(self.store.note("t", "card")["upto"], 5)
+
+    def test_a_changed_connection_is_not_asked_for_models(self):
+        self.members(dict(id="far", name="Far", kind="api", style="openai-chat", base_url="https://example.com", models=["m"]))
+        with mock.patch.object(models, "refresh_all") as asked, self.assertRaises(engine.Refused):
+            server.Hub.refresh_models(mock.Mock(listing=threading.Lock()), dict(kind="api"))
+        asked.assert_not_called()
+
+
+class LanguageTest(Case):
+    def test_notices_use_the_chosen_or_the_computers_language(self):
+        for chosen, words_ in (("en", "finished a task"), ("zh", "完成了"), ("ko", "마쳤습니다"), ("ja", "完了しました")):
+            config.write_json("settings.json", {"language": chosen})
+            self.assertIn(words_, words.say("done", "Codex"))
+        config.write_json("settings.json", {})
+        with mock.patch.object(words, "system", return_value="ko"):
+            self.assertIn("마쳤습니다", words.say("done", "Codex"))
+        self.assertIn(words.system(), words.LANGUAGES)
+        config.write_json("settings.json", {"language": "fr"})
+        with self.assertRaises(config.ConfigError):
+            config.settings()
+
+    def test_every_sentence_has_four_languages_and_the_same_parts(self):
+        for key, row in words.WORDS.items():
+            self.assertEqual(len(row), 4, key)
+            self.assertEqual(len({tuple(sorted(re.findall(r"{\d}", x))) for x in row}), 1, key)
+
+
+if __name__ == "__main__":
+    unittest.main()

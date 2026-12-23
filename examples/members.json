@@ -1,0 +1,61 @@
+{
+  "members": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "kind": "cli",
+      "color": "#c04f29",
+      "command": ["claude", "-p", "--no-session-persistence", "--output-format", "text", "{access}", "{model}"],
+      "access": {
+        "read": ["--permission-mode", "dontAsk", "--strict-mcp-config", "--tools", "Read,Glob,Grep,WebSearch", "--allowedTools", "WebSearch"],
+        "edit": ["--permission-mode", "auto", "--strict-mcp-config"]
+      },
+      "env_remove": ["ANTHROPIC_API_KEY"],
+      "models": []
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "kind": "cli",
+      "color": "#2b62d2",
+      "command": ["codex", "exec", "--skip-git-repo-check", "--ephemeral", "{access}", "{model}", "-"],
+      "access": {
+        "read": ["--sandbox", "read-only"],
+        "edit": ["--approve-for-me"]
+      },
+      "models": []
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "kind": "cli",
+      "color": "#5b45c9",
+      "command": ["{python}", "{hub}/adapters/ask_agy.py", "{access}", "{model}"],
+      "access": {
+        "read": ["--settings", "{\"permissions\": {\"deny\": [\"write_file(*)\", \"command(*)\", \"mcp(*)\", \"execute_url(*)\", \"download_url(*)\"]}}"],
+        "edit": ["--mode", "auto"]
+      },
+      "models": []
+    },
+    {
+      "id": "local",
+      "name": "Local model",
+      "kind": "api",
+      "color": "#0f7f94",
+      "style": "openai-chat",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "models": ["name-of-a-model-you-installed"],
+      "quota": {"unsupported": "It runs on this computer and has no limit."}
+    },
+    {
+      "id": "cloud",
+      "name": "Cloud API",
+      "kind": "api",
+      "color": "#a3480b",
+      "style": "openai-chat",
+      "base_url": "https://api.example.com/v1",
+      "key_env": "EXAMPLE_API_KEY",
+      "models": ["model-id-from-the-provider"]
+    }
+  ]
+}

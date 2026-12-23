@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Collaborator and Usage Tracker</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="text.js" defer></script>
+<script src="said.js" defer></script>
+<script src="motion.js" defer></script>
+<script src="app.js" defer></script>
+<script src="work.js" defer></script>
+<script src="track.js" defer></script>
+<script src="actions.js" defer></script>
+<script src="start.js" defer></script>
+</head>
+<body>
+<aside id="side">
+  <header><img src="icon.svg" alt="" width="34" height="34"><b data-t="brand"></b><button class="icon" data-act="side" data-label="hideSide" data-i="panel"></button></header>
+  <button id="new" class="new"><i data-i="plus"></i><span data-t="newChat"></span></button>
+  <h3 data-t="members"></h3><nav id="members" data-name="members"></nav>
+  <button id="zoneChoice" class="clock" type="button" data-label="timeZone"><i data-i="clock"></i><span><span id="zone"></span><time id="now"></time></span></button>
+  <button class="toolsBtn" data-go="usage"><i data-i="sliders"></i><span data-t="modelsUsage"></span></button>
+  <div class="history-title"><h3 data-t="history"></h3><button type="button" id="favorites" data-label="favoritesOnly" aria-pressed="false"><i data-i="star"></i><span data-t="favorites"></span></button><button id="find" class="icon" data-label="search" data-i="search" aria-expanded="false"></button></div>
+  <input id="search" type="search" maxlength="80" hidden>
+  <nav id="history" data-name="history"></nav>
+  <button id="trash" class="toolsBtn"><i data-i="bin"></i><span data-t="trash"></span></button>
+  <footer><button data-go="connections"><i data-i="sliders"></i><span data-t="settings"></span></button><span id="local"></span></footer>
+</aside>
+<button id="shade" data-act="side" data-label="hideSide"></button>
+<main id="main" tabindex="-1">
+  <header>
+    <div class="lead"><button id="expand" class="icon" data-act="side" data-label="menu" data-i="panel"></button><span id="title" role="heading" aria-level="1"></span><span id="status" class="tag" hidden></span></div>
+    <nav class="stations" data-name="pages"><button data-go="" data-t="hub"></button><button data-go="usage" data-t="usage"></button><button data-go="connections" data-t="connections"></button><span class="slide" aria-hidden="true"></span></nav>
+    <div id="notes" hidden></div>
+    <button id="jobs" class="framed" hidden></button>
+    <button id="bell" class="icon framed" data-label="notices" data-i="bell"></button>
+    <button id="theme" class="icon framed" data-label="theme"></button>
+    <button id="lang" class="framed" aria-haspopup="true"></button>
+    <button id="helpButton" class="icon" data-label="help" data-i="help"></button>
+  </header>
+  <section id="relay" hidden><ol></ol></section>
+  <section id="scroll"><div id="view"></div></section>
+  <section id="dock" hidden>
+    <div id="outbox" aria-live="polite" hidden></div>
+    <div class="composer">
+      <div class="composerOptions">
+        <div id="recipients"></div>
+        <div id="options" hidden></div>
+        <div id="folderRow" hidden><div class="tools"><label for="folder" data-t="folder"></label><button type="button" id="browse" data-t="browse"></button><button id="defaultHere" type="button" data-t="setDefault"></button><button type="button" id="forgetFolder" data-t="clearDefault"></button><select id="access"></select></div><input id="folder" type="text" spellcheck="false"></div>
+        <div id="mentions"></div><div id="comments"></div><div id="uploads" hidden></div><input type="file" id="filePicker" multiple hidden>
+      </div>
+      <textarea id="text" rows="2" maxlength="50000"></textarea>
+      <div class="actions">
+        <select id="mode"></select>
+        <button id="attach" type="button"></button>
+        <button id="folderButton" type="button" aria-controls="folderRow"><i data-i="folder"></i><span></span></button>
+        <button id="flowButton" type="button" hidden><i data-i="sliders"></i><span></span></button>
+        <div id="go"><div id="models"></div><span id="count"></span><button id="stopTurn" type="button" class="icon framed" hidden></button><button id="send" class="send" type="button"></button></div>
+      </div>
+    </div>
+    <p class="note" id="note"></p>
+  </section>
+</main>
+<div id="rowMenu" popover><button type="button"></button></div>
+<div id="langMenu" popover></div>
+<dialog id="help"><header><b data-t="help"></b><button class="icon" data-label="close" data-i="x"></button></header><div></div></dialog>
+<dialog id="sheet" aria-labelledby="sheetTitle"><header><b id="sheetTitle"></b><button id="sheetClose" class="icon" data-label="close" data-i="x"></button></header><div id="sheetBody"></div></dialog>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
+</body>
+</html>

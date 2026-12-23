@@ -1,0 +1,5 @@
+# Everything personal: connections, keys, tasks and usage history
+local/
+.env
+*.db
+__pycache__/

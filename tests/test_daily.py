@@ -1,0 +1,1400 @@
+"""Daily workflows with local fixtures. No real connection settings."""
+import io
+import json
+import time
+import zipfile
+from unittest import mock
+import test_hub as base
+from core import config, engine, files, runner
+
+
+class Daily(base.EngineCase):
+    def test_A1(self):
+        self.connect(base.cli("one"))
+        source = b"x" * 100001
+        row = files.record(self.store, "sample.txt", "attachment", io.BytesIO(source), len(source))
+        other = files.record(self.store, "skip.pdf", "attachment", io.BytesIO(b"x"), 1)
+        task, _ = self.go(members=["one"], attachments=[row["id"], other["id"]])
+        name = task["id"]
+        value = files.materials(self.store, name, False)
+        self.assertIn("skip.pdf: [Not sent", value)
+        self.assertIn("x" * 100000, value)
+        self.assertNotIn("x" * 100001, value)
+        self.engine.reply(name, {"text":"again"})
+        self.wait(name)
+        self.assertIn(str(files.location(row)), files.materials(self.store, name, True))
+        for bad in ("../x", "f:ads", "con.pdf", "com1", "foo\\x", ".env", "/tmp/a", "NUL .txt", "a."):
+            self.assertRaises(files.Invalid, files.record, self.store, bad, "attachment")
+        self.assertRaises(files.Invalid, files.record, self.store, "f", "attachment", None, files.MAX+1)
+        self.assertRaises(files.Invalid, files.attach, self.store, [row["id"]])
+        self.assertRaises(files.Invalid, files.attach, self.store, list("1234567"))
+
+    def test_A2(self):
+        self.connect(base.cli("one", "edit"))
+        task, messages = self.go(members=["one"])
+        name = task["id"]
+        original = files.workspace(name) / "made.txt"
+        self.assertEqual(original.read_bytes(), b"hello")
+        row, = files.rows(self.store, name)
+        original.write_bytes(b"something else")
+        with files.download(self.store, name, row["id"]) as f:
+            self.assertEqual(f.read(), b"hello")
+        with files.download(self.store, name, "zip") as f, zipfile.ZipFile(f) as z:
+            self.assertEqual(z.read(z.namelist()[0]), b"hello")
+        with self.assertRaises(files.Invalid), files.download(self.store, "another", row["id"]):
+            pass
+        before = files.inventory(original.parent)
+        original.unlink()
+        files.collect(self.store, name, messages[-1]["id"], original.parent, before)
+        self.assertEqual(files.rows(self.store, name)[-1]["kind"], "deleted")
+        for ext in ("svg","html","jpg"):
+            self.assertFalse(files.record(self.store,"file."+ext,"attachment",io.BytesIO(b"<x>"),3)["image"])
+
+    def test_claude_attachment_read(self):
+        from pathlib import Path
+        member = next(m for m in json.loads((base.ROOT/"examples/members.json").read_text("utf8"))["members"]
+                      if m["id"] == "claude")
+        self.connect(dict(member, id="guest"))
+        data = [b"\x89PNG\r\n\x1a\nfirst", b"\x89PNG\r\n\x1a\nsecond"]
+        assets = [files.record(self.store, "user image.png", "attachment", io.BytesIO(raw), len(raw)) for raw in data]
+        files.record(self.store, "elsewhere.txt", "attachment", io.BytesIO(b"other"), 5)
+        calls = []
+        def inspect(args, cwd, env, stdin, stop=None, watch=None):
+            root = Path(args[args.index("--add-dir")+1])
+            seen = sorted(root.glob("*/*"))
+            calls.append((args, watch.line_open.prompt, root, seen, [p.read_bytes() for p in seen]))
+            watch.feed(b'{"type":"result","result":"ok"}\n')
+            return 0, b"", b""
+        with mock.patch.object(config, "program", side_effect=str), mock.patch.object(runner, "execute", inspect):
+            task, _ = self.go(members=["guest"], folder=str(self.project), attachments=[a["id"] for a in assets])
+            self.assertEqual(task["status"], "done")
+            self.engine.reply(task["id"], {"text":"again"})
+            self.assertEqual(self.wait(task["id"])[0]["status"], "done")
+        self.assertEqual(len(calls), 2)
+        for args, prompt, root, seen, contents in calls:
+            self.assertEqual(args.count("--add-dir"), 1)
+            self.assertIn("dontAsk", args)
+            self.assertIn("already authorized you to open and read", prompt)
+            self.assertEqual(sorted(contents), data)  # Both uploads can carry the same time.
+            self.assertTrue(all(str(p) in prompt for p in seen))
+            self.assertNotIn(str(config.LOCAL/"files"), prompt)
+            self.assertFalse(root.exists())
+        self.assertEqual([files.location(a).read_bytes() for a in assets], data)
+        self.assertFalse(list(self.project.iterdir()))
+
+    def test_A3(self):
+        from core import turns, activity
+        import re
+        self.connect(base.cli("one"))
+
+        def question(m,p,*a,**kw):
+            token=re.search(r"<ask-(\w+)>",p)[1]
+            return "done" if 'User answered:' in p else f'<ask-{token}>[{{"question":"why","options":["yes","no"]}}]</ask-{token}>'
+        self.assertIsNone(activity.questions("<ask-old>[]</ask-old>","new"))
+        with mock.patch.object(runner,"run",question), mock.patch.object(activity,"WAIT",0):
+            task,_=self.go(members=["one"])
+            key=task["id"]
+            self.assertEqual(task["status"],"needs_you")
+            q,=self.store.pending(key,1)
+            for bad in ([""],["  "],["x"*4001],[1],[],["yes","no"]):
+                self.assertRaises(engine.Refused,turns.answer,self.engine,key,dict(id=q["id"],answers=bad))
+            self.assertTrue(self.store.tasks()[0]["waiting"])
+            with self.assertRaisesRegex(engine.Refused,"open question"):
+                self.engine.reply(key,dict(text="Never mind"))
+            turns.answer(self.engine,key,dict(id=q["id"],answers=["yes"]))
+            task,rows=self.wait(key)
+            self.assertEqual(rows[-1]["text"],"done")
+            self.assertFalse(task["setup"]["edit"])
+            # The options are suggestions. The user's own words reach the assistant as written.
+            task,_=self.go(members=["one"])
+            q,=self.store.pending(task["id"],1)
+            seen=[]
+            with mock.patch.object(runner,"run",lambda m,p,*a,**kw: seen.append(p) or "done"):
+                turns.answer(self.engine,task["id"],dict(id=q["id"],answers=["Neither, keep the old one"]))
+                task,rows=self.wait(task["id"])
+            self.assertEqual((task["status"],rows[-1]["text"]),("done","done"))
+            self.assertIn("Neither, keep the old one",seen[-1])
+            # Someone who stops at a question can go on with another message.
+            task,_=self.go(members=["one"])
+            key=task["id"]
+            self.engine.stop(key,1)
+            self.assertEqual(self.store.task(key)["status"],"stopped")
+            self.assertTrue(self.store.pending(key,1))  # The question can still be answered.
+            with mock.patch.object(runner,"run",return_value="fine"):
+                self.engine.reply(key,dict(text="Never mind"))
+                task,rows=self.wait(key)
+            self.assertEqual((task["status"],rows[-1]["text"]),("done","fine"))
+            self.assertFalse(next(t for t in self.store.tasks() if t["id"]==key)["waiting"])  # An old question no longer counts.
+
+    def test_A6(self):
+        from core import turns
+        self.connect(base.cli("one",access={"read":["ok"],"edit":["edit"]}),base.cli("two","fail"),base.cli("new"))
+        task,_=self.go(mode="custom",folder=str(self.project),steps=[dict(who="one",task="a",edit=True),dict(who="two",task="b")])
+        key=task["id"]
+        self.assertRaises(engine.Refused,turns.resume,self.engine,key,{})
+        turns.resume(self.engine,key,dict(confirm=True,replace={"two:step:1":"new"}))
+        task,rows=self.wait(key)
+        self.assertEqual([m["who"] for m in rows],["user","one","two","new"])
+        self.assertEqual(task["status"],"done")
+        self.assertTrue((self.project/"made.txt").exists())
+
+    def test_growing_roster(self):
+        from core import activity
+        ids = ["m"+str(i) for i in range(7)] + ["codex"]
+        self.connect(*(base.cli(key) for key in ids))
+        members = self.engine.ready()
+        self.assertEqual(set(members), set(ids))
+        for key in ids:
+            self.assertEqual(self.engine.setup({"members":[key]})["members"], [key])
+        # A custom program can have the same display name and id as a built-in client.
+        new = members["codex"]
+        args, stdin = runner.arguments(dict(new, _watch=activity.Watch()), "task", self.project, "read", "")
+        self.assertEqual((args, stdin), runner.arguments(new, "task", self.project, "read", ""))
+        task, rows = self.go(members=["codex"])
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(rows[-1]["who"], "codex")
+
+    def test_web_option_rejected(self):
+        from core import activity
+        member = config.member(dict(id="new", kind="api", base_url="https://openrouter.ai/api/v1",
+                                    style="openai-chat", models=["next-model"]))
+        member["_watch"] = activity.Watch()
+        def rejection(code, reason):
+            return runner.urllib.error.HTTPError("https://example.org", code, "Rejected", {}, io.BytesIO(reason))
+        with mock.patch.object(runner.urllib.request, "build_opener") as build:
+            send = build.return_value.open
+            send.side_effect = [rejection(400, b"unsupported parameter: tools"),
+                                io.BytesIO(b'{"choices":[{"message":{"content":"ok"}}]}')]
+            self.assertEqual(runner.run(member, "task", self.project), "ok")
+            first, second = [call.args[0] for call in send.call_args_list]
+            self.assertEqual(first.full_url, second.full_url)
+            body = json.loads(first.data)
+            self.assertTrue(body.pop("tools"))
+            self.assertEqual(body, json.loads(second.data))
+            for code, reason in [(400,b"unsupported model"), (403,b"tools not supported"),
+                                 (429,b"tools not supported"), (503,b"unsupported tools")]:
+                send.reset_mock()
+                send.side_effect = rejection(code, reason)
+                self.assertRaises(runner.RunError, runner.run, member, "task", self.project)
+                self.assertEqual(send.call_count, 1)
+
+    def test_background_browser(self):
+        from core import activity
+        name = "PLAYWRIGHT_MCP_HEADLESS"
+        member = config.member(base.cli("new"))
+        task = dict(member, _watch=activity.Watch())
+        with mock.patch.object(config, "child_environment", return_value={}):
+            self.assertNotIn(name, runner.environment(member))
+            self.assertEqual(runner.environment(task)[name], "true")
+            self.assertEqual(runner.environment(dict(task, env={name: "false"}))[name], "false")
+            self.assertNotIn(name, runner.environment(dict(task, env_remove=[name])))
+        self.connect(base.cli("new"))
+        with mock.patch.object(runner, "run", return_value="ok") as send:
+            self.go(members=["new"])
+            self.assertIn("headless", send.call_args.args[1])
+
+    def test_web_programs(self):
+        from core import activity
+        examples = json.loads((base.ROOT/"examples/members.json").read_text("utf8"))["members"]
+        with mock.patch.object(config, "program", side_effect=str):
+            for row in examples:
+                if row["kind"] != "cli":
+                    continue
+                member = config.member(row)
+                before = config.fingerprint(member)
+                for access in ("read", "edit"):
+                    plain, stdin = runner.arguments(member, "task", self.project, access, "")
+                    self.assertEqual(activity.stream(member, plain, stdin), ("", plain, stdin))
+                    task = dict(member, _watch=activity.Watch())
+                    args, stdin = runner.arguments(task, "task", self.project, access, "")
+                    tool, sent, _ = activity.stream(task, args, stdin)
+                    self.assertEqual(tool, base.models.tool(member))
+                    if tool == "codex":
+                        self.assertEqual(sent.count('web_search="live"'), 1)
+                        self.assertEqual("sandbox_workspace_write.network_access=true" in sent, access == "edit")
+                        self.assertIn("read-only" if access == "read" else "--approve-for-me", sent)
+                    if tool == "claude":
+                        self.assertEqual(sent[sent.index("--allowedTools")+1], "WebSearch,WebFetch")
+                        if access == "read":
+                            self.assertEqual(sent[sent.index("--tools")+1], "Read,Glob,Grep,WebSearch,WebFetch")
+                        else:
+                            self.assertNotIn("--tools", sent)
+                    if tool == "agy":
+                        self.assertEqual(sent.count("--settings"), 1)
+                        rules = json.loads(sent[sent.index("--settings")+1])["permissions"]
+                        self.assertIn("read_url(*)", rules["allow"])
+                        self.assertIn("execute_url(*)", rules["allow"])
+                        if access == "read":
+                            self.assertEqual(rules["deny"], ["write_file(*)","command(*)","mcp(*)","download_url(*)"])
+                        else:
+                            self.assertIn("download_url(*)", rules["allow"])
+                    self.assertEqual(config.fingerprint(task), before)
+            custom = config.member(base.cli("other"))
+            self.assertEqual(runner.arguments(custom, "task", ".", "read", ""),
+                             runner.arguments(dict(custom, _watch=activity.Watch()), "task", ".", "read", ""))
+
+    def test_web_api(self):
+        from core import web_access
+        model = "deepseek-flash"
+        row = dict(id="demo", kind="api", base_url="https://api.deepseek.com/v1",
+                   models=[model], style="openai-chat")
+        self.connect(row)
+        link = "https://example.org/source"
+        ref = {"type":"url_citation", "url_citation":{"url":link}}
+        reply = {"choices":[{"message":{"content":"answer", "annotations":[ref,ref]}}]}
+        with mock.patch.object(runner.urllib.request, "build_opener") as build:
+            send = build.return_value.open
+            send.return_value = io.BytesIO(json.dumps(reply).encode())
+            task, rows = self.go(members=["demo"])
+            self.assertEqual(task["status"], "done")
+            self.assertEqual(rows[-1]["text"], "answer\n\n"+link)
+            request, = send.call_args.args
+            self.assertEqual(request.full_url, row["base_url"]+"/chat/completions")
+            body = json.loads(request.data)
+            self.assertEqual(body["model"], model)
+            self.assertIn("permission to go online", body["messages"][0]["content"])
+            self.assertEqual(body["tools"], [{"type":"deepseek_web_search"},{"type":"deepseek_read_url"}])
+        for host, style, name, key in (
+            ("api.deepseek.com","anthropic-messages",model,"tools"),
+            ("api.anthropic.com","anthropic-messages","claude","tools"),
+            ("api.openai.com","openai-chat","gpt-5-search-api","web_search_options"),
+            ("openrouter.ai","openai-chat","any","tools"),
+            ("dashscope.aliyuncs.com","openai-chat","qwen-plus","enable_search")):
+            self.assertIn(key, web_access.api_options(dict(row, base_url="https://"+host, style=style),name))
+        self.assertEqual(web_access.api_options(dict(row, base_url="https://other.example/v1"), model), {})
+        self.assertEqual(web_access.api_options(row,"deepseek-v4-pro"), {})
+        self.assertEqual(web_access.sources({"content":[{"type":"text","citations":[{"url":link}]}]}), [link])
+
+    def test_A9_B6(self):
+        from core import activity
+        w=activity.Watch()
+        self.assertFalse(w.snapshot()["idle"])
+        for _ in range(5):
+            w.feed(b'{"type":"item.completed","item":{"type":"command_execution","command":"npm test","aggregated_output":"1 failed","exit_code":1}}\n')
+        self.assertTrue(w.snapshot()["loop"])
+        w.last-=301
+        self.assertTrue(w.snapshot()["idle"])
+        self.assertEqual(activity.unpack(w,"codex",'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n{"usage":{"input_tokens":3,"output_tokens":4}}'),"ok")
+        self.assertEqual(w.tokens["total_tokens"],7)
+        self.assertEqual(activity.unpack(w,"agy",'{"event":"result","result":{"response":"test","status":"SUCCESS"}}'),"test")
+        self.assertEqual(activity.unpack(w,"claude",'{"type":"result","result":"text","modelUsage":{"test-model":{}}}'),"text")
+        self.assertEqual(w.model,"test-model")
+        self.assertFalse(activity.Watch().tokens)
+        w.usage({"usage":{"cached_tokens":4}})
+        self.assertNotIn("total_tokens",w.tokens)
+
+    def test_A4_A5_B1(self):
+        from core import actions
+        self.connect(base.cli("one"),base.cli("two"),base.cli("three"))
+        task,rows=self.go(members=["one"])
+        key=task["id"]
+        self.engine.reply(key,dict(text="change"))
+        _,rows=self.wait(key)
+        data=dict(action="review",source=rows[-1]["id"],targets=["one"],text="check")
+        self.assertRaises(engine.Refused,actions.act,self.engine,key,data)
+        data["targets"]=["two"]
+        with mock.patch.object(runner,"run",return_value="review") as sent:
+            actions.act(self.engine,key,data)
+            t,after=self.wait(key)
+            self.assertEqual(t["setup"],task["setup"])
+            self.assertEqual(after[-1]["role"],"review")
+            self.assertEqual(sent.call_args.args[1].count("answer from ok"),2)
+            self.assertIn("change",sent.call_args.args[1])
+            self.assertEqual(sent.call_args.args[3],"read")
+        actions.act(self.engine,key,dict(data,action="reply",targets=["one","three"]))
+        self.assertEqual(len(self.wait(key)[1]),len(after)+3)
+        self.assertRaises(engine.Refused,actions.act,self.engine,key,dict(data,source=-1))
+        note=dict(id=rows[1]["id"],text="answer",note="clarify")
+        self.assertIn("clarify",actions.selection(rows,dict(quotes=[note])))
+        self.assertRaises(engine.Refused,actions.selection,rows,dict(quotes=[note]*9))
+        self.assertRaises(engine.Refused,actions.selection,rows,dict(quotes=[dict(note,text="invented")]))
+
+    def test_A7_B12(self):
+        from core import actions
+        from pathlib import Path
+        import re
+        self.connect(base.cli("one"),base.cli("two"))
+        seen=[]
+        def capture(m,p,*a,**kw):
+            path=re.search(r"Full allowed transcript for reference if needed: (.*)",p)[1]
+            seen.append((m["id"],p,Path(path).read_text("utf8")))
+            return "secret-"+m["id"]
+        with mock.patch.object(runner,"run",capture):
+            task,rows=self.go(mode="compare",members=["one","two"])
+            key=task["id"]
+            self.engine.reply(key,dict(text="again"))
+            self.wait(key)
+            for who,p,h in seen[2:]:
+                other="two" if who=="one" else "one"
+                self.assertIn("secret-"+who,p)
+                self.assertNotIn("secret-"+other,p+h)
+            actions.act(self.engine,key,dict(action="mutual",text="check"))
+            self.wait(key)
+            for who,p,h in seen[-2:]:
+                self.assertNotIn("secret-"+who,p+h)
+            actions.manage(self.engine,key,dict(member="one",drop=True))
+            self.assertRaises(engine.Refused,actions.manage,self.engine,key,dict(member="two",drop=True))
+            self.engine.reply(key,dict(text="again"))
+            self.wait(key)
+            self.assertEqual([m[0] for m in seen[6:]],["two"])
+            actions.manage(self.engine,key,dict(member="one",drop=False))
+            branch=actions.act(self.engine,key,dict(action="pick",source=rows[1]["id"],reason="reason"))["id"]
+            self.assertEqual(len(seen),7)
+            self.assertIn("reason",self.store.note(branch,"facts")["body"])
+            summary=actions.act(self.engine,key,dict(action="synthesize",targets=["one"],text="combine"))["id"]
+            self.assertNotEqual(key,summary)
+            self.wait(summary)
+            self.assertIn("secret-one",seen[-1][1])
+            self.assertIn("secret-two",seen[-1][1])
+
+    def test_mixed_layouts(self):
+        from core import actions, turns
+        self.connect(base.cli("one"),base.cli("two"),base.cli("third"))
+        with mock.patch.object(runner, "run", side_effect=lambda member,*a,**kw: member["id"]+"-answer"):
+            task, rows = self.go(mode="compare", members=["one","two"])
+            key = task["id"]
+            # A pre-upgrade conversation might have only the current setup.
+            self.store.write("delete from plans where task=?",key)
+            self.engine.reply(key, dict(mode="solo", members=["third"], text="another member"))
+            self.wait(key)
+            self.engine.reply(key, dict(mode="discuss", members=["two","one"], text="discuss"))
+            _, all_rows = self.wait(key)
+            layouts = turns.details(self.engine,key)["layouts"]
+            self.assertEqual([layouts[i]["mode"] for i in [1,2,3]], ["compare","solo","discuss"])
+            self.assertEqual(layouts[1]["members"], ["one","two"])
+            actions.manage(self.engine,key,dict(member="one",drop=True,turn=1))
+            self.assertEqual(self.store.layouts(key)[1]["dropped"], ["one"])
+            self.assertEqual(self.store.task(key)["setup"]["mode"], "discuss")
+            self.assertFalse(self.store.task(key)["setup"].get("dropped"))
+            actions.manage(self.engine,key,dict(member="one",drop=False,turn=1))
+            picked = actions.act(self.engine,key,dict(action="pick",source=rows[1]["id"]))["id"]
+            self.assertEqual(self.store.messages(picked)[1]["text"],rows[1]["text"])
+            branch = actions.act(self.engine,key,dict(action="fork",source=all_rows[-1]["id"]))["id"]
+            self.assertEqual(self.store.layouts(branch), layouts)
+            actions.act(self.engine,key,dict(action="mutual",turn=1,text="verify"))
+            self.wait(key)
+            self.assertEqual(self.store.task(key)["setup"]["mode"], "discuss")
+            self.assertEqual(set(self.store.plan(key,4)["sources"]), {m["id"] for m in rows[1:]})
+            self.assertRaises(engine.Refused, actions.act,self.engine,key,dict(action="pick",source=all_rows[-1]["id"]))
+
+    def test_currencies(self):
+        from core import quota
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        tracker=quota.Tracker(self.store)
+        for i,(a,b,empty) in enumerate(((78.2,0,False),(0,50,False),(0,0,True))):
+            self.store.add_quota("one",[dict(name=c,kind="amount",unit=c,value=n) for c,n in (("CNY",a),("USD",b))],
+                                  time.time()-600+60*i)
+            m=tracker.view()["members"][0]
+            self.assertEqual(m["mood"]=="empty",empty)
+            self.assertEqual(m["moods"]["amount"]=="empty",empty)
+        # A real subscription limit still applies independently of currency balances.
+        rows=[dict(state="ok",kind="percent",value=0,mood="empty"),dict(state="ok",kind="amount",value=22)]
+        self.assertEqual(quota.group_mood(rows),"empty")
+
+    def test_branch_point(self):
+        from core import actions, desktop
+        self.connect(base.cli("one",access={"read":["ok"],"edit":["edit"]}))
+        asset=files.record(self.store,"note.txt","attachment",io.BytesIO(b"first"),5)
+        task,rows=self.go(members=["one"],attachments=[asset["id"]],folder=str(self.project),edit=True)
+        key=task["id"]
+        self.engine.reply(key,dict(text="later"))
+        self.wait(key)
+        self.store.add_note(key,"card","user","future")
+        original=self.store.messages(key)
+        with mock.patch.object(runner,"run") as send:
+            child=actions.act(self.engine,key,dict(action="fork",source=rows[-1]["id"]))["id"]
+            self.assertRaises(engine.Refused,actions.act,self.engine,key,dict(action="fork",source=-1))
+            send.assert_not_called()
+        self.assertEqual(self.store.task(child)["parent"],key)
+        self.assertFalse(self.store.task(child)["setup"]["edit"])
+        self.assertEqual([m["text"] for m in self.store.messages(child)],[m["text"] for m in rows])
+        self.assertNotIn("future",str(self.store.notes(child,"card")))
+        self.assertEqual(desktop.performance(self.store)["members"]["one"]["n"],2)
+        self.assertIn("first",files.materials(self.store,child,False))
+        result=next(r for r in files.rows(self.store,child) if r["kind"]=="added")
+        with files.download(self.store,child,result["id"]) as saved:
+            self.assertEqual(saved.read(),b"hello")
+        self.engine.reply(child,dict(text="different"))
+        self.assertEqual(self.wait(child)[0]["status"],"done")
+        self.assertEqual(self.store.messages(key),original)
+
+    def test_A10_C9(self):
+        from core import actions
+        self.connect(base.cli("one"))
+        t,rows=self.go(members=["one"])
+        key=t["id"]
+        actions.manage(self.engine,key,dict(title="abc"))
+        actions.manage(self.engine,key,dict(pinned=True))
+        self.assertEqual(self.store.tasks("你好")[0]["hit"],rows[-1]["id"])
+        self.assertEqual(self.store.tasks()[0]["pinned"],1)
+        self.assertRaises(engine.Refused,actions.manage,self.engine,key,dict(title=" "))
+        self.engine.delete(key)
+        self.assertIsNone(self.store.task(key))
+        self.assertFalse(self.store.add_note(key,"card","user","gone"))
+        self.store.write("update tasks set removed=0 where id=?",key)
+        self.assertEqual(self.store.task(key)["title"],"abc")
+        self.assertEqual(self.store.messages(key),rows)
+
+    def test_A8(self):
+        from core import integration, copies
+        import base64
+        (self.project/"main.py").write_bytes(b"x=0\ny=0\n")
+        (self.project/"test.py").write_bytes(b"from main import x,y\nassert x+y==3")
+        work=copies.Work(self.project,["a","b"])
+        self.addCleanup(work.close)
+        for who,text in [("a",b"x=1\ny=0\n"),("b",b"x=0\ny=2\n")]:
+            (work.people[who]/"main.py").write_bytes(text)
+        pack=integration.prepare(work.changes(1))
+        picks={"main.py":"@auto"}
+        self.assertEqual(integration.chosen(pack,picks,{})["main.py"],b"x=1\ny=2\n")
+        self.assertFalse(copies.collide(pack["files"][0]))
+        for path,ok in [("test.py",False),("../test.py",True),("test.py & dir",True),("main.py",True)]:
+            self.assertRaises(runner.RunError,integration.validate,pack,picks,{},path,ok)
+        result=integration.validate(pack,picks,{},"test.py",True)
+        self.assertEqual(result,dict(checked=1,issues=[]))
+        self.assertRaises(runner.RunError,integration.validate,pack,{"main.py":"a"},{},writing=True)
+        self.assertTrue(integration.validate(pack,{"main.py":"a"},{},"test.py",True)["issues"])
+        self.assertRaises(runner.RunError,integration.validate,pack,{"main.py":"a"},{},writing=True)
+        (work.people["b"]/"main.py").write_bytes(b"x=3\ny=0\n")
+        pack=integration.prepare(work.changes(1))
+        picks={"main.py":"@parts"}
+        self.assertRaises(runner.RunError,integration.chosen,pack,picks,{})
+        for order,want in [(["a"],b"x=1\n"),(["b"],b"x=3\n"),(["b","a"],b"x=3\nx=1\n"),(["a","b"],b"x=1\nx=3\n")]:
+            self.assertEqual(integration.chosen(pack,picks,{"main.py":[order]})["main.py"],want+b"y=0\n")
+        report=integration.syntax({"a.py":b"x=","a.json":b"{","a.js":b"let ="})
+        self.assertEqual(len(report["issues"]),3 if config.program("node") else 2)
+        self.assertEqual(report["issues"][0]["line"],1)
+        pack["files"][0]["versions"]["a"]=base64.b64encode(b"x=").decode()
+        self.assertRaises(runner.RunError,integration.validate,pack,{"main.py":"a"},{},writing=True)
+
+    def test_A8_rework(self):
+        from pathlib import Path
+        from core import integration, copies
+        self.connect(base.cli("one",access={"read":["ok"],"edit":["worker"]}),base.cli("two"))
+        t,_=self.go(members=["one"])
+        key=t["id"]
+        src=self.project/"bad.py"
+        src.write_bytes(b"x=0")
+        work=copies.Work(self.project,["one","two"])
+        self.addCleanup(work.close)
+        (work.people["one"]/src.name).write_bytes(b"x=")
+        (work.people["two"]/src.name).write_bytes(b"x=2")
+        pack=integration.prepare(work.changes(1))
+        picks={src.name:"one"}
+        self.assertTrue(integration.validate(pack,picks,{})["issues"])
+        change=self.store.save_changes(key,1,pack)
+        data=dict(id=change,member="one",confirm=True,picks=picks)
+        for invalid in (dict(confirm=False),dict(member="two"),dict(picks={src.name:"two"})):
+            self.assertRaises(engine.Refused,integration.rework,self.engine,key,dict(data,**invalid))
+        def fix(member,prompt,folder,access,*a,**kw):
+            self.assertEqual(access,"edit")
+            self.assertNotEqual(Path(folder),self.project)
+            self.assertEqual((Path(folder)/src.name).read_bytes(),b"x=")
+            (Path(folder)/src.name).write_bytes(b"x=1")
+            return "fixed"
+        with mock.patch.object(runner,"run",fix):
+            integration.rework(self.engine,key,data)
+            task,_=self.wait(key)
+        self.assertEqual(task["status"],"needs_you")
+        self.assertEqual(src.read_bytes(),b"x=0")
+        updated=self.store.changes(key)
+        self.assertFalse(updated["body"]["report"]["issues"])
+        self.engine.use(key,updated["id"],picks)
+        self.assertEqual(src.read_bytes(),b"x=1")
+
+    def test_A8_rounds(self):
+        self.connect(base.cli("one"),base.cli("two"))
+        t,rows=self.go(mode="parallel",members=["one","two"],milestones=True,rounds=2)
+        self.assertEqual([m["role"] for m in rows],["task","preflight","answer","review","answer","review"])
+        self.assertRaises(engine.Refused,self.engine.create,dict(text="a",mode="parallel",members=["one","two"],milestones=True,rounds=101))
+
+    def play(self, *verdicts, **setup):
+        """Run a review with these verdicts in this order. Returns the task, the roles and steps, and the prompts."""
+        queue, prompts = list(verdicts), []
+        def answer(member, prompt, *args, **kw):
+            judge = "Start your reply with the single word" in prompt
+            prompts.append((judge, prompt))
+            return queue.pop(0) if judge else "work"
+        with mock.patch.object(runner, "run", answer):
+            task, rows = self.go(**{"mode": "review", "members": ["one", "two"], **setup})
+        self.assertFalse(queue, "Every verdict was asked for")
+        return task, [(m["role"], m["info"].get("step")) for m in rows[1:]], prompts
+
+    def test_rework_final_review(self):
+        self.connect(base.cli("one"), base.cli("two"))
+        fix = [("answer", None), ("review", None)]
+        for verdicts, reviews, status, outcome in (
+                (["APPROVED"], 1, "done", None),
+                (["CHANGES a", "APPROVED"], 2, "done", None),
+                (["CHANGES a", "CHANGES a", "CHANGES a"], 3, "needs_you", "changes"),  # Two fixes, then the user decides.
+                (["BLOCKED a", "BLOCKED a", "BLOCKED a", "BLOCKED a"], 4, "needs_you", "blocked"),  # Three tries at a serious problem
+                (["CHANGES a", "BLOCKED b", "BLOCKED b", "BLOCKED b", "BLOCKED b"], 5, "needs_you", "blocked"),
+                (["BLOCKED a", "BLOCKED a", "BLOCKED a", "CHANGES b"], 4, "needs_you", "changes")):
+            task, rows, prompts = self.play(*verdicts)
+            self.assertEqual((rows, task["status"], self.store.plan(task["id"], 1).get("outcome")), (fix * reviews, status, outcome), verdicts)
+            judged = [p for judge, p in prompts if judge]
+            self.assertNotIn("This work was sent back", judged[0])
+            self.assertTrue(all("This work was sent back" in p for p in judged[1:]))
+            # What the reviewer is told fits what happens next: serious problems go back three times, the others twice.
+            serious = [sum(v.startswith("BLOCKED") for v in verdicts[:i]) for i in range(reviews)]
+            for i, prompt in enumerate(judged):
+                self.assertEqual("The work won't be sent back again" in prompt, serious[i] == 3, (verdicts, i))
+                self.assertEqual("Only a serious problem goes back now" in prompt, i > 1 and serious[i] < 3, (verdicts, i))
+                self.assertEqual("which choices the user has" in prompt, i > 1, (verdicts, i))
+        self.assertRaises(engine.Refused, self.engine.create, dict(text="a", mode="review", members=["one", "two"], rounds=4))
+        task, rows, _ = self.play("BLOCKED a", rounds=1)  # The user asked for one review and no fixes.
+        self.assertEqual((rows, task["status"]), (fix, "needs_you"))
+
+    def test_rework_step_by_step(self):
+        self.connect(base.cli("one"), base.cli("two"))
+        one, two, three = ([("answer", n), ("review", n)] for n in (1, 2, 3))
+        # An open point goes back once, then moves on to the next round.
+        task, rows, prompts = self.play("CHANGES a", "CHANGES a", "COMPLETE", milestones=True, rounds=5)
+        self.assertEqual((rows, task["status"]), (one * 2 + two, "done"))
+        self.assertIn("The next round starts with it", prompts[3][1])
+        self.assertIn("Only a serious problem goes back now", prompts[3][1])
+        self.assertNotIn("the user decides", prompts[3][1])
+        self.assertIn("The last review left points open. Fix them first", prompts[4][1])
+        # A step that passed needs no second look.
+        task, rows, prompts = self.play("CONTINUE", "COMPLETE", milestones=True)
+        self.assertEqual((rows, task["status"]), (one + two, "done"))
+        self.assertIn("Do only the next step", prompts[2][1])
+        # APPROVED for one step doesn't end the whole task.
+        task, rows, _ = self.play("APPROVED", "COMPLETE", milestones=True)
+        self.assertEqual(rows, one + two)
+        # The last step gets two fixes, even before the round limit. Then no further round begins.
+        task, rows, _ = self.play("CONTINUE", "CHANGES LAST a", "CHANGES LAST a", "CHANGES LAST a", milestones=True, rounds=9)
+        self.assertEqual((rows, self.store.plan(task["id"], 1)["outcome"]), (one + two * 3, "changes"))
+        task, rows, _ = self.play("CHANGES a", "CHANGES a", "CHANGES a", milestones=True, rounds=1)
+        self.assertEqual((rows, task["status"]), (one * 3, "needs_you"))
+        # A serious problem is never carried over.
+        task, rows, prompts = self.play("CONTINUE", *["BLOCKED a"] * 4, milestones=True, rounds=9)
+        judged = [p for judge, p in prompts if judge][1:]
+        self.assertEqual(["Only a serious problem goes back now" in p for p in judged], [False, True, True, False])
+        self.assertEqual(["the work stops and the user decides from your reply" in p for p in judged], [False, False, False, True])
+        self.assertEqual((rows, self.store.plan(task["id"], 1)["outcome"]), (one + two * 4, "blocked"))
+        task, rows, _ = self.play("CONTINUE", "CONTINUE", milestones=True, rounds=2)
+        self.assertEqual((task["status"], self.store.plan(task["id"], 1).get("outcome")), ("needs_you", None))
+        self.assertIn("limit of 2 rounds", task["note"])
+
+    def test_rework_parallel(self):
+        self.connect(base.cli("one"), base.cli("two"))
+        told = []
+        def run(*verdicts, **setup):
+            queue = ["READY", *verdicts]
+            told.clear()
+            def reply(m, p, *a, **k):
+                if "Start your reply with the single word" not in p:
+                    return "work"
+                told.append(p)
+                return queue.pop(0)
+            with mock.patch.object(runner, "run", reply):
+                task, rows = self.go(mode="parallel", members=["one", "two"], **setup)
+            self.assertFalse(queue)
+            return task["status"], self.store.plan(task["id"], 1).get("outcome"), sum(m["role"] == "review" for m in rows)
+        self.assertEqual(run(*["BLOCKED x"] * 4, milestones=True, rounds=20), ("needs_you", "blocked", 4))
+        self.assertEqual(["the work stops and the user decides" in p for p in told], [False] * 4 + [True])
+        self.assertFalse(any("The work won't be sent back again" in p for p in told))
+        self.assertEqual(run("BLOCKED x", "CONTINUE", "BLOCKED x", "COMPLETE", milestones=True, rounds=20), ("done", None, 4))
+        self.assertEqual(run(*["CHANGES LAST x"] * 3, milestones=True, rounds=20), ("needs_you", "changes", 3))
+        self.assertEqual(run("CHANGES x", milestones=False), ("needs_you", "changes", 1))
+
+    def test_rework_resume_and_accept(self):
+        from core import copies, turns
+        self.connect(base.cli("one"), base.cli("two"))
+        queue = ["work", "CHANGES a", runner.RunError("down")]
+        def answer(*a, **k):
+            value = queue.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
+        with mock.patch.object(runner, "run", answer):
+            task, rows = self.go(mode="review", members=["one", "two"])
+            key = task["id"]
+            self.assertEqual(task["status"], "failed")
+            self.assertRaises(engine.Refused, self.engine.accept, key)
+            queue[:] = ["fixed", "CHANGES a", "fixed", "CHANGES a"]  # Finished steps are kept and still count.
+            turns.resume(self.engine, key, {})
+            task, rows = self.wait(key)
+        self.assertFalse(queue)
+        self.assertEqual((task["status"], turns.details(self.engine, key)["outcome"]), ("needs_you", "changes"))
+        self.engine.accept(key)
+        self.assertEqual(self.store.task(key)["status"], "done")
+        self.assertRaises(engine.Refused, self.engine.accept, key)
+        self.assertRaises(engine.Refused, self.engine.accept, "0" * 12)
+        # A task that waits for something else has no result to accept.
+        other, _ = self.go(mode="solo", members=["one"])
+        self.store.write("update tasks set status='needs_you' where id=?", other["id"])
+        self.assertRaises(engine.Refused, self.engine.accept, other["id"])
+        self.assertEqual(self.store.task(other["id"])["status"], "needs_you")
+        # The files of parallel work have to be picked first.
+        self.store.write("update tasks set status='needs_you' where id=?", key)
+        pack = dict(files=[dict(name="a", versions=dict(two="eA==")), dict(name="b", versions=dict(two=None))], used=[])
+        self.store.save_changes(key, 1, pack)
+        self.assertRaises(engine.Refused, self.engine.accept, key)
+        self.assertRaises(engine.Refused, self.engine.accept, key, dict(leave="yes"))
+        self.assertEqual(copies.waiting(pack), 1)
+        self.assertEqual(copies.waiting(dict(pack, used=["a"])), 0)  # A deletion never waits for the user.
+        self.engine.accept(key, dict(leave=True))
+        self.assertEqual(self.store.task(key)["status"], "done")
+        # Files alone don't end a task in which someone still waits for an answer, or a step was stopped.
+        self.store.write("update tasks set status='needs_you' where id=?", key)
+        self.store.write("insert into questions(task,turn,slot,who,body) values(?,?,?,?,?)", key, 1, "two:answer:2", "two", '[{"question":"a","options":[]}]')
+        self.assertRaisesRegex(engine.Refused, "open question", self.engine.accept, key, dict(leave=True))
+        self.store.write("delete from questions where task=?", key)
+        self.store.set_task(key, "needs_you", engine.LOOPED)
+        self.assertRaises(engine.Refused, self.engine.accept, key, dict(leave=True))
+        # Putting the last file into the project doesn't end it either.
+        saved = self.store.changes(key)
+        with mock.patch.object(engine.integration, "validate"), mock.patch.object(copies, "use", lambda p, x: p.update(used=dict.fromkeys(["a", "b"], "two"))), \
+                mock.patch.object(copies, "view", return_value={}):
+            self.store.save_changes(key, 1, dict(pack, folder=str(self.project)), saved["id"])
+            self.engine.use(key, saved["id"], {"a": "two"})
+            self.assertEqual(self.store.task(key)["status"], "needs_you")
+            self.store.set_task(key, "needs_you", None)
+            self.engine.use(key, saved["id"], {"a": "two"})
+            self.assertEqual(self.store.task(key)["status"], "done")
+        # A task saved with a higher limit can still be continued.
+        self.store.write("update tasks set setup=? where id=?", json.dumps(dict(task["setup"], rounds=5)), key)
+        self.engine.reply(key, dict(text="go on"))
+        self.assertEqual(self.wait(key)[0]["setup"]["rounds"], 3)
+
+    def test_only_editors_take_over_a_step_that_edits(self):
+        from core import turns
+        self.connect(base.cli("one", access={"read": ["ok"], "edit": ["ok"]}), base.cli("two"))
+        steps = [dict(who="one", task="a"), dict(who="one", task="b", edit=True)]
+        for fails, refused in ((1, False), (2, True)):
+            calls = []
+            def answer(*a, **k):
+                calls.append(1)
+                if len(calls) == fails:
+                    raise runner.RunError("down")
+                return "work"
+            with mock.patch.object(runner, "run", answer):
+                task, _ = self.go(mode="custom", steps=steps, folder=str(self.project))
+                key = task["id"]
+                slot = turns.details(self.engine, key)["unfinished"][0]["slot"]
+                self.assertEqual((task["status"], slot), ("failed", f"one:step:{fails}"))
+                swap = dict(replace={slot: "two"}, confirm=True)
+                if refused:
+                    self.assertRaisesRegex(engine.Refused, "hasn't passed the file change check", turns.resume, self.engine, key, swap)
+                else:
+                    turns.resume(self.engine, key, swap)
+                    self.assertEqual(self.wait(key)[0]["status"], "done")
+
+    def test_setup_does_not_test_a_working_connection_again(self):
+        from contextlib import redirect_stdout
+        import io
+        from core import check
+        hub = base.hub
+        self.connect(base.cli("one"))
+        self.members(base.cli("one"), base.cli("two"))
+        def run(*args):
+            with mock.patch("sys.argv", ["hub.py", *args]), mock.patch.object(check, "check", return_value=(True, "fine")) as sent, redirect_stdout(io.TextIOWrapper(io.BytesIO())):
+                try:
+                    hub.main()
+                except SystemExit:
+                    pass
+            return [c.args[0]["id"] for c in sent.call_args_list]
+        self.assertEqual(run("check", "--yes"), ["two"])
+        self.assertEqual(run("check", "--yes", "one"), ["one"])  # By name it is tested again.
+        self.assertEqual(run("check"), [])
+        self.members(base.cli("one", effort_args=["--other", "{effort}"]), base.cli("two"))
+        rows = {r["id"]: r for r in hub.status()["members"]}
+        self.assertIn("settings changed", rows["one"]["locked_because"])
+        self.assertNotIn("locked_because", rows["two"])
+
+    def test_rework_notice(self):
+        from core import notify, server, words
+        self.connect(base.cli("one"), base.cli("two"))
+        for verdicts, told in ((["BLOCKED a"] * 4, True), (["CHANGES a"] * 3, False)):
+            task, _, _ = self.play(*verdicts)
+            with mock.patch.object(notify, "publish") as sent:
+                server.Hub.task_done(mock.Mock(store=self.store, port=1), "needs_you", task["id"], task["setup"])
+            self.assertEqual(words.say("blocked", "|").split("|")[1] in sent.call_args.args[0]["text"], told)
+
+    def test_repeats_are_told_from_progress(self):
+        from core import activity
+        def codex(command, output, code=1):
+            return [dict(type="item.started", item=dict(type="command_execution", command=command)),
+                    dict(type="item.completed", item=dict(type="command_execution", command=command, aggregated_output=output, exit_code=code))]
+        def claude(n, name, given, output):
+            return [dict(type="assistant", message=dict(content=[dict(type="tool_use", id=f"t{n}", name=name, input=given)])),
+                    dict(type="user", message=dict(content=[dict(type="tool_result", tool_use_id=f"t{n}", content=output)]))]
+        def agy(n, output):
+            return [dict(event="step_update", step_update=dict(step_index=n, state=state, step_type="tool", tool_name="run_command",
+                                                                tool_info=dict(parameters=dict(command="ls"), output=output))) for state in ("ACTIVE", "DONE")]
+        def seen(events, limit=activity.REPEATS):
+            w = activity.Watch(limit)
+            for e in events:
+                w.feed((json.dumps(e) + "\n").encode())
+            return w
+        many = range(40)
+        progress = dict(
+            commands=[e for n in many for e in codex(f"make part{n}", "ok", 0)],
+            results=[e for n in many for e in codex("git status", f"{n} files")],
+            waiting=[e for n in many for e in codex("sleep 30; cat log", "still running", 0)],
+            background=[e for n in many for e in claude(n, "BashOutput", dict(id="1"), "still running")],
+            edits=[dict(type="item.completed", item=dict(type="file_change", changes=[dict(path="a.py", kind="update")])) for n in many],
+            hidden=[dict(type="item.completed", item=dict(type="tool_call", tool="exec")) for n in many],
+            mixed=[e for n in many for e in codex("npm test", "1 failed") + [dict(type="item.completed", item=dict(type="file_change", changes=[]))]],
+            words=[dict(event="step_update", step_update=dict(step_index=1, state="ACTIVE", step_type="agent_response", text_delta="ha")) for n in many])
+        for name, events in progress.items():
+            w = seen(events)
+            self.assertEqual((w.loop, w.stuck), (False, None), name)
+        self.assertEqual(seen(progress["commands"]).tool, "command_execution")
+        # A short remark before each step is no repeat, as long as the steps go on.
+        def with_words(events):
+            return [x for e in events for x in ([dict(type="assistant", message=dict(content=[dict(type="text", text="On to the next one.")])), e]
+                                                if e["type"] == "assistant" else [e])]
+        for events in ([e for n in many for e in claude(n, "Bash", dict(command="sleep 10"), "")],
+                       [e for n in many for e in claude(n, "Edit", dict(file_path=f"mod_{n}.py", old_string="x"), "ok")]):
+            w = seen(with_words(events))
+            self.assertEqual((w.loop, w.stuck), (False, None))
+        self.assertEqual(seen(with_words([e for n in range(10) for e in claude(n, "Edit", dict(file_path="a.py", old_string="x"), "not found")])).stuck["times"], 10)
+        circles = dict(
+            codex=([e for n in range(10) for e in codex("npm test", f"1 failed in {n}.{n}2s")], "npm test", 10),
+            claude=([e for n in range(10) for e in claude(n, "Edit", dict(file_path="a.py", old_string="x"), "not found")], "Edit · a.py", 10),
+            agy=([e for n in range(10) for e in agy(n, "a.txt")], "ls", 10),
+            rounds=([e for n in range(6) for e in codex("npm test", "failed") + codex("git diff", "none")], "git diff", 6),
+            text=([dict(type="item.completed", item=dict(type="agent_message", text="Let me try again.")) for n in range(10)], "Let me try again.", 10))
+        for name, (events, what, times) in circles.items():
+            self.assertEqual(seen(events).stuck, dict(what=what, times=times), name)
+            self.assertTrue(seen(events).loop, name)
+            self.assertIsNone(seen(events[:-1]).stuck, name)
+            self.assertIsNone(seen(events, 20).stuck, name)
+        w = activity.Watch()
+        w.feed(b"| 0 | 0 |\n" * 200 + b"the same row of an export\n" * 49)
+        self.assertIsNone(w.stuck)
+        w.feed(b"the same row of an export\n")
+        self.assertEqual(w.stuck["times"], 50)
+        # What the page shows never holds a key.
+        with mock.patch.object(config, "redact", side_effect=lambda t: t.replace("hunter2", "[hidden]")):
+            self.assertEqual(seen([e for n in range(10) for e in codex("login hunter2", "no")]).stuck["what"], "login [hidden]")
+
+    def test_a_step_in_circles_is_paused(self):
+        from core import notify, server, turns, words
+        program = self.project.parent / "circles.py"
+        program.write_text("""import json, sys, time
+text = sys.stdin.buffer.read().decode()
+if 'Try another way' in text:
+    print('Found another way'); sys.exit()
+open('started.txt', 'a').write('x')
+for n in range(400):
+    print(json.dumps(dict(type='item.completed', item=dict(type='command_execution', command='npm test', aggregated_output='failed', exit_code=1))), flush=True)
+    time.sleep(.05)
+print('never gets here')
+""", "utf8")
+        one = base.cli("one", "edit")
+        self.connect(dict(one, command=[one["command"][0], str(program), "{access}"]), base.cli("two"))
+        for mode, members in (("solo", ["one"]), ("compare", ["one", "two"])):
+            before = time.time()
+            with mock.patch.object(notify, "publish") as sent:
+                task, rows = self.go(mode=mode, members=members)
+                key = task["id"]
+                server.Hub.task_done(mock.Mock(store=self.store, engine=self.engine, port=1), "needs_you", key, task["setup"])
+            self.assertLess(time.time() - before, 15)
+            self.assertEqual((task["status"], task["note"]), ("needs_you", engine.LOOPED))
+            self.assertIn(words.say("stuck", "|").split("|")[1], sent.call_args.args[0]["text"])
+            state = turns.details(self.engine, key)
+            self.assertEqual([(s["who"], s["what"], s["times"]) for s in state["stuck"]], [("one", "npm test", 10)])
+            self.assertEqual([r["status"] for r in rows if r["who"] == "two"], ["done"] * (mode == "compare"))  # The others keep their answers.
+            self.assertRaises(engine.Refused, self.engine.accept, key)
+            turns.resume(self.engine, key, {})
+            task, rows = self.wait(key)
+            self.assertEqual((task["status"], rows[-1]["text"]), ("done", "Found another way"))
+            self.assertEqual(turns.details(self.engine, key)["stuck"], [])
+        task, _ = self.go(members=["one"])
+        self.assertRaises(engine.Refused, self.engine.stop, task["id"], 7)
+        self.engine.stop(task["id"], 1)
+        self.assertEqual((self.store.task(task["id"])["status"], self.store.task(task["id"])["note"]), ("stopped", None))
+        turns.resume(self.engine, task["id"], {"replace": {"one:answer:1": "two"}})  # Still possible later, also with someone else.
+        self.assertEqual(self.wait(task["id"])[0]["status"], "done")
+
+    def test_rework_grades(self):
+        for text, whole, wanted in (
+                ("**APPROVED** fine", "APPROVED", "done"), ("APPROVED\nCHANGES a", "APPROVED", "changes"), ("It is fine", "APPROVED", "changes"),
+                ("CONTINUE", "APPROVED", "changes"), ("COMPLETE", "COMPLETE", "done"), ("COMPLETE\nCONTINUE", "COMPLETE", "changes"),
+                ("APPROVED? No, fix the bug first.", "APPROVED", "changes"), ("**APPROVED** ?", "APPROVED", "changes"), ("APPROVED, wait, CHANGES needed", "APPROVED", "changes"),
+                ("APPROVED. No CHANGES needed", "APPROVED", "done"), ("APPROVED without CHANGES", "APPROVED", "done"), ("APPROVED. The changes work", "APPROVED", "done"),
+                ("CONTINUE. The task is not COMPLETE yet", "COMPLETE", "next"), ("CONTINUE, but CHANGES a", "COMPLETE", "changes"), ("APPROVED\nfine", "COMPLETE", "next"),
+                ("Continue: next", "COMPLETE", "next"), ("# BLOCKED\nAPPROVED before", "APPROVED", "blocked"), ("COMPLETELY wrong", "COMPLETE", "changes")):
+            self.assertEqual(engine.grade(text, whole), wanted, text)
+        for text, wanted in (("READY\nok", True), ("READY? No, STOP.", False), ("READY, no STOP needed", True), ("READY but STOP first", False), ("READY\nSTOP", False)):
+            self.assertEqual(engine.first(text, "READY", "STOP"), wanted, text)
+        for text, wanted in (("CHANGES LAST a", True), ("**BLOCKED** LAST", True), ("CHANGES\nthe LAST step", False), ("CHANGES LASTING", False)):
+            self.assertEqual(engine.last(text), wanted, text)
+
+    def test_B2_B3_B4(self):
+        import re
+        self.connect(base.cli("alice"),base.cli("bob"))
+        task,_=self.go(members=["alice"],text="realhistory")
+        key=task["id"]
+        self.store.add_note("*","memory","user",'{"on":true,"text":"PERSONAL"}')
+        calls=[]
+        def answer(m,p,*a,**kw):
+            calls.append(p)
+            token=re.search(r"<ask-(\w+)>",p)[1]
+            return f"answer\n<end-{token}/>"
+        with mock.patch.object(runner,"run",answer):
+            self.engine.reply(key,dict(text="anon",mode="discuss",members=["alice","bob"],anonymous=True,early=True,summary="bob",rounds=10))
+            self.wait(key)
+            self.assertEqual(len(calls),2)
+            self.engine.reply(key,dict(text="again"))
+            self.wait(key)
+            self.assertEqual(len(calls),4)
+            for p in calls:
+                self.assertNotRegex(p,"Alice|Bob|PERSONAL|realhistory")
+            self.assertIn("Member B",calls[-1])
+        self.assertRaises(engine.Refused,self.engine.create,dict(text="a",mode="discuss",members=["alice","bob"],rounds=11))
+        with mock.patch.object(runner,"run",return_value="answer\n<end-wrong/>") as run:
+            self.go(mode="discuss",members=["alice","bob"],rounds=2,early=True)
+            self.assertEqual(run.call_count,4)
+
+    def test_B5_B7_B8(self):
+        from core import actions,desktop,quota
+        self.connect(base.cli("one"),base.cli("two",quota={"command":["fake"]}))
+        task,rows=self.go(mode="review",draft_only=True,members=["one","two"])
+        self.assertEqual(len(rows),2)
+        key=task["id"]
+        data=dict(action="existing",source=rows[1]["id"],targets=["two"],text="check")
+        with mock.patch.object(runner,"run",side_effect=["CHANGES","fixed"]):
+            actions.act(self.engine,key,data)
+            self.assertEqual(self.wait(key)[1][-1]["text"],"fixed")
+        with mock.patch.object(runner,"run",return_value="APPROVED") as run:
+            actions.act(self.engine,key,data)
+            self.wait(key)
+            self.assertEqual(run.call_count,1)
+        self.go(mode="review",members=["one","two"])
+        report=desktop.performance(self.store)
+        self.assertTrue(report["members"]["one"]["done"])
+        self.assertEqual(report["pairs"][0]["passed"],0)
+        self.store.write("insert into paused values(?)","two")
+        self.assertRaises(engine.Refused,self.engine.create,dict(text="a",members=["two"]))
+        self.assertFalse(quota.Tracker(self.store).readable())
+        self.assertIn("two",desktop.performance(self.store)["members"])
+
+    def test_B9_C5(self):
+        from core import desktop
+        with mock.patch.object(desktop.subprocess,"run",return_value=mock.Mock(returncode=0,stdout=b"chosen")):
+            self.assertEqual(desktop.picker(),dict(folder="chosen"))
+        with mock.patch.object(desktop.subprocess,"run",side_effect=OSError):
+            self.assertRaises(engine.Refused,desktop.picker)
+        self.connect(base.cli("one","edit"))
+        t,_=self.go(members=["one"])
+        row,=files.rows(self.store,t["id"])
+        self.assertEqual(desktop.reveal(self.store,t["id"],row)["path"],str(files.location(row)))
+        self.assertRaises(engine.Refused,desktop.reveal,self.store,t["id"],dict(id="../outside"))
+
+    def test_B14_B15_B16(self):
+        from core import accounts,quota
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        now=time.time()
+        def reading(n):
+            return [dict(name="5 hours",kind="percent",value=n,resets_at=None)]
+        self.assertFalse(accounts.stage(self.store,"one",now-180,reading(20)))
+        self.assertTrue(accounts.stage(self.store,"one",now-120,reading(90)))
+        self.assertEqual(self.store.newest()[0]["value"],20)
+        request=dict(at=now-120,member="one",reason="switch",account="work")
+        self.assertRaises(engine.Refused,accounts.decide,self.store,dict(request,at=0))
+        accounts.decide(self.store,request)
+        self.assertEqual(self.store.newest()[0]["value"],90)
+        self.assertEqual(self.store.quota(0,choices={"one":""})[0]["value"],20)
+        self.store.add_reading(now-60,"auto","one",30,"failed")
+        view=quota.Tracker(self.store).view(now-500,now)
+        self.assertEqual({r["reason"] for r in view["events"]},{"failed","switch"})
+        self.assertEqual(view["members"][0]["rows"][0]["length"],18000)
+        self.assertFalse(accounts.state(self.store)["pending"])
+        self.assertTrue(accounts.stage(self.store,"one",now-5,reading(10)))
+
+    def test_C8(self):
+        self.connect(base.cli("one"),base.cli("two"))
+        for prev in (False,True):
+            with mock.patch.object(runner,"run",side_effect=["longanswer","ok"]) as run:
+                self.go(mode="custom",steps=[dict(who="one",task="a"),dict(who="two",task="b",previous=prev)])
+                self.assertEqual("longanswer" in run.call_args.args[1],prev)
+        self.assertRaises(engine.Refused,self.engine.create,dict(text="x",mode="custom",steps=[dict(who="one",task="a",previous="bad")]))
+
+    def test_project_check(self):
+        from core import preflight
+        from pathlib import Path
+        import os
+        self.connect(base.cli("writer",access={"read":["ok"],"edit":["ok"]}),base.cli("reader"))
+        folder = str(self.project)
+        for name in ("personal","dev/tmp","dev/output","dev/.venv/site"):
+            (self.project/name).mkdir(parents=True)
+        before = set(self.project.rglob("*"))
+        scan = os.scandir
+        def read(path):
+            if Path(path).name in ("personal","site"):
+                raise PermissionError()
+            return scan(path)
+        with mock.patch.object(os,"scandir",read), mock.patch.object(runner,"run") as run:
+            with self.assertRaises(engine.Refused) as error:
+                self.engine.create(dict(mode="review",members=["writer","reader"],folder=folder,edit=True,text="check"))
+            self.assertEqual({Path(p["path"]).as_posix() for p in error.exception.folder_check["problems"]},
+                             {"personal","dev/.venv/site"})
+            run.assert_not_called()
+            self.assertEqual(self.store.tasks(),[])
+        self.assertEqual(before,set(self.project.rglob("*")))
+        task,rows = self.go(members=["reader"],folder=folder)
+        with mock.patch.object(preflight,"directories",return_value=[dict(path="dev",account="demo",reason="checkRead")]), \
+                mock.patch.object(runner,"run") as run:
+            self.assertRaises(engine.Refused,self.engine.reply,task["id"],dict(text="again"))
+            self.assertEqual(self.store.messages(task["id"]),rows)
+            run.assert_not_called()
+        plan=dict(folder=folder,mode="solo",members=["api"],edit=False)
+        with mock.patch.object(preflight,"directories") as scan:
+            self.assertEqual(preflight.check(plan,{"api":{"kind":"api"}}),[])
+            scan.assert_not_called()
+        self.assertEqual(preflight.participants(dict(plan,mode="custom",steps=[dict(who="writer",edit=True),
+                         dict(who="writer",edit=False),dict(who="reader",edit=False)])),{"writer":True,"reader":False})
+        self.assertEqual(preflight.participants(dict(plan,mode="compare",members=["new","reader"],dropped=["reader"])),{"new":False})
+
+    @base.unittest.skipUnless(base.os.name=="nt","Windows ACLs")
+    def test_windows_folder_rights(self):
+        from contextlib import nullcontext
+        from core import preflight,win_access
+        user="CodexSandboxOffline"
+        for name in ("dev/tmp","dev/output","dev/.venv/site","personal","allowed"):
+            (self.project/name).mkdir(parents=True)
+        def rights(path):
+            return {user: {"tmp":1,"output":1,"personal":1,"site":0}.get(path.name,7)}, "manual"
+        with mock.patch.object(win_access,"sandbox",side_effect=lambda _:nullcontext(rights)):
+            report=preflight.directories(self.project,True,{user:True})
+            self.assertEqual({base.Path(p["path"]).name:p["reason"] for p in report},
+                             {"site":"checkRead","tmp":"checkWrite","output":"checkWrite","personal":"checkWrite"})
+            self.assertTrue(all(p["inheritance"]=="manual" for p in report))
+            self.assertEqual(len(preflight.directories(self.project,False,{user:False})),1)
+        member=config.member(json.loads((base.ROOT/"examples/members.json").read_text("utf8"))["members"][1])
+        self.assertEqual(preflight.windows_account(member, False),user)
+        self.assertEqual(preflight.windows_account(member, True),"CodexSandboxOnline")
+        self.assertIsNone(preflight.windows_account(config.member(base.cli("codex")),False))
+
+    def test_A2_generated_session(self):
+        import uuid
+        from pathlib import Path
+        token=str(uuid.uuid4())
+        with mock.patch.object(Path,"home",return_value=self.project):
+            for tool,home in (("codex",".codex/generated_images"),("agy",".gemini/antigravity-cli/brain")):
+                root=self.project/home/token
+                root.mkdir(parents=True)
+                (root/"sample.png").write_bytes(b"\x89PNG\r\n\x1a\nmore")
+                (root/"private.svg").write_text("<svg/>")
+                files.generated(self.store,tool,4,tool,"../"+token,0)
+                files.generated(self.store,tool,4,tool,token,time.time()+60)
+                self.assertFalse(files.rows(self.store,tool))
+                files.generated(self.store,tool,4,tool,token,0)
+                result,=files.rows(self.store,tool)
+                self.assertTrue(result["image"])
+                self.assertEqual(result["name"],"sample.png")
+                self.assertFalse(files.location(result).is_relative_to(self.project))
+
+    def test_A2_A9_program_events(self):
+        from core import activity
+        import uuid
+        from pathlib import Path
+        sid=str(uuid.uuid4())
+        watch=activity.Watch()
+        watch.feed(b'{"event":"step_update","step_update":{"step_type":"tool","tool_name":"file","state":"ACTIVE"}}\n')
+        self.assertEqual(watch.snapshot()["tool"],"file")
+        with mock.patch.object(Path,"home",return_value=self.project):
+            root=self.project/".gemini"/"antigravity-cli"/"brain"/sid
+            (root/"artifacts").mkdir(parents=True)
+            (root/"artifacts"/"image.jpg").write_bytes(bytes.fromhex("ffd8ffdb"))
+            other=self.project/"foreign.jpg"
+            other.write_bytes(bytes.fromhex("ffd8ffdb"))
+            body={"status":"SUCCESS","response":"![]("+other.as_uri()+")","id":"other"}
+            activity.unpack(watch,"agy",json.dumps(dict(event="result",result=body)))
+            files.generated(self.store,"demo",1,"agy",watch.session,0)
+            self.assertFalse(files.rows(self.store,"demo"))
+            for field in ["session_id","conversation_id"]:
+                activity.unpack(watch,"agy",json.dumps(dict(event="result",result=dict(body,**{field:sid}))))
+                self.assertEqual(watch.session,sid)
+            files.generated(self.store,"demo",1,"agy",watch.session,0)
+            self.assertEqual([r["name"] for r in files.rows(self.store,"demo")],["artifacts/image.jpg"])
+
+    def test_A6_interrupted_step(self):
+        from core import turns
+        self.connect(base.cli("one"),base.cli("two"),base.cli("new"))
+        key="current"
+        plan=self.engine.setup(dict(mode="review",members=["one","two"],milestones=True,rounds=3))
+        self.store.begin(key,plan,"go","title",plan=plan)
+        for who,role,status in [("one","answer","done"),("two","review","running")]:
+            row=self.store.add_message(key,1,who,role,status,"prior")
+            self.store.write("insert into calls values(?,?,?,?,?)",row,key,1,who+":"+role+":1","{}")
+        self.store.interrupted()
+        self.assertRaises(engine.Refused,turns.resume,self.engine,key,dict(replace={"two:review:1":"one"}))
+        with mock.patch.object(runner,"run",return_value="COMPLETE") as send:
+            turns.resume(self.engine,key,dict(replace={"two:review:1":"new"}))
+            task,rows=self.wait(key)
+            self.assertEqual(task["status"],"done")
+            self.assertEqual(send.call_count,1)
+            self.assertEqual(rows[-1]["who"],"new")
+            self.assertEqual(rows[-1]["info"]["reviewed"],[rows[1]["id"]])
+        self.assertRaises(engine.Refused,turns.resume,self.engine,key,{})
+
+    def test_A6_parallel(self):
+        from core import turns
+        from pathlib import Path
+        self.connect(base.cli("judge"),*(base.cli(x,access={"read":["ok"],"edit":["worker"]}) for x in ("one","two","new")))
+        seen=[]
+        def run(m,p,folder,*a,**kw):
+            who=m["id"]
+            seen.append(who)
+            if who=="judge":
+                return "READY" if "single word READY" in p else "APPROVED"
+            if who=="two":
+                raise runner.RunError("failed")
+            (Path(folder)/(who+".txt")).write_text("file")
+            return "done"
+        with mock.patch.object(runner,"run",run):
+            t,_=self.go(mode="parallel",members=["judge","one","two"],folder=str(self.project),edit=True)
+            key=t["id"]
+            self.assertEqual(t["status"],"needs_you")
+            turns.resume(self.engine,key,dict(replace={"two:answer:1":"new"},confirm=True))
+            self.wait(key)
+            self.assertEqual(seen.count("one"),1)
+            by_name = {r["name"]:r["versions"] for r in self.store.changes(key)["body"]["files"]}
+            self.assertIn("new",by_name["new.txt"])
+            self.assertEqual({r["name"] for r in self.store.changes(key)["body"]["files"]},{"one.txt","new.txt"})
+            self.assertFalse(list(self.project.iterdir()))
+
+    def test_upgrade(self):
+        import sqlite3
+        from core import store
+        path=self.project/"old.db"
+        old=sqlite3.connect(path)
+        old.executescript("""
+        create table messages(id integer primary key autoincrement,task text,turn integer,who text,role text,status text,text text,error text,started real,ended real);
+        create table tasks(id text primary key,title text,status text,note text,setup text,created real,updated real);
+        create table quota(at real,member text,name text,kind text,value real,unit text,resets_at text);
+        create table readings(id integer primary key,at real,source text,member text,every integer,error text);
+        create table flows(name text primary key,body text);
+        insert into tasks values('a','old','done',null,'{}',1,1);
+        insert into messages values(1,'a',1,'user','task','done','keep',null,1,1);
+        insert into quota values(2,'one','week','percent',40,null,null);
+        insert into flows values('old','{"name":"old"}');
+        """)
+        old.close()
+        for _ in range(2):
+            db=store.Store(path)
+            try:
+                self.assertEqual(db.task("a")["title"],"old")
+                self.assertEqual(db.messages("a")[0]["text"],"keep")
+                self.assertEqual(db.quota(0)[0]["value"],40)
+                self.assertEqual(db.flows(),[dict(name="old")])
+            finally:
+                db.close()
+
+
+class LocalAPI(base.Case):
+    call = base.ServerTest.call
+
+    def setUp(self):
+        super().setUp()
+        import threading
+        from core import server
+        self.connect(base.cli("one"),base.cli("two"))
+        self.server=server.Server(0)
+        self.port=self.server.server_port
+        threading.Thread(target=self.server.serve_forever,daemon=True).start()
+        self.addCleanup(self.server.close)
+        self.addCleanup(self.server.shutdown)
+
+    def test_codex_api_opt_in_and_isolation(self):
+        from core import check, models
+        source = dict(id="custom_vendor", name="Example", kind="api", style="openai-chat",
+                      base_url="https://api.deepseek.com/v1", key_env="CUSTOM_KEY", models=["deepseek-flash", "alternative"])
+        self.connect(base.cli("one"), source)
+        (config.LOCAL / ".env").write_text("CUSTOM_KEY=fake-only\nUNRELATED_KEY=private\n", "utf8")
+        original = check.passed()
+        hub = self.server.hub
+        key = source["id"]
+        def route(value):
+            return self.call("POST", "/api/models/choose", dict(member=key, route=value))[0]
+        def verify(edit=False):
+            status, data, _ = self.call("POST", "/api/check", dict(member=key, codex=True, edit=edit))
+            self.assertEqual(status, 200)
+            return json.loads(data)[key]["passed"]
+        def local(args, folder, env, stdin, *extra, **kwargs):
+            self.assertNotIn("fake-only", str(args))
+            self.assertEqual(env["CUSTOM_KEY"], "fake-only")
+            self.assertNotIn("UNRELATED_KEY", env)
+            self.assertIn('model_providers.hub_custom_vendor.wire_api="responses"', args)
+            self.assertIn('model_providers.hub_custom_vendor.base_url="https://api.deepseek.com"', args)
+            read = "read-only" in args
+            if read:
+                self.assertIn(b"hub-check.txt", stdin)
+                self.assertNotIn(b"Part A:", stdin)
+            prompt = (folder / "hub-check.txt").read_text("utf8") if read else stdin.decode()
+            code = "-".join(base.re.findall(r"Part [AB]: (\w+)", prompt))
+            if not read:
+                self.assertIn("workspace-write", args)
+                (folder / base.re.search(r"hub-test-\w+\.txt", prompt)[0]).write_text(code)
+            return 0, code.encode(), b""
+        self.assertEqual(route("codex"), 409)
+        self.assertEqual(self.call("POST","/api/check",dict(codex=True))[0],400)
+        self.assertEqual(self.call("POST","/api/check",dict(codex=True,member="one"))[0],400)
+        with mock.patch.object(config,"program",return_value="codex"), mock.patch.object(runner,"execute",side_effect=local):
+            self.assertTrue(verify())
+            self.assertEqual(hub.engine.ready()[key]["kind"], "api")
+            self.assertEqual(route("codex"), 200)
+            self.assertFalse(hub.engine.ready()[key]["can_edit"])
+            self.assertTrue(verify(edit=True))
+            models.change("default",key,["alternative","medium"])
+            worker = hub.engine.ready()[key]
+            self.assertTrue(worker["can_edit"])
+            self.assertFalse(worker["_read_probe"])
+            args, stdin = runner.arguments(dict(worker, _watch=True), "task", self.project, "edit", "alternative", "medium")
+            self.assertEqual(args.count('web_search="live"'), 1)
+            self.assertIn("sandbox_workspace_write.network_access=true", args)
+            self.assertIn('model_reasoning_effort="medium"', args)
+            self.assertEqual(stdin, b"task")
+            self.assertEqual((worker["id"],models.tool(worker)),(key,"codex"))
+            self.assertEqual(models.default(worker), ["alternative","medium"])
+            exposed = hub.state()["members"][-1]
+            self.assertEqual(exposed["kind"], "api")
+            self.assertTrue(exposed["route"]["active"] and exposed["can_edit"])
+            self.assertNotIn("fake-only", json.dumps(exposed))
+            with mock.patch.object(hub.store, "rows", return_value=[{"body":json.dumps({"members":[key]})}]):
+                self.assertEqual(route("direct"), 409)
+            self.assertEqual(route("direct"), 200)
+            self.assertFalse(hub.engine.ready()[key]["can_edit"])
+            self.assertEqual(hub.engine.ready()[key]["kind"], "api")
+        for name, entry in original.items():
+            self.assertEqual(check.passed()[name],entry)
+        self.assertEqual(config._json("members.json",{})["members"][-1],source)
+
+    def test_codex_api_unsupported_or_changed(self):
+        from core import check, codex_route
+        source = dict(id="external",kind="api",style="openai-chat",base_url="https://example.com/v1",models=["m"])
+        self.connect(source)
+        api = config.member(source)
+        tool = codex_route.build(api)
+        self.assertIn('model_providers.hub_external.base_url="https://example.com/v1"',tool["command"])
+        self.assertNotIn("env_key", str(tool["command"]))
+        with mock.patch.object(runner,"run",return_value="No file tools"):
+            self.assertFalse(check.check(tool)[0])
+        self.assertTrue(check.state(api)["connected"])
+        self.assertEqual(self.server.hub.engine.ready()["external"]["kind"],"api")
+        check.save(tool,connected=True,can_edit=True)
+        self.server.hub.choose(dict(member="external",route="codex"))
+        self.connect(dict(source,base_url="https://different.example.com"))
+        self.assertNotIn("external",self.server.hub.engine.ready())
+        self.server.hub.choose(dict(member="external",route="direct"))
+        self.assertFalse(self.server.hub.engine.ready()["external"]["can_edit"])
+
+    def test_old_image_links(self):
+        from pathlib import Path
+        import uuid
+        store=self.server.hub.store
+        task="b"*12
+        store.begin(task,self.server.hub.engine.setup(dict(members=["one"])),"images","demo")
+        sources=[]
+        with mock.patch.object(Path,"home",return_value=self.project), \
+                mock.patch.object(base.models,"tool",side_effect=lambda m:{"one":"codex","two":"agy"}[m["id"]]):
+            for who,folder,ext,head in [("one",".codex/generated_images","png",b"\x89PNG\r\n\x1a\n"),
+                                       ("two",".gemini/antigravity-cli/brain","jpg",b"\xff\xd8\xff")]:
+                root=self.project/folder/str(uuid.uuid4())
+                root.mkdir(parents=True)
+                file=root/("sample image."+ext)
+                mid=store.add_message(task,1,who,"answer")
+                file.write_bytes(head+b"test")
+                old=root/("old."+ext)
+                old.write_bytes(head)
+                base.os.utime(old,(1,1))
+                away=self.project/("other."+ext)
+                away.write_bytes(head)
+                link=file.as_uri() if who=="two" else file.as_posix()
+                text=f"![sample]({link})\n[raw]({link})\n[old]({old.as_uri()})\n[other]({away.as_uri()})"
+                store.finish(mid,text,task,who,[])
+                stamp=file.stat().st_mtime
+                store.write("update messages set started=?, ended=? where id=?",stamp-20,stamp+10,mid)
+                sources.append(file.read_bytes())
+            store.set_task(task,"done")
+            path="/api/tasks/"+task
+            for _ in range(2):
+                result=json.loads(self.call("GET",path)[1])
+                self.assertEqual(len(result["files"]),2)
+                for asset,raw in zip(result["files"],sources):
+                    self.assertTrue(asset["image"])
+                    self.assertEqual(self.call("GET",path+"/files/"+asset["id"])[1],raw)
+                file.unlink(missing_ok=True)
+
+    def test_no_dispatch_on_denial(self):
+        from core import preflight
+        body=dict(text="plan",mode="review",members=["one","two"],folder=str(self.project),request_id="denial0000001")
+        report=[dict(path="dev",reason="checkRead",account="sandbox",inheritance="manual")]
+        with mock.patch.object(preflight,"directories",return_value=report),mock.patch.object(runner,"run") as run:
+            status,raw,_=self.call("POST","/api/tasks",body)
+            self.assertEqual(status,409)
+            self.assertEqual(json.loads(raw)["folderCheck"]["problems"],report)
+            self.assertFalse(self.server.hub.store.rows("select * from receipts"))
+            self.assertFalse(self.server.hub.store.tasks())
+            run.assert_not_called()
+
+    def test_folder_consent_once(self):
+        from core import preflight
+        body = dict(text="plan", members=["one"], folder=str(self.project), request_id="consent000001")
+        report = [dict(path="dev", reason="checkRead", account="sandbox", inheritance="manual")]
+        def submit(**options):
+            code, raw, _ = self.call("POST", "/api/tasks", dict(body, **options))
+            return code, json.loads(raw)
+        with mock.patch.object(preflight, "directories", return_value=report) as scan, \
+                mock.patch.object(self.server.hub.engine, "work") as worker:
+            status, reply = submit()
+            self.assertEqual(status, 409)
+            token = reply["folderCheck"]["challenge"]
+            self.assertEqual(submit(folder_approval=True)[0], 409)
+            self.assertEqual(submit(folder_approval=token, text="changed")[0], 409)
+            scan.return_value = [dict(report[0], path="other")]
+            self.assertEqual(submit(folder_approval=token)[0], 409)
+            self.assertFalse(self.server.hub.store.tasks())
+            worker.assert_not_called()
+            scan.return_value = report
+            status, started = submit(folder_approval=token)
+            self.assertEqual(status, 201)
+            self.assertEqual(submit(), (200, started))
+            self.assertEqual(submit(folder_approval=token, request_id="consent000002")[0], 409)
+            self.assertEqual(len(self.server.hub.store.tasks()), 1)
+            self.server.hub.engine.running[started["id"]]["thread"].join(2)
+            worker.assert_called_once()
+
+    def test_branch_and_favorites(self):
+        store=self.server.hub.store
+        task="a"*12
+        store.begin(task,self.server.hub.engine.setup(dict(members=["one"])),"start","root")
+        mid=store.add_message(task,1,"one","answer","done","answer")
+        store.set_task(task,"done")
+        body=dict(action="fork",source=mid,request_id="branch12345678")
+        path="/api/tasks/"+task+"/act"
+        child=json.loads(self.call("POST",path,body)[1])["id"]
+        self.assertEqual(json.loads(self.call("POST",path,body)[1])["id"],child)
+        self.assertEqual(len(store.tasks()),2)
+        url="/api/tasks/"+child+"/manage"
+        self.assertEqual(self.call("POST",url,dict(favorite=True))[0],200)
+        self.assertEqual([r["id"] for r in json.loads(self.call("GET","/api/tasks?favorite=1&q=answer")[1])],[child])
+        self.assertFalse(store.task(child)["pinned"])
+        self.assertEqual(self.call("POST",url,dict(favorite="false"))[0],400)
+        self.assertEqual(self.call("POST",url,dict(favorite=False))[0],200)
+        self.assertEqual(store.tasks(favorites=True),[])
+        self.assertEqual(self.call("POST","/api/tasks/"+child+"/act",dict(action="fork",source=mid))[0],400)
+        store.delete_task(task)
+        self.assertEqual([t["id"] for t in store.tasks()],[child])
+
+    def test_queue_dispatch_and_interrupt(self):
+        import threading
+        hub = self.server.hub
+        gate = threading.Semaphore(0)
+        calls = []
+        def worker(member, prompt, folder, access, model, stop, effort):
+            calls.append(prompt)
+            while not gate.acquire(timeout=.02):
+                if stop.is_set():
+                    raise runner.Stopped("Stopped")
+            return "answer"
+        def until(test):
+            limit = time.monotonic()+6
+            while not test():
+                self.assertLess(time.monotonic(),limit)
+                time.sleep(.02)
+        with mock.patch.object(runner, "run", worker):
+            key = hub.engine.create(dict(text="first",members=["one"]))
+            path = "/api/tasks/"+key
+            def request(**data):
+                return self.call("POST", path+"/queue", data)[0]
+            def queue():
+                return json.loads(self.call("GET", path)[1])["queue"]
+            until(lambda: len(calls)==1)
+            for _ in range(2):
+                self.assertEqual(request(text="later",turn=1,request_id="once000000001"),200)
+            self.assertEqual(request(text="next please",turn=1),200)
+            self.assertEqual(request(text="cancel this",turn=1),200)
+            first, second, third = queue()
+            self.assertEqual(request(action="cancel",item=third["id"]),200)
+            self.assertEqual(request(action="guide",item=second["id"],turn=1),200)
+            self.assertEqual([x["id"] for x in queue()],[second["id"],first["id"]])
+            self.assertFalse(hub.engine.running[key]["stop"].is_set())
+            gate.release()
+            until(lambda: len(calls)==2)
+            self.assertIn("next please",calls[-1])
+            self.assertEqual(request(action="send",item=first["id"],turn=1),409)
+            self.assertEqual(request(action="send",item=first["id"],turn=2),200)
+            until(lambda: len(calls)==3)
+            self.assertEqual(request(action="send",item=first["id"],turn=3),409)
+            self.assertFalse(hub.engine.running[key]["stop"].is_set())
+            gate.release()
+            until(lambda: key not in hub.engine.running)
+            rows=hub.store.messages(key)
+            self.assertEqual([m["text"] for m in rows if m["who"]=="user"],["first","next please","later"])
+            self.assertEqual([m["status"] for m in rows if m["who"]!="user"],["done","stopped","done"])
+            self.assertEqual(queue(),[])
+
+    def test_queue_stop_and_retry(self):
+        import threading
+        hub = self.server.hub
+        started = threading.Event()
+        def wait_for_stop(member, prompt, folder, access, model, stop, effort):
+            started.set()
+            stop.wait(5)
+            raise runner.Stopped("Stopped")
+        with mock.patch.object(runner,"run",wait_for_stop):
+            key = hub.engine.create(dict(text="first",members=["one"]))
+            self.assertTrue(started.wait(5))
+            asset = files.record(hub.store, "note.txt", "attachment", io.BytesIO(b"hello"),5)
+            hub.engine.queue(key,dict(turn=1,text="keep",attachments=[asset["id"]]))
+            job = hub.engine.running[key]
+            hub.engine.stop(key,1)
+            job["thread"].join(5)
+        row, = hub.engine.queued(key)
+        self.assertEqual(row["issue"],"paused")
+        self.assertEqual(hub.store.turn(key),1)
+        with mock.patch.object(hub.engine,"check_access",side_effect=engine.Refused(409,"retry")):
+            self.assertRaises(engine.Refused,hub.engine.queue,key,dict(action="send",item=row["id"],turn=1))
+        self.assertEqual(hub.engine.queued(key),[row])
+        with mock.patch.object(runner,"run",return_value="done") as mock_run:
+            hub.engine.queue(key,dict(action="send",item=row["id"],turn=1))
+            with hub.engine.lock:
+                job = hub.engine.running.get(key)
+            if job:
+                job["thread"].join(5)
+            self.assertEqual(mock_run.call_count,1)
+        self.assertEqual(hub.engine.queued(key),[])
+        self.assertEqual(hub.store.turn(key),2)
+        self.assertEqual(files.rows(hub.store,key)[0]["name"],"note.txt")
+
+    def test_B11(self):
+        body=dict(members=["one"],text="hi",request_id="abcd123456789")
+        a=self.call("POST","/api/tasks",body)
+        b=self.call("POST","/api/tasks",body)
+        self.assertEqual(a[1],b[1])
+        self.assertEqual(len(self.server.hub.store.tasks()),1)
+        self.assertEqual(self.call("POST","/api/tasks",dict(body,text="other"))[0],409)
+        self.assertEqual(self.call("POST","/api/tasks",dict(body,request_id="bad"))[0],400)
+
+    def test_A1_A2_access(self):
+        upload="/api/upload?name=hello.txt"
+        self.assertEqual(self.call("POST",upload,{},X_AI_Hub=None)[0],403)
+        self.assertEqual(self.call("POST",upload,{},Origin="https://example.com")[0],403)
+        self.assertEqual(self.call("POST","/api/upload?name=..%2Fx",{})[0],400)
+        asset=json.loads(self.call("POST",upload,{"name":"text"})[1])
+        task=json.loads(self.call("POST","/api/tasks",dict(members=["one"],text="do",attachments=[asset["id"]]))[1])["id"]
+        url="/api/tasks/"+task+"/files/"+asset["id"]
+        self.assertEqual(self.call("GET",url,X_AI_Hub=None)[0],401)
+        self.assertEqual(self.call("GET",url,Origin="https://example.com")[0],403)
+        self.assertEqual(self.call("GET",url)[0],200)
+        self.assertEqual(self.call("GET",url.replace(task,"0"*12))[0],404)
+        self.assertEqual(self.call("POST","/api/discard",dict(id=asset["id"]))[0],400)
+
+    def test_B8_C10(self):
+        for n in [5,17,240,241,4,7.5,True]:
+            ok=type(n) is int and 5<=n<=240
+            self.assertEqual(self.call("POST","/api/quota/settings",dict(quota_minutes=n))[0],200 if ok else 409)
+        for auto in [True,False,True]:
+            self.assertEqual(self.call("POST","/api/quota/settings",dict(quota_auto=auto))[0],200)
+        self.assertEqual(len(self.server.hub.store.rows("select * from marks where reason='off'")),1)
+        for enabled in [False,True]:
+            self.assertEqual(self.call("POST","/api/enable",dict(member="one",enabled=enabled))[0],200)
+            self.assertEqual("one" in self.server.hub.engine.ready(),enabled)
+        self.assertEqual(self.call("POST","/api/enable",dict(member="unknown",enabled=True))[0],400)
