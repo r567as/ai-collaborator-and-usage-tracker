@@ -4,7 +4,7 @@
 const reload = () => { shown = ''; return tick(); };
 const num = v => (+v.toFixed(Math.abs(v) < 1 ? 2 : 1)).toLocaleString(LOCALE[lang]), money = v => Math.abs(v) > 0 && Math.abs(v) < .01 ? (v < 0 ? '> -0.01' : '< 0.01') : v.toLocaleString(LOCALE[lang], { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dur = s => { const m = Math.max(0, Math.round(s / 60)); return T.dur(Math.floor(m / 1440), Math.floor(m / 60) % 24, m % 60); };
-const clockTime = t => new Date(t * 1000).toLocaleTimeString(LOCALE[lang], { hour: 'numeric', minute: '2-digit' }), tight = () => lang === 'zh' || lang === 'ja';
+const clockTime = t => new Date(t * 1000).toLocaleTimeString(LOCALE[lang], { hour: 'numeric', minute: '2-digit', timeZone: memory.get('zone') || undefined }), tight = () => lang === 'zh' || lang === 'ja';
 const stampOf = t => typeof t === 'number' ? t : new Date(t).getTime() / 1000;
 const MOOD = { fine: '👍', watch: '😟', danger: '😱', critical: '💀', empty: '⛔' };
 const walletBadge = rows => rows?.some(r=>r.kind==='amount' && r.state!=='gone' && r.value>0) &&
@@ -151,7 +151,7 @@ async function usage() {
 
 // The range on the tracking page
 const DAY = 86400;
-let range = { kind: 'today', days: 14, from: '', to: '' }, chartMode = 'trend';
+let range = { kind: 'today', days: 14, from: '', to: '' };
 try { const old = JSON.parse(memory.get('range')); if (old && T.ranges[old.kind]) range = { ...range, ...old }; } catch { /* today */ }
 function span() {
   const now = Date.now() / 1000, d = new Date(), day = n => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime() / 1000; // The calendar's own days, also when the clocks change
@@ -160,7 +160,7 @@ function span() {
   if (range.kind === 'span') return [new Date(range.from).getTime() / 1000, new Date(range.to).getTime() / 1000];
   return [now - (range.kind === 'days' ? range.days : +range.kind) * DAY, now + 1];
 }
-const trackSign = () => JSON.stringify([range, chartMode, state.usage, state.members.map(m => m.id + m.connected), Math.floor(Date.now() / 60000)]);
+const trackSign = () => JSON.stringify([range, state.usage, state.members.map(m => m.id + m.connected), Math.floor(Date.now() / 60000)]);
 function setRange(change) {
   const old = range; range = { ...range, ...change }; const [a, b] = span();
   if (!(b > a && b - a <= 366 * DAY + 3601)) { range = old; return toast(T.rangeBad); }
@@ -183,61 +183,38 @@ function rangeBar() {
 const ORDER = ['today', 'yesterday', '7', '30', 'span', 'days'];
 const rangeName = () => range.kind === 'days' ? T.ranges[7].replace('7', range.days) : range.kind === 'span' ? T.ranges.span : T.ranges[range.kind];
 
-// One small chart for each limit or balance
 const NS = 'http://www.w3.org/2000/svg', svg = (tag, props) => { const n = document.createElementNS(NS, tag); for (const k in props) n.setAttribute(k, props[k]); return n; };
-function frame(row, note, draw) {
-  const box = el('div', { class: 'chart' }), s = svg('svg', { viewBox: '0 0 1000 100', preserveAspectRatio: 'none', role: 'img', 'aria-label': `${say(row.name)}: ${note}` }), tip = el('div', { class: 'tip', hidden: true });
-  box.append(s, tip); draw(box, s, (x, text) => { tip.hidden = text === null; if (text !== null) { tip.textContent = text; tip.style.left = Math.min(86, Math.max(14, x / 10)) + '%'; } });
-  return box;
-}
-function lineChart(row, since, until) {
-  const pts = row.points.filter(Boolean), percent = row.kind === 'percent', values = pts.map(p => p[1]), low = percent ? 0 : Math.min(...values), high = percent ? 100 : Math.max(...values), flat = high === low;
-  const from = Math.max(since, Math.min(pts[0][0], until)), wide = Math.max(1, until - from), x = t => Math.max(0, Math.min(1000, (t - from) / wide * 1000)), y = v => flat ? 50 : 100 - (v - low) / (high - low) * 100, text = v => percent ? num(v) + '%' : `${money(v)} ${row.unit}`;
-  const box = frame(row, text(row.value), (box, s, tip) => {
-    for (const v of [0, 50, 100]) s.append(svg('line', { class: 'rule', x1: 0, x2: 1000, y1: v, y2: v }));
-    let d = '', on = false; // A step line: between two readings the value isn't known. A gap stays empty.
-    for (const p of row.points) { if (!p) { on = false; continue; } d += on ? `H${x(p[0]).toFixed(1)}V${y(p[1]).toFixed(1)}` : `M${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}h.1`; on = true; }
-    s.append(svg('path', { class: 'line', d }));
-    const cross = svg('line', { class: 'cross', y1: 0, y2: 100, visibility: 'hidden' }); s.append(cross);
-    box.onpointermove = e => { const r = s.getBoundingClientRect(), at = from + (e.clientX - r.left) / r.width * wide; let p = pts[0]; for (const q of pts) if (q[0] <= at) p = q; cross.setAttribute('x1', x(p[0])); cross.setAttribute('x2', x(p[0])); cross.setAttribute('visibility', 'visible'); tip(x(p[0]), `${text(p[1])} · ${when(p[0])}`); };
-    box.onclick = e => {const r=s.getBoundingClientRect();showReading(from+(e.clientX-r.left)/r.width*wide);};
-    box.onpointerleave = () => { cross.setAttribute('visibility', 'hidden'); tip(0, null); };
-  });
-  box.append(el('div', { class: 'ends small' }, el('span', {}, when(from)), el('span', {}, percent ? '0–100%' : flat ? text(low) : `${money(low)}–${text(high)}`), el('span', {}, when(until))));
-  return box;
-}
-function dayChart(row, since, until) {
-  const days = [], two = n => String(n).padStart(2, '0'); for (let d = new Date(since * 1000), i = 0; d.getTime() / 1000 < until && i < 367; i++, d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push([d, row.days[`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`] || 0]);
-  const top = Math.max(...days.map(d => d[1]), .0001), w = 1000 / days.length, text = v => row.kind === 'percent' ? num(v) + '%' : `${money(v)} ${row.unit}`, name = d => d.toLocaleDateString(LOCALE[lang], { month: 'short', day: 'numeric' });
-  const box = frame(row, T.daily, (box, s, tip) => {
-    s.append(svg('line', { class: 'rule', x1: 0, x2: 1000, y1: 100, y2: 100 }));
-    days.forEach(([, v], i) => { const h = v / top * 96; if (v) s.append(svg('rect', { class: 'column', x: i * w + w * .12, width: Math.min(w * .76, 60), y: 100 - h, height: h })); });
-    box.onpointermove = e => { const r = s.getBoundingClientRect(), i = Math.max(0, Math.min(days.length - 1, Math.floor((e.clientX - r.left) / r.width * days.length))); tip(i * w + w / 2, `${name(days[i][0])} · ${text(days[i][1])}`); };
-    box.onpointerleave = () => tip(0, null);
-  });
-  box.append(el('div', { class: 'ends small' }, el('span', {}, name(days[0][0])), el('span', {}, `0–${text(top)}`), el('span', {}, name(days.at(-1)[0]))));
-  return box;
-}
 
 // The cards
 const stat = (label, value) => el('div', { class: 'stat' }, el('small', {}, label), el('b', {}, value));
-function limitRow(r, live, now) {
+const isLong = r => !r.length || r.length >= DAY, usedText = u => u ? num(u.used) + '%' : '—';
+const colon = () => tight() ? '：' : ': ', alarming = mood => ['danger', 'critical', 'empty'].includes(mood);
+// The usage page has the bars. This one shows what was used and when it runs out.
+function limitRow(r, live, main) {
   if (r.state === 'gone') return el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), !r.empty && el('span', { class: 'big' }, '∞')), el('small', {}, r.empty ? T.goneEmpty : T.goneLimit));
-  const long = !r.length || r.length >= DAY, used = u => u ? num(u.used) + '%' : '—', due = r.resets_at && stampOf(r.resets_at), over = due && r.runs_out && r.runs_out < due;
-  return el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', {}, el('span', { class: 'big' }, num(r.value) + '%'), el('small', {}, ' ' + (live ? T.leftNow : T.leftEnd)))), meter(r),
+  const due = r.resets_at && stampOf(r.resets_at), over = due && r.runs_out && r.runs_out < due, used = T.usedRange(rangeName()) + colon() + usedText(r.used);
+  return el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', { class: 'big' + (live && alarming(r.mood) ? ' low' : '') }, num(r.value) + '%')),
     live && el('small', {}, r.resets_at ? resets(r) : T.noReset),
     live && r.runs_out && el('small', { class: over ? 'strong' : '' }, over ? MOOD[r.mood] + ' ' : '', [T.runsAt(when(r.runs_out)), due && (over ? T.early(dur(due - r.runs_out)) : T.late), r.rough && T.rough].filter(Boolean).join(' · ')),
-    long ? el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), used(r.used)), stat(T.period, num(r.period) + '%')) : el('small', {}, `${T.usedRange(rangeName())}${tight() ? '：' : ': '}${used(r.used)}`),
-    live && range.kind !== 'today' && r.today && el('small', {}, T.todayUsed(num(r.today.used) + '%', clockTime(r.at))));
+    r !== main && el('small', {}, isLong(r) ? `${used} · ${T.period}${colon()}${num(r.period)}%` : used),
+    live && range.kind !== 'today' && isLong(r) && r.today && el('small', {}, T.todayUsed(num(r.today.used) + '%', clockTime(r.at))));
 }
-const balanceRow = (r, live) => el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', { class: 'big' }, money(r.value))), el('small', {}, T.balanceNow(r.unit)), live && el('small', { class: 'strong' }, r.days_left ? T.daysLeft(num(r.days_left)) : T.noUse),
-  r.used && el('div', { class: 'stats three' }, stat(T.spentSeen, money(r.used.used)), stat(T.addedSeen, money(r.used.added)), stat(T.net, r.net === null ? '—' : money(r.net))));
+const balanceRow = (r, live) => el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', { class: 'big' }, money(r.value), el('small', {}, ' ' + r.unit))),
+  live && el('small', { class: 'strong' }, r.days_left ? T.daysLeft(num(r.days_left)) : T.noUse),
+  r.used && [el('div', { class: 'stats' }, stat(T.spentSeen, money(r.used.used)), stat(T.addedSeen, money(r.used.added))), r.net !== null && el('small', {}, T.net + colon() + money(r.net))]);
 function trackCards(q, data) {
-  const m = member(q.id), cards = [['percent', T.planPart, limitRow], ['amount', T.walletPart, balanceRow]].map(([kind, title, draw]) => {
+  const m = member(q.id), cards = [['percent', T.planPart], ['amount', T.walletPart]].map(([kind, title]) => {
     const rows = q.rows.filter(r => r.kind === kind && (kind!=='amount' || r.state!=='gone')); if (!rows.length) return null;
-    const mood = data.live && q.moods?.[kind], seen = Math.max(...rows.map(r => r.at || 0));
-    return el('section', { class: 'card edge' }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows))), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
-      rows.map(r => draw(r, data.live, data.now)), seen > 0 && el('small', { class: 'foot-note' }, `${T.lastRead(when(seen))} · ${T.onlySeen}`, rows.some(r => r.used?.partial) && (tight() ? '' : ' ') + T.partial));
+    const mood = data.live && q.moods?.[kind], seen = Math.max(...rows.map(r => r.at || 0)), plan = kind === 'percent';
+    const main = plan && rows.find(r => r.state !== 'gone' && isLong(r));
+    // The time of the last reading is at the top of the page. A card repeats it only if its own is older.
+    const notes = [seen > 0 && (!data.live || data.last - seen > 120) && T.lastRead(when(seen)), rows.some(r => r.used?.partial) && T.partialShort].filter(Boolean).join(' · ');
+    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows))), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
+      main && rows.length > 1 && el('small', { class: 'part' }, T.limitOf(say(main.name))),
+      main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
+      notes && el('small', { title: T.partial }, notes),
+      plan && el('small', { class: 'part' }, data.live ? T.leftNow : T.leftEnd),
+      rows.map(r => plan ? limitRow(r, data.live, main) : balanceRow(r, data.live)));
   }).filter(Boolean);
   if (!cards.length) cards.push(el('section', { class: 'card edge off' }, el('div', { class: 'row' }, face(m), el('h2', {}, m.name)), q.error && el('p', { class: 'error' }, say(q.error)), el('p', { class: 'small' }, reasonFor(q) || (q.error ? '' : T.noReadings))));
   for (const c of cards) if (m.color) c.style.setProperty('--fg', m.color);
@@ -261,20 +238,16 @@ async function track() {
   const pick = (name, values, text) => el('select', { 'aria-label': name, onchange: change(name) }, options([...new Set([...values, set[name]])].sort((x, y) => x - y).map(v => [v, text(v)]), set[name]));
   const charts = data.members.flatMap(q => q.rows.filter(r => r.points?.some(Boolean) && r.state !== 'gone').map(r => [q, r]));
   const word = next && (next.source === 'reset' ? T.beforeReset(next.who.map(id => member(id).name).join(T.comma)) : next.source === 'retry' ? T.retry : '');
-  return el('div', { class: 'page broad track' }, el('div', { class: 'row top' },
-    el('div',{},el('h1',{},T.track),el('p',{class:'small'},T.trackSub)),
-    el('div',{class:'trackNav push'},
-      el('span',{class:'tag'},T.zoneChip(Intl.DateTimeFormat().resolvedOptions().timeZone)),
-      el('button',{type:'button',class:'backUsage',onclick:()=>go('usage')},icon('chevron'),T.backUsage))),
-    rangeBar(),accountsPanel(data),
+  return el('div', { class: 'page broad track' }, el('div', { class: 'row trackHead' }, rangeBar(),
+      el('button',{type:'button',class:'backUsage push',onclick:()=>go('usage')},icon('chevron'),T.backUsage)),
+    accountsPanel(data),
     el('section', { class: 'card pulse' }, el('div', { class: 'row' }, el('label', { class: 'check switch' }, el('input', { type: 'checkbox', role: 'switch', checked: set.quota_auto, onchange: change('quota_auto') }), set.quota_auto ? T.autoOn : T.autoOff),
-      el('small', {}, [data.last ? T.lastRead(T.ago(dur(Math.max(60, data.now - data.last)))) : T.neverRead, data.live && T.nextRead(next ? clockTime(next.at) : '—'), word].filter(Boolean).join(' · ')), el('span', { class: 'push' }, button('sync', T.readNow, refreshUsage, 'soft'))),
-      el('div', { class: 'row' }, el('b', { class: 'small' }, T.coverage), el('small', {}, T.coverageText(dur(cover.open), percent(cover.share), cover.count, cover.failed, percent(cover.count ? cover.failed / cover.count : 0))), el('small', {}, T.coverageWhy)),
-      el('details', {}, el('summary', {}, T.trackSet), el('div', { class: 'fields' }, el('label', {}, el('span', {}, T.every), el('input',{type:'number',min:5,max:240,step:1,value:set.quota_minutes,onchange:change('quota_minutes')})), el('label', {}, el('span', {}, T.lowAt), pick('quota_low', [5, 10, 20, 30, 50], v => v + '%')), el('label', {}, el('span', {}, T.basis), pick('quota_basis', [0, 24, 72], v => T.basisNames[v] || dur(v * 3600)))))),
+      el('small', {}, [data.last ? T.lastRead(T.ago(dur(Math.max(60, data.now - data.last)))) : T.neverRead, data.live && T.nextRead(next ? clockTime(next.at) : '—'), word].filter(Boolean).join(' · ')),
+      el('small', { title: T.coverageWhy }, T.coverageText(dur(cover.open), percent(cover.share), cover.count, cover.failed, percent(cover.count ? cover.failed / cover.count : 0))),
+      el('span', { class: 'push' }, button('sync', T.refreshUsage, refreshUsage, 'soft')),
+      el('details', {}, el('summary', {}, T.trackSet), el('div', { class: 'fields' }, el('label', {}, el('span', {}, T.every), el('input',{type:'number',min:5,max:240,step:1,value:set.quota_minutes,onchange:change('quota_minutes')})), el('label', {}, el('span', {}, T.lowAt), pick('quota_low', [5, 10, 20, 30, 50], v => v + '%')), el('label', {}, el('span', {}, T.basis), pick('quota_basis', [0, 24, 72], v => T.basisNames[v] || dur(v * 3600))))))),
     data.members.length ? el('div', { class: 'cards' }, [...data.members].sort((x, y) => !x.rows.length - !y.rows.length).flatMap(q => quotaGroups(q).flatMap(group=>trackCards(group,data)))) : el('p', { class: 'lead' }, T.usageEmpty),
     charts.length > 0 && overview(data,charts),
-    charts.length > 0 && el('section', { class: 'card' }, el('div', { class: 'row top' }, el('h2', {}, T.chartsHead), el('div', { class: 'tabs' }, [['trend', T.trend], ['daily', T.daily]].map(([k, n]) => el('button', { type: 'button', 'aria-pressed': String(chartMode === k), onclick: () => { chartMode = k; return reload(); } }, n)))),
-      el('div', { class: 'charts' }, charts.map(([q, r]) => { const c = el('figure', {}, el('figcaption', {}, el('span', { class: 'key' }), `${q.name} · ${say(r.name)}`), chartMode === 'daily' ? dayChart(r, a, Math.min(b, data.now)) : lineChart(r, a, Math.min(b, data.now))); if (member(q.id).color) c.style.setProperty('--fg', member(q.id).color); return c; })), chartMode === 'trend' && el('small', {}, T.gapNote)),
     el('section', { class: 'card' }, el('div', { class: 'row top' }, el('h2', {}, T.tableHead), el('button', { type: 'button', onclick: act(saveCsv) }, T.csv)), pagedTable(data)));
 }
 
@@ -351,6 +324,7 @@ function dayBars(series,unit,data) {
 }
 function overview(data,charts) {
   const box=el('div',{class:'overviewGroup'}), palette=['#168779','#5777ea','#de772b','#a35bd2','#cf4773','#679444'];
+  const places={}, colors=new Map(charts.map(([q,r])=>{const u=r.kind==='percent'?'%':r.unit;places[u]=(places[u]??-1)+1;return [r,palette[places[u]%palette.length]];}));
   function draw() {
     const groups=new Map();
     for(const [member,row] of charts) {
@@ -361,7 +335,7 @@ function overview(data,charts) {
     }
     box.replaceChildren();
     for(const [unit,rows] of groups) {
-      const cash=unit!=='%',series=rows.map((r,i)=>({...r,color:palette[i%palette.length],points:chartPoints(r.row,cash&&cumulative,data.table,r.id)}));
+      const cash=unit!=='%',series=rows.map(r=>({...r,color:colors.get(r.row),points:chartPoints(r.row,cash&&cumulative,data.table,r.id)}));
       const visible=series.filter(s=>!hiddenLines.has(s.id));
       const max=cash?visible.reduce((a,s)=>Math.max(a,...s.points.filter(Boolean).map(p=>p[1])),0)||1:100;
       const area=svg('svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none'}), graph=el('div',{class:'chart overview'},area);
@@ -414,6 +388,7 @@ function overview(data,charts) {
         }))));
     }
     if(!groups.size)box.append(el('p',{},T.noReadings));
+    else if(!dailyOverview)box.append(el('small',{},T.gapNote));
   }
   const filters=el('select',{onchange:e=>{quotaFilter=+e.target.value;draw();}},options([[0,T.allWindows],[7*DAY,T.weeklyOnly],[18000,T.shortOnly]],quotaFilter));
   const balances=el('select',{onchange:e=>{cumulative=e.target.value==='1';draw();}},options([['0',T.cash],['1',T.decline]],+cumulative));
