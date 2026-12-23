@@ -51,6 +51,7 @@ You need no other file for this. Write it in the user's language, fill in what `
 4. May I send one short test message to each, and a second one to those that may change files? The coding API needs one more for its tools, and another if it may change files. This uses your plan or costs a little.
 5. For which of them do you want to see the remaining usage? For Claude Code this adds a status line to its own settings file, `~/.claude/settings.json`. May I do that?
 6. Do you want a message in an app such as Slack or Telegram when a task ends?
+7. What should every assistant know in every task? For example your language, how you like answers, what you work on, or what they should never do. I'll shorten your answer and save it in the hub's **Memory**. You can change it or turn it off at any time. Leave it out if nothing comes to mind.
 
 ### 3. Connect
 
@@ -72,6 +73,15 @@ For an API, put in the model names now. Changing them later locks it again.
 
 **Notifications.** If the user wants them, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
+**Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, no guesses and nothing you know about them from elsewhere. Leave out keys, passwords and anything that is true for one task only. If the first line below shows a text already, keep it and add to it. The second line replaces the whole text and shows what was saved:
+
+```
+python hub.py memory
+python hub.py memory "Answer in English. Keep it short."
+```
+
+Show the user the saved text. Tell them they can change it or turn it off at any time, with **Memory** at the top of the page or by asking you.
+
 ### 4. Test, start and report
 
 With the user's yes from step 2:
@@ -92,7 +102,7 @@ You are done when `python hub.py status` says `"unlocked": true` and `still_to_d
 - which assistants are connected, and which of them can change files
 - where usage can be read and where it can't
 - which settings outside this folder you changed, and what is left
-- what the three notes at the top of the page are for. **Key facts** stay true in this task, the **handoff card** says where things stand, and **memory** holds what they want in every task. Every message starts fresh, and these notes tell the next assistant what it needs.
+- what the three notes at the top of the page are for. **Key facts** stay true in this task, the **handoff card** says where things stand, and **memory** holds what they want in every task, which they can change at any time. Every message starts fresh, and these notes tell the next assistant what it needs.
 
 ## If something fails
 

@@ -2,49 +2,94 @@
 
 [English](#english) · [简体中文](#简体中文) · [한국어](#한국어) · [日本語](#日本語)
 
-![Three assistants answer the same question side by side](docs/images/compare.png)
+![AI Collaborator and Usage Tracker: your AI assistants, working as a team](docs/images/hero.png)
 
-![What is left of each plan, when it resets and whether it will last](docs/images/usage.png)
-
-<sub>The answers and numbers in these pictures are made up.</sub>
+<sub>The answers and numbers in the pictures are made up.</sub>
 
 ## English
 
 **Give tasks to the AI assistants you already have, let them check each other's work, and see how much usage each one has left, all on one local page.**
 
-It runs the AI programs and APIs you already use, on your own computer. You don't need another account, and it comes with no keys. Your own assistant does the setup.
+- **Your own AI sets it up.** Tell Claude Code, Codex or another assistant to read one file. It finds your tools, connects them and tests them with you.
+- **It runs on your computer.** There is no account to make and no server of ours. Your connections, keys, tasks and usage history stay in one folder that Git ignores.
+- **Six ways to work.** One assistant, do and review, compare, discuss, parallel, or your own order of steps.
+- **Usage at a glance.** What is left on each plan, when it resets and whether it will last until then.
+- **Any assistant can take over.** Three short notes carry the task, so you don't resend the whole conversation or start again when a plan runs out.
 
 ### Start
 
-You need Python 3.10 or newer and at least one AI tool that can run from the command line or through an API.
+You need Python 3.10 or newer and at least one AI tool that can run from the command line or through an API. There are no packages to install.
 
 1. Download this folder and open your usual AI assistant in it.
 2. Tell it:
 
    > Read AGENTS.md and set up AI Collaborator and Usage Tracker with me. Show me which APIs support Codex tools. Ask before you send any test message.
 
-3. It finds your tools, connects them and tests them. When one answers correctly, the hub unlocks.
+3. It asks what you want connected, which assistants may change files and what they should all know in every task. Then it connects and tests them. When one answers correctly, the hub unlocks.
 
 After that, `python hub.py` opens the hub in its own window. On Windows you can double-click `start.bat` instead, and closing the window closes the hub. The window uses the Edge or Chrome you already have. Without one, the hub opens in your browser, and `python hub.py stop` closes it.
 
-### What it does
+### Plan once, then have every step checked
 
-- **Assign:** give one assistant one task.
-- **Do + review:** one does the work, another checks it. They go one step at a time, for up to five rounds, and a small task takes one. Each round gets one fix, and small problems that are still open move to the next round. The last step gets two fixes, and a serious problem three. After that you get a short report and decide. You can change the limit or turn off **Step by step** under **Review settings**. Then the whole task is reviewed at once.
-- **Compare:** several answer the same question alone, side by side.
-- **Discuss:** they take turns and respond to each other. One can write the conclusion.
-- **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You approve all changes at once, or go file by file and approve, turn down or ask for changes. Only approved files go into the project.
+![Codex sends the first step back because refunds were added instead of taken off. Claude fixes it, the step passes and the second one begins](docs/images/review.png)
+
+Write down the plan, pick who does it and who reviews it, and send it once. In **Do + review** the first assistant splits the task into steps and does one. The second checks it before the next begins, so you don't have to sit between them and copy text back and forth.
+
+This goes on for up to five rounds, and a small task takes one. Each round gets one fix, and small problems that are still open move to the next round. The last step gets two fixes, and a serious problem three. If something is still wrong after that, you get a short report and decide. You can change the limit or turn off **Step by step** under **Review settings**. Then the whole task is reviewed at once.
+
+### Ask several at once
+
+![Three assistants answer the same question side by side](docs/images/compare.png)
+
+In **Compare**, several answer the same question without seeing each other. Continue with one, drop one, have them review each other, or pick the passages you want and combine them in a new task.
+
+In **Discuss**, they take turns and respond to each other. One can write the conclusion. You can hide who is who and let them stop early when they agree.
+
+### Work in parallel without breaking your project
+
+![A new file from Codex with the buttons Turn down, Ask for changes and Approve](docs/images/parallel.png)
+
+In **Parallel**, one assistant checks the plan first. Up to three others then work at the same time, each on their own copy of your project, and the first one reviews everything together.
+
+Your project stays as it is until you approve. Take all changes at once, or go file by file and approve, turn down or ask for changes. Edits that don't conflict are merged for you, and you choose between the ones that do.
+
+### Know what is left before you start
+
+![What is left of each plan, when it resets and whether it will last](docs/images/usage.png)
+
+The usage page shows what is left on each plan or balance, how much you used today or in any period, and whether it will last until the reset. If an assistant is running low, you are told before you send and can pick another. It keeps a separate history for each account. If a provider doesn't allow this to be read, the hub says so and doesn't guess.
+
+### Hand a task to the next assistant
+
+![Key facts, handoff card and memory of an example task](docs/images/notes.png)
+
+Every message starts fresh, so any assistant can answer the next one. Three short notes tell it what it needs:
+
+- **Key facts:** what stays true in this task, such as the goal and your decisions. The assistants keep them up to date.
+- **Handoff card:** where things stand now. The assistant doing the work rewrites it after its answer.
+- **Memory:** what you want in every task. During setup your assistant asks what belongs in it and saves a short version. After that only you change it, whenever you like.
+
+Sending the whole conversation again would use more of your plan after every answer. The notes have a size limit, and when one plan runs out, another assistant can go on from the same card. The hub adds the last answer and any messages newer than the card. An assistant that runs as a local program can also look up earlier messages in the transcript it is allowed to see. A summary can still miss something, so check the key facts when a detail matters. You can edit all three and bring back older versions.
+
+### You decide who may change files
+
+![Codex explains which files it wants to rename and waits for Keep read-only or Can edit](docs/images/permission.png)
+
+- Assistants are read-only until you pick a folder and allow changes. Only one that passed a separate test in a throwaway folder can get that far.
+- If a read-only task turns out to need changes, the assistant asks and says what it wants to do. Nothing changes until you click **Can edit**.
+- The hub answers only on your own computer and refuses requests from other websites. Each program gets only the keys named for it.
+- Your prompts go to the AI providers you connected, as they do when you use those tools directly.
+- It is not a sandbox. Unless an assistant has its own, the commands it runs can reach whatever your account can. Read [SECURITY.md](SECURITY.md) before you let one change files.
+
+### More it can do
+
 - **Custom:** build your own order of up to ten steps, each with its assistant, model and task, and save it.
-- **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
 - **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. In Compare or Discuss, click its name above the message box and choose below. The × removes it. What you choose is saved for new tasks. The hub reads the model lists when you first open it each day and tells you if something changed.
-- **Usage tracking:** see what is left, how much you used today or in any period, when it resets, and whether it will last until then. If a provider doesn't allow this to be read, the hub says so. When an assistant is running low, you are told before you send and can pick another.
 - **Live text:** you see the answer while Claude Code, Codex or Antigravity is writing it. Other programs and normal APIs show it when it is finished.
+- **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
-- **Errors:** in step-by-step work, a step that fails is tried again up to three times.
-- **Repeats:** if an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
+- **Errors and repeats:** in step-by-step work, a step that fails is tried again up to three times. If an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
 - **Notifications:** your assistant can connect Slack, Discord, Telegram, WeChat Work and others. [What is easy and what isn't](docs/NOTIFICATIONS.md)
-
-Assistants are read-only by default. When you name a folder and allow it, an assistant that passed a separate test can change files and run commands there.
 
 ### Files, follow-ups and recovery
 
@@ -54,19 +99,9 @@ For compatible APIs, use **Usage → Defaults → Test Codex tools**. Once it pa
 
 Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. A deleted task stays in Recently deleted for 10 days. After that, or when you choose **Delete for good**, it is removed with its files. Your project folder isn't touched.
 
-Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. If several ask at once, their cards stand side by side and you can answer in any order. The question and your answer stay in the conversation as one line that opens. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. If a read-only task turns out to need changes to files, the assistant asks and you decide with a button. This works in every way of working. In Compare and Parallel, everyone changes a copy of the project and you pick what goes in. In Assign and Do + review, you can switch access next to the folder while the task runs. The change applies from the next step. Resume from an unfinished step and confirm file access again.
+In Compare, each assistant sees only its own past answers. A dropped proposal can be restored. You can also quote an answer or ask someone else to review it. If an assistant asks a question, pick one of its options on the card or write your own answer. If several ask at once, their cards stand side by side and you can answer in any order. The question and your answer stay in the conversation as one line that opens. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. Assistants can ask for leave to change files in every way of working. In Compare they change copies of the project, as in Parallel, and you pick what goes in. In Assign and Do + review, you can switch access next to the folder while the task runs. The change applies from the next step. Resume from an unfinished step and confirm file access again.
 
-Parallel and step-by-step work can run for up to 100 rounds. Edits that don't conflict are merged for you, and you choose between the ones that do. Test scripts run with your computer account's permissions, so run only the ones you trust. The usage page compares plans and balances, keeps a separate history for each account and asks you about unusual changes.
-
-### How the next assistant picks up the task
-
-Every message starts fresh, so any assistant can answer the next one. Three short notes tell it what it needs:
-
-- **Key facts:** what stays true in this task, such as the goal and your decisions. The assistants keep them up to date.
-- **Handoff card:** where things stand now. The assistant doing the work rewrites it after its answer. An assistant can also look up earlier messages in its allowed transcript if it uses a local program.
-- **Memory:** what you want in every task. Only you write it.
-
-Sending the whole conversation again would use more of your plan after every answer. The notes have a size limit, and when one plan runs out, another assistant can go on from the same card. The hub adds the last answer and any messages newer than the card. A summary can still miss something, so check the key facts when a detail matters. You can edit all three and bring back older versions.
+Parallel and step-by-step work can run for up to 100 rounds. Test scripts run with your computer account's permissions, so run only the ones you trust. The usage page asks you about unusual changes before it counts them.
 
 ### Why it is locked at first
 
@@ -74,12 +109,11 @@ A tool can be in the settings and still not work, so the hub tests each assistan
 
 ### Make it yours
 
-It is a small core of plain Python and JavaScript with no packages to install. Add assistants, ways of working or your own page. [Building on it](docs/BUILD.md)
+It is a small core of plain Python and JavaScript. Add assistants, ways of working or your own page. [Building on it](docs/BUILD.md)
 
 ### Good to know
 
 - Each call uses your own plan or key. The step count by the send button is an estimate. Questions and retries can add calls.
-- The hub is not a sandbox. Read [SECURITY.md](SECURITY.md) before you let an assistant change files.
 - Tested on Windows 11 with Python 3.12, with Claude Code, Codex, Antigravity and the DeepSeek API. Other APIs follow their documentation but haven't been tried yet. It is written to run on macOS and Linux too, but that hasn't been tested yet.
 - Version 0.1.0 is an early test version. Expect some bugs. It is a personal project. Issues are welcome, but answers may take a while.
 - The page speaks English, Simplified Chinese, Korean and Japanese. It follows your computer's language and uses English for any other. You can change it at the top right.
@@ -141,7 +175,7 @@ DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 �
 
 - **长期信息（本会话）**：在这个会话里一直有效的内容，比如目标和你做过的决定，由成员更新。
 - **交接卡（进度交接）**：记录上次做到哪一步、接下来做什么。执行成员会更新这张卡。用本机程序接入的成员还可以查阅它有权看到的对话记录。
-- **长期记忆（跨会话）**：每个会话都适用的要求。只有你能写。
+- **长期记忆（跨会话）**：每个会话都适用的要求。设置时，你的 AI 会问你要写什么，精简后存进去。之后只有你能改，随时都可以。
 
 如果每次都重发整段对话，聊得越久越耗额度。笔记有字数上限，而且一个成员的额度用完后，另一个看同一张交接卡就能接着做。除了笔记，协作台还会附上最新一条回答，以及交接卡还没覆盖到的消息。总结难免有遗漏，重要的细节请看一眼长期信息里有没有。三份笔记你都可以改，也能恢复旧版本。
 
@@ -217,7 +251,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 
 - **핵심 정보:** 목표나 내린 결정처럼 이 작업에서 계속 유효한 내용입니다. 멤버가 갱신합니다.
 - **인계 카드:** 지금 어디까지 했는지 적습니다. 작업을 맡은 멤버가 답변할 때마다 새로 씁니다. 로컬 프로그램은 자신에게 허용된 이전 대화도 찾아볼 수 있습니다.
-- **기억:** 모든 작업에 적용할 내용입니다. 사용자만 쓸 수 있습니다.
+- **기억:** 모든 작업에 적용할 내용입니다. 설정할 때 AI가 무엇을 적을지 묻고 짧게 정리해 저장합니다. 그 뒤로는 사용자만 고칠 수 있고, 언제든 바꿀 수 있습니다.
 
 대화 전체를 매번 다시 보내면 길어질수록 사용량이 많이 듭니다. 메모에는 길이 제한이 있고, 한 멤버의 사용량이 소진되면 다른 멤버가 같은 카드를 보고 이어서 할 수 있습니다. 마지막 답변과 카드 이후의 메시지도 함께 보냅니다. 요약에서는 무언가 빠질 수 있으니 중요한 내용은 핵심 정보에 있는지 확인하세요. 세 메모 모두 고칠 수 있고 이전 버전으로 되돌릴 수도 있습니다.
 
@@ -293,7 +327,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 
 - **重要情報：** 目標や決めたことなど、このタスクでずっと有効な内容です。メンバーが更新します。
 - **引き継ぎカード：** 今どこまで進んだかを書きます。作業を担当するメンバーが回答のたびに書き直します。ローカルプログラムは、閲覧を許された過去の会話も参照できます。
-- **メモリー：** すべてのタスクに共通する希望です。書けるのは自分だけです。
+- **メモリー：** すべてのタスクに共通する希望です。設定のとき、AIが何を書くか尋ね、短くまとめて保存します。その後はいつでも自分で変更でき、メンバーが書き換えることはありません。
 
 会話全体を毎回送り直すと、長くなるほど使用量が増えます。メモには長さの上限があり、1人の使用量がなくなっても、別のメンバーが同じカードを見て続けられます。最後の回答と、カードより新しいメッセージも一緒に送ります。要約では何かが抜けることがあるので、大事な点は重要情報に入っているか確かめてください。メモは3つとも編集でき、前の版にも戻せます。
 

@@ -12,6 +12,7 @@ python hub.py models [id]        ask the assistants which models and efforts the
 python hub.py quota [id]         read remaining usage once
 python hub.py notify-test <name> send a test notice
 python hub.py ask <id> "task"    give a task to an assistant through the running hub. Use - to read a private or long task from standard input
+python hub.py memory             show the memory that goes with every task. Add "text" to replace it, or - to read the text from standard input
 python hub.py stop               close the running hub
 """
 import argparse
@@ -129,6 +130,38 @@ def ask(args):
         sys.exit("\n\n".join([row["note"] or row["status"], *report[-1:]]))
 
 
+def memory(args):
+    """Show or replace what the user wants in every task. It works before the first assistant is connected, too."""
+    if args.text is not None and os.environ.get("AI_HUB_TASK"):
+        sys.exit("Only the user changes the memory. Tell them what you would add")
+    text = sys.stdin.buffer.read().decode("utf-8-sig") if args.text == "-" else args.text
+    if text is not None:
+        text = "\n".join(text.splitlines())  # A pipe on Windows adds its own line ends.
+    from core import engine, notes
+    if access.find():
+        now = call("/api/memory")
+        if text is not None:
+            now = call("/api/memory", dict(value=dict(on=now["value"]["on"], text=text), after=now["id"]))
+        value = now["value"]
+    else:
+        from core.store import Store
+        db = Store()
+        try:
+            old = db.note(engine.ALL, "memory")
+            value = notes.load(old, "memory")
+            if text is not None:
+                try:
+                    body = notes.check("memory", dict(on=value["on"], text=text))
+                except ValueError as exc:
+                    sys.exit(str(exc))
+                if not db.add_note(engine.ALL, "memory", "user", body, after=old["id"] if old else 0):
+                    sys.exit("The memory changed in the meantime. Look at it again first")
+                value = json.loads(body)
+        finally:
+            db.close()
+    show(dict(sent_with_every_task=value["on"], text=value["text"], limit=notes.LIMITS["memory"]))
+
+
 def show_page(address, ticket):
     """True if the hub has its own window, False if it opened in the normal browser."""
     page = access.doorway(f"{address}/#open={ticket}")
@@ -200,7 +233,7 @@ def main():
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="do")
-    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "notify-test", "ask", "stop"):
+    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "notify-test", "ask", "memory", "stop"):
         p = sub.add_parser(name)
         if name == "start":
             p.add_argument("--port", type=int)
@@ -220,6 +253,8 @@ def main():
             p.add_argument("names", nargs="+", metavar="NAME", help="the name of a variable, never the key itself")
         elif name == "notify-test":
             p.add_argument("name")
+        elif name == "memory":
+            p.add_argument("text", nargs="?", help="the new text, or - to read it from standard input. It replaces the old one, which stays on the page as an older version")
         elif name == "ask":
             p.add_argument("id")
             p.add_argument("task")
@@ -248,6 +283,8 @@ def main():
         return show(status())
     if args.do == "ask":
         return ask(args)
+    if args.do == "memory":
+        return memory(args)
     if args.do == "stop":
         call("/api/shutdown", {})
         return print("The hub is closing")

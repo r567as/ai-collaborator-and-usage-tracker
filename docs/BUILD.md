@@ -75,7 +75,7 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `POST /api/tasks/<id>/validate`, `/rework` | Validate a selection. To run an existing test, add a relative `script` and fresh `confirm:true`. For rework, send the failed selection with `member` and fresh `confirm:true`. To ask for changes instead, add `notes` (`{"file": "what to change"}`), and list the files already `approved` and `rejected`. The member works on a copy, and everything comes back as a new set of changes |
 | `GET /api/tasks/<id>/changes`, `POST /api/tasks/<id>/use` | What parallel work changed. `use` takes the `id` of the changes and `{"picks": {"file": "member"}}` and writes those files into the project. Files listed in `rejected` stay out and can still be picked later |
 | `GET`, `POST /api/tasks/<id>/notes` | Key facts and handoff card with older versions. To save, send `kind` (`facts` or `card`), `value` and `after`, the id of the version you saw. To bring back an older version, add its id as `from` |
-| `GET`, `POST /api/memory` | The memory for all tasks |
+| `GET`, `POST /api/memory` | The memory for all tasks. `python hub.py memory` shows or replaces it without the page |
 | `GET`, `POST /api/flows`, `POST /api/flows/delete` | Saved workflows |
 | `POST /api/models/refresh` | `{"kind": "cli"}`, `{"kind": "api"}` or `{"member": "codex"}`. Reads the model lists without sending a message |
 | `POST /api/models/daily`, `/seen` | Reads every list once a day, when the page is opened. `news` in `/api/state` holds what changed until the page reports it as seen for `members` |

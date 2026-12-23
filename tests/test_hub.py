@@ -742,6 +742,15 @@ class ServerTest(Case):
         self.server.access.tickets["old"] = time.monotonic() - 1
         self.assertIsNone(self.server.access.redeem("old"))
 
+    def test_the_memory_command_asks_a_running_hub(self):
+        """What the user turned off stays off."""
+        self.server.hub.store.add_note(engine.ALL, "memory", "user", notes.check("memory", dict(on=False, text="old")))
+        with mock.patch("sys.argv", ["hub.py", "memory", "new"]), mock.patch.object(hub, "show") as shown, mock.patch.dict(os.environ):
+            os.environ.pop("AI_HUB_TASK", None)
+            hub.main()
+        self.assertEqual(shown.call_args[0][0], dict(sent_with_every_task=False, text="new", limit=2000))
+        self.assertEqual(self.server.hub.note(engine.ALL, "memory")["value"], dict(on=False, text="new"))
+
     def test_commands_find_only_the_real_hub(self):
         self.assertEqual(access.find(), (f"http://127.0.0.1:{self.port}", self.server.access.key))
         run = json.loads((config.LOCAL / "run.json").read_text("utf8"))
@@ -851,6 +860,21 @@ class ScriptsTest(Case):
         self.members(dict(api, key_env="HERE_KEY"))
         self.assertNotIn(".env", " ".join(hub.status()["still_to_do"]))
         self.assertNotIn("very-private", json.dumps(hub.status()))
+
+    def test_memory_from_the_command_line(self):
+        env = {k: v for k, v in dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL)).items() if k != "AI_HUB_TASK"}
+
+        def run(*words, **more):
+            return subprocess.run([sys.executable, str(config.ROOT / "hub.py"), "memory", *words], env=dict(env, **more.pop("env", {})),
+                                  capture_output=True, encoding="utf8", timeout=30, **more)
+        self.assertEqual(json.loads(run().stdout), dict(sent_with_every_task=True, text="", limit=2000))
+        self.assertEqual(json.loads(run("回答要短").stdout)["text"], "回答要短")
+        self.assertEqual(json.loads(run("-", input="Answer in English.\nKeep it short.\n").stdout)["text"], "Answer in English.\nKeep it short.")
+        for words, more in ((("x",), dict(env={"AI_HUB_TASK": "1"})), (("sk-" + "a1" * 20,), {}), (("x" * 2001,), {})):
+            self.assertNotEqual(run(*words, **more).returncode, 0)
+        db = store.Store()
+        self.addCleanup(db.close)
+        self.assertEqual([notes.load(x, "memory")["text"] for x in db.notes(engine.ALL, "memory")], ["Answer in English.\nKeep it short.", "回答要短"])
 
     def test_antigravity_scripts_read_its_output(self):
         sys.path.insert(0, str(config.ROOT / "adapters"))
