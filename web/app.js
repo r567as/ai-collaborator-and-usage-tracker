@@ -631,6 +631,12 @@ function foldCheck() {
   cards.forEach((c, i) => { c.classList.toggle('folded', !!c.dataset.fold && more[i]); c.querySelector('.foldControl').hidden = !more[i]; });
 }
 let folding = 0; addEventListener('resize', () => { clearTimeout(folding); folding = setTimeout(foldCheck, 200); });
+// A redraw between pressing a button and letting go would swallow the click, so it waits.
+let hold = null, letGo = null;
+const released = () => setTimeout(() => { letGo?.(); hold = letGo = null; });
+addEventListener('pointerdown', () => { hold ||= new Promise(done => { letGo = done; setTimeout(done, 5000); }); }, true);
+for (const name of ['pointerup', 'pointercancel', 'dragend']) addEventListener(name, released, true);
+addEventListener('blur', e => { if (e.target === window) released(); });
 async function draw(force) {
   const mine = ++drawing, at = where(), here = location.hash.slice(1);
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
@@ -647,9 +653,11 @@ async function draw(force) {
     sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]);
   }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
+  if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];
-    if (f.baseEdit && !next.setup.edit && ['solo','review'].includes(next.setup.mode)) {
+    // Turned off in another window. A message to someone who can't edit is read-only too, but the choice for the conversation stays.
+    if (f.baseEdit && !next.setup.edit && ['solo','review'].includes(next.setup.mode) && editors(next.setup).every(id => member(id).can_edit)) {
       confirmed.delete(here);
       showAccess(next, false);
     }
@@ -662,6 +670,7 @@ async function draw(force) {
     const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
     if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(next, ROLES()); node = thread(next); }
     else node = at === 'usage' ? await usage() : at === 'track' ? await track() : at ? connections() : welcome();
+    if (hold) await hold;
     if (mine !== drawing) return;
     const old = shown; shown = sign; view.replaceChildren(node); redrawn = true;
     if (old.slice(0, 12) !== sign.slice(0, 12)) {

@@ -860,6 +860,40 @@ class Daily(base.EngineCase):
         self.assertEqual([a for a, _ in calls], ["edit", "read"])
         self.assertIn(engine.READ_RULE, calls[-1][1])
 
+    def test_queued_messages_follow_the_access_of_the_conversation(self):
+        """Turning access off and on again, or giving leave with the button, must not end with a queued message that takes it away."""
+        from core import turns
+        self.connect(self.editor("one"), self.editor("two"))
+        for start, queued, expected in ((True, True, "edit"), (False, False, "edit"), (True, False, "read")):
+            with self.subTest(start=start, queued=queued):
+                calls, gate = [], threading.Event()
+                def reply(member, prompt, folder, access, *args, **kw):
+                    calls.append(access)
+                    token = re.search(r"<ask-(\w+)>", prompt)[1]
+                    if not start and len(calls) == 1:
+                        return f'<ask-{token}>[{{"question":"write","permission":"edit"}}]</ask-{token}>'
+                    if start and len(calls) == 1:
+                        gate.wait(10)
+                    return "done"
+                def until(ready):
+                    end = time.time() + 10
+                    while not ready() and time.time() < end: time.sleep(.02)
+                    self.assertTrue(ready())
+                with mock.patch.object(runner, "run", reply):
+                    key = self.engine.create(dict(text="x", members=["one"], edit=start, folder=str(self.project)))
+                    until(lambda: calls if start else self.store.pending(key, 1))
+                    other = expected == "read"  # A message for someone else keeps what the user chose for it.
+                    self.engine.queue(key, dict(turn=1, text="next", members=["two" if other else "one"], edit=queued, base_edit=start))
+                    if start:
+                        for edit in (False, True):
+                            turns.switch(self.engine, key, dict(turn=1, edit=edit))
+                        gate.set()
+                    else:
+                        turns.answer(self.engine, key, dict(id=self.store.pending(key, 1)[0]["id"], answers=[""], grant=True))
+                    until(lambda: self.store.turn(key) == 2 and key not in self.engine.running)
+                self.assertEqual(calls[-1], expected)
+                self.assertEqual(self.store.task(key)["setup"]["edit"], expected == "edit")
+
     def test_read_only_reaches_queued_work_and_rejects_stale_edit_requests(self):
         from core import turns
         self.connect(self.editor("one"))

@@ -131,8 +131,8 @@ def scope(run, role, slot):
     return "check" if role == "review" and run.setup["mode"] == "parallel" and run.setup["folder"] else "once"
 
 
-def allow(engine, key, change, active, keep=True, revoke=False):
-    """Change the access of the latest turn and, with keep, of the conversation. change(plan) edits a plan. Everything is checked on a copy first."""
+def allow(engine, key, change, active, keep=True, edit=True):
+    """Change the access of the latest turn and, with keep, of the conversation. change(plan) edits a plan, edit says which way. Everything is checked on a copy first."""
     store = engine.store
     turn, task = store.turn(key), store.task(key)
     plan, saved = engine.running[key]["setup"] if active else store.plan(key, turn), task["setup"]
@@ -143,9 +143,10 @@ def allow(engine, key, change, active, keep=True, revoke=False):
         engine.check_editors(trial)
         engine.check_access(trial)
     change(plan)  # The running turn reads this very plan before each of its steps.
-    if keep and not plan.get("action"):
+    keep = keep and not plan.get("action")
+    if keep:
         change(saved)
-    store.save_access(key, turn, saved, plan, revoke)
+    store.save_access(key, saved, edit if keep else None, turn, plan)
     return plan
 
 
@@ -168,7 +169,7 @@ def switch(engine, key, data):
                 widen(p)
             else:
                 p["edit"] = False
-        allow(engine, key, change, active, revoke=not edit)
+        allow(engine, key, change, active, edit=edit)
 
 
 def answer(engine, key, data):
@@ -267,7 +268,7 @@ def resume(engine, key, data, answering=None, values=None):
         engine.start(key, plan, text, resume=turn, data={"answer":answering, "values":values})
         if granted and lasting(plan, answering["slot"]):  # It stays for the conversation, like the setting next to the folder.
             widen(task["setup"], answering["slot"])
-            store.write("update tasks set setup=? where id=?", json.dumps(task["setup"]), key)
+            store.save_access(key, task["setup"], True)
 
 
 def ask_user(run, slot, member, watch, items):

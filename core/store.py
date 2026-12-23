@@ -39,6 +39,31 @@ create table if not exists leftovers(path text primary key);
 """
 
 
+def follow(body, setup, edit):
+    """Bring the access of a queued message in line with the conversation. What it had before read-only comes back with edit access."""
+    steps = [x for x in body.get("steps") or () if isinstance(x, dict)]
+    if not edit:
+        if body.get("edit") or any(x.get("edit") for x in steps):
+            body["had"] = [bool(body.get("edit")), *(bool(x.get("edit")) for x in steps)]
+        body["edit"] = False
+        for x in steps:
+            x["edit"] = False
+        return
+    had = body.pop("had", None)
+    if had:
+        body["edit"] = had[0]
+        for x, value in zip(steps, had[1:]):
+            x["edit"] = value
+    elif body.get("mode", setup["mode"]) != setup["mode"]:
+        return
+    elif setup["mode"] == "custom":
+        if [(x.get("who"), x.get("task")) for x in steps] == [(x["who"], x["task"]) for x in setup["steps"]]:
+            for x, now in zip(steps, setup["steps"]):
+                x["edit"] = now["edit"]
+    elif body.get("members", setup["members"]) == setup["members"]:
+        body.update(edit=setup["edit"], workspace=setup["workspace"])
+
+
 class Store:
     def __init__(self, path=None):
         config.private_folder()
@@ -110,20 +135,17 @@ class Store:
         with self.lock, self.db:
             return self.db.execute(sql, values).lastrowid
 
-    def save_access(self, key, turn, setup, plan, revoke):
-        """A queued message must not restore access that the user just turned off."""
+    def save_access(self, key, setup, edit, turn=None, plan=None):
+        """Save what the user chose. edit: True or False if it is for the conversation, None if only for this turn.
+        Messages in the queue follow the choice, so none of them undoes it."""
         with self.lock, self.db:
             self.db.execute("update tasks set setup=? where id=?", (json.dumps(setup), key))
-            self.db.execute("update plans set body=? where task=? and turn=?", (json.dumps(plan), key, turn))
-            if revoke:
-                for ident, raw in self.db.execute("select id,body from outbox where task=?", (key,)).fetchall():
-                    body = json.loads(raw)
-                    body["edit"] = False
-                    if isinstance(body.get("steps"), list):
-                        for step in body["steps"]:
-                            if isinstance(step, dict):
-                                step["edit"] = False
-                    self.db.execute("update outbox set body=? where task=? and id=?", (json.dumps(body), key, ident))
+            if plan:
+                self.db.execute("update plans set body=? where task=? and turn=?", (json.dumps(plan), key, turn))
+            for ident, raw in self.db.execute("select id,body from outbox where task=?", (key,)).fetchall() if edit is not None else ():
+                body = json.loads(raw)
+                follow(body, setup, edit)
+                self.db.execute("update outbox set body=? where task=? and id=?", (json.dumps(body, ensure_ascii=False), key, ident))
 
     def interrupted(self):
         """After a restart nothing is running any more. Say so instead of showing it as active."""

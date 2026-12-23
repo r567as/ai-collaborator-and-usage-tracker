@@ -143,6 +143,29 @@ async function controls() {
       run(`!$('#text').value && $('#send').disabled && drafts['${taskId}']==='unsent'`),form());
   }
   {
+    const { run, go, transport } = page();
+    let status = 'done';
+    transport.reply = async () => ({id:taskId,title:'Press',status,updated:10,setup:{...setup,mode:'solo',members:['a']},messages:[]});
+    await go(taskId);
+    run("var free; hold=new Promise(done=>{free=done})");
+    status = 'stopped';
+    const drawing = run('draw()');
+    for (let i = 0; i < 20; i++) await null;
+    const during = run('open.status');
+    run('free()'); await drawing;
+    check('The page is not redrawn while a button is held down',during==='done' && run('open.status')==='stopped',[during,run('open.status')]);
+  }
+  {
+    const { run, form, go, transport } = page();
+    let who = 'a', edit = true;
+    transport.reply = async () => ({id:taskId,title:'Access',status:'done',updated:10,setup:{...setup,mode:'solo',members:[who],folder:'project',edit},messages:[]});
+    await go(taskId);
+    run("memory.set('access-'+open.id,'1')");
+    [who, edit] = [run("state.members.find(m=>!m.can_edit)?.id") || 'none', false];
+    await go(taskId);
+    check('A message to someone who only reads keeps the choice for the conversation',form().allow && run("memory.get('access-'+open.id)")==='1',[who,form().allow]);
+  }
+  {
     const { run, form, go, transport, calls } = page();
     let edit = true;
     transport.reply = async () => ({id:taskId,title:'Access',status:'done',updated:10,setup:{...setup,mode:'solo',members:['a'],folder:'project',edit},messages:[]});
