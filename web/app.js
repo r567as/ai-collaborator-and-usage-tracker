@@ -754,7 +754,7 @@ async function draw(force) {
   if (jumpPending && key()===jumpPending.task) { const p=jumpPending; jumpPending=null; if(document.getElementById('reply-'+p.id))jumpTo(p.task,p.id); } $('#new').disabled = !state.unlocked; $('#bell').classList.toggle('on', state.channels.length > 0);
   const tab = at === 'task' ? '' : at === 'track' ? 'usage' : at;
   for (const b of document.querySelectorAll('[data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  moveSlide($('.stations'));
+  $('#back').hidden = ['', 'task'].includes(at) || !state.unlocked;
 }
 // Without the key of this run the page can't show anything.
 function noKey() { shown = 'nokey'; $('#dock').hidden = true; view.replaceChildren(el('div', { class: 'page' }, el('div', { class: 'card' }, el('h2', {}, T.noKey), el('p', {}, T.noKeyHow)))); }
@@ -822,12 +822,12 @@ for (const b of document.querySelectorAll('[data-act=side]')) b.onclick = () => 
 const go = to => { side(false); if (location.hash.slice(1) === to) tick(); else location.hash = to; };
 $('#new').onclick = () => { delete forms['']; delete modeChoices['']; go(''); };
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
+$('#back').onclick = () => go(memory.get('last') || ''); // The conversation shown last, or the new one
 $('#bell').onclick = () => go('connections');
 $('#helpButton').onclick = () => $('#help').showModal(); $('#help button').onclick = () => $('#help').close();
 $('#help').onclick = e => { if (e.target === $('#help')) $('#help').close(); };
 $('#find').onclick = e => { const s = $('#search'); s.hidden = !s.hidden; e.currentTarget.setAttribute('aria-expanded', String(!s.hidden)); if (!s.hidden) s.focus(); drawHistory(); if (s.value) tick(); };
 let searching = 0; $('#search').oninput = () => { drawHistory(); clearTimeout(searching); searching = setTimeout(tick, 250); };
-new ResizeObserver(() => moveSlide($('.stations'))).observe($('.stations'));
 addEventListener('hashchange', () => { if (state?.members) canSend(); side(false); $('#rowMenu').hidePopover(); enter().then(tick); main.focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if (e.key === 'Escape') side(false); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

@@ -95,7 +95,7 @@ python hub.py start --app
 
 The first line tests every member that isn't connected yet. To test one again, add its id. The second is for each member that may change files, and works in a throwaway folder. The third reads the model lists without sending a message. The last one opens the hub in its own window and keeps running, so start it in the background or let the user start it. On Windows they can double-click `start.bat`. Closing the window closes the hub once running tasks have ended.
 
-If the user wants an API to use tools, follow [Codex tools for an API](docs/CONNECT.md#codex-tools-for-an-api) after its normal test. That takes one paid test, and a second one if it may change files. The user then switches between the two ways on the page, under **Usage → Defaults**. Don't edit `local/models.json` for it.
+If the user wants an API to use tools, follow [Codex tools for an API](docs/CONNECT.md#codex-tools-for-an-api) after its normal test. That takes one paid test, and a second one if it may change files. The user then switches between the two ways on the page, under **Models and usage → Defaults**. Don't edit `local/models.json` for it.
 
 You are done when `python hub.py status` says `"unlocked": true` and `still_to_do` is empty. Then tell the user:
 

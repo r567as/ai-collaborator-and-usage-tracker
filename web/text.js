@@ -243,6 +243,7 @@ for (const [k, list] of Object.entries({
  "checkCodex": ["Test Codex tools", "验证编程 API", "Codex 도구 확인", "Codex 接続をテスト"],
  "routeTip": ["Codex CLI needs a Responses API with tool calling. Test the connection before switching.", "编程接入需要本机装有 Codex CLI，接口支持 Responses API 和工具调用。验证通过后可切换。", "Codex CLI와 도구 호출을 지원하는 Responses API가 필요합니다. 연결 확인 후 전환할 수 있습니다.", "Codex CLI とツール呼び出し対応の Responses API が必要です。テスト後に切り替えられます。"],
  "routeCost": ["Codex will send a test to the provider in a temporary folder. Tool calls may require several paid requests. Your current connection stays as it is.", "Codex 会在临时文件夹中向这家服务商发送测试消息。调用工具可能产生多次 API 费用。验证后仍保留当前接入方式。", "임시 폴더에서 Codex가 제공업체에 테스트를 요청합니다. 도구 사용으로 여러 번 과금될 수 있습니다. 기존 연결 방식은 유지됩니다.", "一時フォルダーで Codex が提供元にテストを送信します。ツールの利用で複数回の料金が発生する場合があります。現在の接続方式は変わりません。"],
+ "backHub": ["Back to the hub", "返回协作台", "작업으로 돌아가기", "タスクに戻る"],
  "backUsage": ["Back to usage", "返回用量", "사용량으로 돌아가기", "使用量に戻る"],
  "modelDefaults": ["Defaults", "默认设置", "기본 설정", "既定の設定"],
  "autoSaveModels": ["Changes are saved automatically for new chats.", "修改后自动保存，新会话会沿用这些设置。", "변경 사항은 자동 저장되어 새 작업에 적용됩니다.", "変更は自動で保存され、新しいタスクに適用されます。"],

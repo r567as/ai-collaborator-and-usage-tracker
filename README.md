@@ -141,7 +141,7 @@ Test scripts run with your computer account's permissions, so run only the ones 
 
 #### Optional: let an API model use tools
 
-You don't need Codex to use the hub. If you want a model you reach through an API to work with your files, the Codex program can give it tools, provided the API is compatible. In **Usage → Defaults**, click **Test Codex tools**. Once it passes, you can choose **Coding API**. Each tool call may cost extra. [Setup and switching back](docs/CONNECT.md#codex-tools-for-an-api)
+You don't need Codex to use the hub. If you want a model you reach through an API to work with your files, the Codex program can give it tools, provided the API is compatible. In **Models and usage → Defaults**, click **Test Codex tools**. Once it passes, you can choose **Coding API**. Each tool call may cost extra. [Setup and switching back](docs/CONNECT.md#codex-tools-for-an-api)
 
 #### Why it is locked at first
 
@@ -263,7 +263,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 
 #### 可选：让 API 模型使用工具
 
-不装 Codex 也能用协作台。如果你想让通过 API 接入的模型处理文件，可以借助本机的 Codex 程序，前提是它支持 Responses API 和工具调用，比如 DeepSeek。先在**用量 → 默认设置 → 验证编程 API** 中测试，通过后选“编程 API”，随时可以切回“普通 API”。工具调用可能产生多次费用。[接入步骤](docs/CONNECT.md#codex-tools-for-an-api)
+不装 Codex 也能用协作台。如果你想让通过 API 接入的模型处理文件，可以借助本机的 Codex 程序，前提是它支持 Responses API 和工具调用，比如 DeepSeek。先在**模型与用量 → 默认设置 → 验证编程 API** 中测试，通过后选“编程 API”，随时可以切回“普通 API”。工具调用可能产生多次费用。[接入步骤](docs/CONNECT.md#codex-tools-for-an-api)
 
 #### 为什么一开始是锁着的
 
@@ -386,7 +386,7 @@ Python 3.10 이상과, 컴퓨터의 폴더에서 작업할 수 있는 AI가 하�
 
 #### 선택 사항: API 모델이 도구를 쓰게 하기
 
-Codex가 없어도 AI Collaborator를 쓸 수 있습니다. API로 연결한 모델이 파일을 다루게 하려면 컴퓨터에 설치된 Codex 프로그램을 이용할 수 있습니다. 호환되는 API인지 **사용량 → 기본 설정 → Codex 도구 확인**에서 테스트하고, 통과하면 코딩 API를 선택하세요. 도구 호출로 추가 비용이 들 수 있습니다. [연결 방법](docs/CONNECT.md#codex-tools-for-an-api)
+Codex가 없어도 AI Collaborator를 쓸 수 있습니다. API로 연결한 모델이 파일을 다루게 하려면 컴퓨터에 설치된 Codex 프로그램을 이용할 수 있습니다. 호환되는 API인지 **모델과 사용량 → 기본 설정 → Codex 도구 확인**에서 테스트하고, 통과하면 코딩 API를 선택하세요. 도구 호출로 추가 비용이 들 수 있습니다. [연결 방법](docs/CONNECT.md#codex-tools-for-an-api)
 
 #### 처음에 잠겨 있는 이유
 
@@ -509,7 +509,7 @@ AIからAIへ、内容をコピーして回る必要はありません。
 
 #### 任意：APIのモデルにツールを使わせる
 
-Codex がなくても AI Collaborator は使えます。APIで接続したモデルにファイルを扱わせたいときは、パソコンに入っている Codex プログラムを利用できます。対応するAPIかどうかを**使用量 → 既定の設定 → Codex 接続をテスト**で確認し、合格したらコーディング API を選びます。ツールの呼び出しで追加料金がかかる場合があります。[接続手順](docs/CONNECT.md#codex-tools-for-an-api)
+Codex がなくても AI Collaborator は使えます。APIで接続したモデルにファイルを扱わせたいときは、パソコンに入っている Codex プログラムを利用できます。対応するAPIかどうかを**モデルと使用量 → 既定の設定 → Codex 接続をテスト**で確認し、合格したらコーディング API を選びます。ツールの呼び出しで追加料金がかかる場合があります。[接続手順](docs/CONNECT.md#codex-tools-for-an-api)
 
 #### 最初にロックされている理由
 

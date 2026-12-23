@@ -268,6 +268,6 @@ function guide() {
 function drawNotes() {
   const at = where(), box = $('#notes'); box.hidden = !['', 'task'].includes(at) || !ready().length; if (box.hidden) return;
   const have = { facts: open?.notes?.facts, card: open?.notes?.card, memo: state.memory }, sign = JSON.stringify([have, lang]); if (box.dataset.sign === sign) return; box.dataset.sign = sign;
-  box.replaceChildren(...Object.entries(NOTES).map(([k, i]) => el('button', { type: 'button', class: have[k] ? 'full' : '', title: `${T[k]} · ${T[k + 'Sub']}`, 'aria-label': `${T[k]}, ${T[k + 'Sub']}`, onclick: act(() => openNote(k)) }, el('i', {}, icon(i)), el('span', {}, el('b', {}, T[k]), el('small', {}, T[k + 'Sub'])))));
+  box.replaceChildren(...Object.entries(NOTES).map(([k, i]) => el('button', { type: 'button', class: have[k] ? 'full' : '', title: `${T[k]} · ${T[k + 'Sub']}`, 'aria-label': `${T[k]}, ${T[k + 'Sub']}`, onclick: act(() => openNote(k)) }, el('i', {}, icon(i)), el('b', {}, T[k]))));
   if (!memory.get('guide') && !sheet.open) guide(); // Once, right after the hub is unlocked
 }
