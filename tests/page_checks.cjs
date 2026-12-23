@@ -379,7 +379,7 @@ async function newer() {
   {
     const { run } = page();
     check('Dates and lengths', run("T.dur(2, 5, 0)") === '2 d 5 h' && run('dur(5400)') === '1 h 30 min', run('dur(5400)'));
-    check('Two days back is a valid range', run("range = {kind:'days', days:2}; span()[1] - span()[0]") === 172801, 'ok');
+    check('Two days back is a valid range', run("range = {kind:'days', days:2}; (([a, b]) => Math.round((b - a) * 1000))(span())") === 172801000, 'ok');
   }
 }
 

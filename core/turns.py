@@ -38,18 +38,17 @@ def details(engine, key):
     stuck = [dict(slot=r["slot"], who=r["who"], **json.loads(r["details"])["loop"]) for r in latest.values()
              if r["status"] == "stopped" and "loop" in json.loads(r["details"])]
     late = [dict(slot=r["slot"], who=r["who"]) for r in latest.values() if r["status"] == "stopped" and json.loads(r["details"]).get("late")]
-    with engine.lock:
-        live = {k:v.snapshot() for k,v in engine.live.items() if any(r["id"] == k for r in rows)}
     plan=store.plan(key,turn)
     denied = plan.get("unavailable",{})
     failed = {r["slot"]:r["who"] for r in latest.values() if r["status"] in ("failed","stopped")}
     failed.update(denied)
-    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan) and preflight.edits(plan),pending=waiting, activity=live, stats={r["id"]:json.loads(r["details"]) for r in rows},
+    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan) and preflight.edits(plan),pending=waiting, stats={r["id"]:json.loads(r["details"]) for r in rows},
                 unfinished=[dict(slot=s,who=w) for s,w in failed.items()])
 
 
 def live(engine, key):
-    """What the assistants in this task are writing right now. The page asks for it several times a second."""
+    """What the assistants in this task are doing and writing right now. The page asks for it several times a second.
+    details() leaves it out, so that a long conversation isn't sent again each time."""
     ids = {r["id"] for r in engine.store.rows("select id from calls where task=?", key)}
     with engine.lock:
         return {k: v.snapshot() for k, v in engine.live.items() if k in ids}

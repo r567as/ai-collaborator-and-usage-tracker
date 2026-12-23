@@ -207,6 +207,7 @@ for (const [k, list] of Object.entries({
  "replaceWho": ["Keep or replace the assistant", "继续用原成员，或换人", "같은 멤버로 계속하거나 변경", "担当者を継続または変更"],
  "otherJobs": ["Other tasks", "其他任务", "다른 작업", "ほかのタスク"],
  "noTokens": ["No token data", "无 token 数据", "토큰 정보 없음", "トークン情報なし"],
+ "opening": ["Opening the conversation…", "正在打开会话…", "대화를 여는 중…", "会話を開いています…"],
  "tokensIn": ["Input", "输入", "입력", "入力"],
  "tokensCached": ["From cache", "其中缓存", "이 중 캐시", "うちキャッシュ"],
  "tokensOut": ["Output", "输出", "출력", "出力"],

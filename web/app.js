@@ -466,7 +466,7 @@ function message(m, t=open) {
     !mine && el('div', { class: 'meta' }, el('b', {}, who.name), role && el('span', { class: 'tag' }, info.step ? `${m.role === 'step' ? T.step(info.step) : T.round(info.step) + ' · ' + role}` : role), result && el('span', { class: 'tag ' + result.look }, result.label), (info.more || info.part) && el('span', { class: 'tag' }, info.more ? T.stage(info.part || 1) : T.partTag(info.part)), info.retry && el('span', { class: 'tag' }, T.retryTag(info.retry)), used && el('small', {}, used), el('small', {}, when(m.started)), metrics(m), !compared && m.status === 'done' && el('button', { class: 'chip push', onclick: copy(m.text), 'aria-label': T.copyAnswer }, T.copy)),
     (open.asked || []).filter(q => q.message === m.id).map(askedLine), m.status !== 'done' && m.text && [m.status !== 'running' && el('small', {}, T.lastWords), markdown(m.text)],
     m.status === 'running' && el('div', { class: 'live', 'data-live': m.id }, liveText(open.activity?.[m.id]?.text)),
-    m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer' }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result?.rest || m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
+    m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer', 'data-doing': m.id }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result?.rest || m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
   if (who.color) card.style.setProperty('--fg', who.color);
   replyTools(t,m,card,compared); linkAssets(card,open,rows,labels);
   if(mine && m.status==='done' && t.status!=='running') {
@@ -483,13 +483,24 @@ async function writing() {
   if (document.hidden || where() !== 'task' || open?.status !== 'running') return;
   const now = await api('tasks/' + id + '/live');
   if (open?.id !== id || where() !== 'task' || picking()) return;
-  const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+  const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80, old = open.activity || {};
+  open.activity = Object.fromEntries(Object.entries(now).map(([id, row]) => [id, { ...row, text: row.text || old[id]?.text }]));
   for (const box of view.querySelectorAll('[data-live]')) {
-    const row = now[box.dataset.live];
-    if (!row?.text || row.text === open.activity?.[box.dataset.live]?.text) continue;
-    (open.activity ||= {})[box.dataset.live] = row; box.replaceChildren(liveText(row.text));
+    const text = now[box.dataset.live]?.text;
+    if (text && text !== old[box.dataset.live]?.text) box.replaceChildren(liveText(text));
   }
+  pulse(open);
   if (low) pane.scrollTop = pane.scrollHeight;
+}
+// A running task changes every second, but only in its clocks and in what each assistant is doing. The rest of the conversation stays as it is.
+let pulseSign = '';
+function pulse(t) {
+  const swap = (n, fresh) => { if (n.textContent !== fresh.textContent) n.replaceWith(fresh); };
+  for (const n of view.querySelectorAll('[data-clock]')) { const m = t.messages.find(m => m.id === +n.dataset.clock); if (m) swap(n, metrics(m)); }
+  for (const n of view.querySelectorAll('[data-total]')) swap(n, turnStats(t, t.messages.filter(m => m.turn === +n.dataset.total)));
+  const doing = JSON.stringify(Object.entries(t.activity).map(([id, a]) => [id, a.state])); if (doing === pulseSign) return; pulseSign = doing;
+  for (const n of view.querySelectorAll('[data-doing]')) n.textContent = T[t.activity[n.dataset.doing]?.state] || T.working;
+  relay(t, ROLES());
 }
 function thread(t) {
   const flat=memory.get('stack')==='1';
@@ -678,6 +689,18 @@ const released = () => setTimeout(() => { letGo?.(); hold = letGo = null; });
 addEventListener('pointerdown', () => { hold ||= new Promise(done => { letGo = done; setTimeout(done, 5000); }); }, true);
 for (const name of ['pointerup', 'pointercancel', 'dragend']) addEventListener(name, released, true);
 addEventListener('blur', e => { if (e.target === window) released(); });
+// Mark the chosen conversation in the list at once. If it takes a moment to load, say so instead of leaving the last one there.
+let slow = 0;
+function opening() {
+  const here = location.hash.slice(1); clearTimeout(slow);
+  if (where() !== 'task' || !state?.members || shown.startsWith(here)) return;
+  drawHistory();
+  slow = setTimeout(() => {
+    if (location.hash.slice(1) !== here || shown.startsWith(here) || hold) return;
+    shown = 'opening'; open = null; $('#dock').hidden = $('#notes').hidden = true; $('#title').textContent = tasks.find(t => t.id === here)?.title || ''; $('#status').hidden = true;
+    view.replaceChildren(el('div', { class: 'opening', role: 'status' }, el('span', { class: 'dot running' }), T.opening));
+  }, 300);
+}
 async function draw(force) {
   const mine = ++drawing, at = where(), here = location.hash.slice(1);
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
@@ -691,7 +714,8 @@ async function draw(force) {
       toast(error.message); go(''); return;
     }
     if (mine !== drawing) return;
-    sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]);
+    const { messages, ...rest } = next;
+    sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
@@ -704,12 +728,13 @@ async function draw(force) {
     }
     f.baseEdit = !!next.setup.edit;
   }
-  open = next && { ...next, activity: { ...next.activity } };
+  const before = open?.id === next?.id && open?.activity || {}; // writing() keeps it up to date.
+  open = next && { ...next, activity: Object.fromEntries(next.messages.filter(m => m.status === 'running' && before[m.id]).map(m => [m.id, before[m.id]])) };
   if(at==='task'||at==='')memory.set('last',open?.id||'');
   if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && picking()) && !force)) {
     // Measure before the activity bar appears. Scroll after the composer has its new height.
     const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
-    if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(next, ROLES()); node = thread(next); }
+    if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(open, ROLES()); node = thread(open); }
     else node = at === 'usage' ? await usage() : at === 'track' ? await track() : at ? connections() : welcome();
     if (hold) await hold;
     if (mine !== drawing) return;
@@ -721,6 +746,7 @@ async function draw(force) {
       scrollAfterLayout = () => { pane.scrollTop = latest ? Math.max(0,latest.offsetTop-pane.offsetTop-52) : at==='task' ? pane.scrollHeight : 0; };
     } else if (low && at === 'task') scrollAfterLayout = () => { pane.scrollTop = pane.scrollHeight; };
   }
+  if (redrawn) pulseSign = '';
   $('#dock').hidden = !['', 'task'].includes(at) || !ready().length;
   if (dockFor !== at + key()) { dockFor = at + key(); $('#text').value = drafts[key()] ?? memory.get('draft-'+key()) ?? ''; mention($('#text').value); $('#folderRow').hidden = true; optionsOpen = false; dockSign = ''; }
   if (!$('#dock').hidden) refresh(); else { drawMembers(); drawTitle(); }
@@ -758,7 +784,7 @@ function dailyModels() {
 }
 async function tick() {
   clearTimeout(timer); let wait = 4000, ok = true;
-  try { if (!document.hidden) { await load();
+  try { if (!document.hidden) { opening(); await load();
     if(firstVisit){
       firstVisit=false;
       const recent=memory.get('last');

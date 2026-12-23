@@ -638,6 +638,30 @@ class Daily(base.EngineCase):
         totals = quota.Tracker(self.store).view()["members"][0]["totals"]
         self.assertEqual((totals["replies"], totals["measured"], totals["tokens"]), (2, 2, 600))
 
+    def test_a_running_task_is_not_sent_again_for_each_word(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        go, seen = threading.Event(), []
+        def reply(member, *args, **kwargs):
+            seen.append(member["_watch"])
+            go.wait(10)
+            return "done"
+        with mock.patch.object(runner, "run", reply):
+            key = self.engine.create(dict(text="test", members=["one"]))
+            end = time.monotonic() + 5
+            while not seen and time.monotonic() < end:
+                time.sleep(.01)
+            try:
+                before = turns.details(self.engine, key)
+                seen[0].write(0, "half a sentence ")
+                seen[0].begin("Read")
+                self.assertEqual(turns.details(self.engine, key), before)
+                now, = turns.live(self.engine, key).values()
+                self.assertEqual((now["state"], now["tool"], "half a" in now["text"]), ("tool", "Read", True))
+            finally:
+                go.set()
+            self.wait(key)
+
     def test_totals_include_cached_input_whoever_reports_it(self):
         from core import store
         apart = dict(input_tokens=200, output_tokens=20, thinking_tokens=9, cache_read_tokens=600, total_tokens=220)

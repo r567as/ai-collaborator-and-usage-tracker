@@ -144,7 +144,7 @@ class Watch:
 
     def snapshot(self):
         return dict(state=self.state, loop=self.loop, idle=self.state != "waiting" and time.time()-self.last >= 300,
-                    last=self.last, tool=self.tool, text=self.preview())
+                    tool=self.tool, text=self.preview())
 
     def write(self, part, text):
         """The next few words, while they are written. part tells one piece of text from the next."""

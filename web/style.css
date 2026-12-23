@@ -339,6 +339,7 @@ dialog{border:0;padding:0;width:min(440px,92vw);border-radius:18px;color:inherit
 .queueGuide:hover,.queueGuide:focus-visible{background:var(--sunken)}
 .queuedMessage>.icon{width:28px;height:28px;border-radius:9px}
 .queueMore{font-size:17px}
+.opening{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50vh;color:var(--muted);font-size:14px}
 #tokenTip{position:fixed;inset:auto;width:max-content;white-space:nowrap;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:var(--card);color:var(--ink-2);box-shadow:var(--float);font-size:12.5px;pointer-events:none;font-variant-numeric:tabular-nums}
 #tokenTip:popover-open{display:grid;grid-template-columns:auto auto;gap:3px 16px}#tokenTip b{text-align:right;font-weight:600;color:var(--ink)}
 .tokens{cursor:help;border-radius:4px}.tokens:is(:hover,:focus-visible){text-decoration:underline dotted;text-underline-offset:3px}

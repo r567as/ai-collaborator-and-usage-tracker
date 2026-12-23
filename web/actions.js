@@ -179,14 +179,14 @@ const dotted = parts => parts.filter(Boolean).flatMap((x, n) => n ? [' · ', x] 
 function metrics(m) {
   const a = open.activity?.[m.id], stats = open.stats?.[m.id] || {}, tokens = stats.tokens || {};
   const seconds = (m.ended || Date.now()/1000) - m.started - (stats.waited || 0);
-  return el('small', {},
+  return el('small', { 'data-clock': m.status === 'running' ? m.id : null },
     dotted([elapsed(seconds), m.status !== 'running' && tokenText([tokens]),
      a && T[a.state], a?.state==='tool' && a.tool, a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone]));
 }
 function turnStats(t,rows) {
   const first = rows[0], end = rows.some(m=>!m.ended) ? Date.now()/1000 : Math.max(...rows.map(m=>m.ended));
   const reports = rows.filter(m=>m.who!=='user').map(m=>t.stats?.[m.id]?.tokens);
-  return el('small',{class:'turnTotal'},dotted([T.turnTotal,elapsed(end-first.started),tokenText(reports)]));
+  return el('small',{class:'turnTotal','data-total':rows.some(m=>!m.ended)?first.turn:null},dotted([T.turnTotal,elapsed(end-first.started),tokenText(reports)]));
 }
 const answering = new Map(), unfolded = new Set();
 const stopHere = t => chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:t.messages.at(-1)?.turn}); shown=''; await tick();},'');
