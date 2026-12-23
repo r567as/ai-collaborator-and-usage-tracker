@@ -220,10 +220,10 @@ function showAccess(t,edit) {
 }
 async function giveLeave(t,q,grant,words='') {
   const again=t.status!=='running' && t.grant && t.pending.length===1; // The work goes on after a pause, also for those who had leave before.
-  if(again && !confirm([T.grantAgain,names(t.setup),t.setup.folder].filter(Boolean).join('\n'))) return;
+  if(again && !confirm([T.grantAgain,names(t.setup),t.setup.folder].filter(Boolean).join('\n'))) return false;
   await operation(t.id,'answer',{id:q.id,answers:[words],grant,confirm:!!again}); answering.delete(q.id);
   if(grant && ['task','team'].includes(leaveScope(t,q))) showAccess(t,true);
-  shown=''; await tick();
+  shown=''; await tick(); return true;
 }
 // An assistant asks for leave to change files. Only these buttons give it, never a typed answer.
 function leaveBox(t,q,alone=true) {
@@ -621,7 +621,7 @@ async function lowLimits() {
 // The user looks at the new setup, with its file access, before sending.
 function swapMember(f,old,who) {
   const asks=f.mode==='custom' && f.steps.some(s=>s.edit && s.who===old);
-  if(f.mode==='custom')for(const s of f.steps) { if(s.who===old)Object.assign(s,{who,model:'',effort:'',edit:false}); }
+  if(f.mode==='custom')for(const s of f.steps) { if(s.who===old) { Object.assign(s,{who,edit:false}); delete s.model; delete s.effort; } }
   else f.members=f.members.map(id=>id===old?who:id);
   if(f.summary===old)f.summary=who;
   closeSheet(); refresh();
@@ -744,7 +744,8 @@ function importCard(task,fill) {
 
 // Drafts are per task. Never put a File or an apparent credential in storage.
 function safeDraft(text) {
-  return !/(?:\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA)\S{6,}|(?:password|passwd|token|secret|api[-_ ]?key|密码|密钥|口令|令牌)\s*[:=：]\s*\S|bearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY|[A-Za-z0-9+_\/=-]{36,})/i.test(text);
+  return !/(?:\b(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA)\S{6,}|(?:password|passwd|token|secret|api[-_ ]?key|密码|密钥|口令|令牌)\s*[:=：]\s*\S|bearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY)/i.test(text)
+    && !(text.match(/[A-Za-z0-9+_=-]{36,}/g) || []).some(x => /[a-z]/.test(x) && /[A-Z]/.test(x) && /\d/.test(x)); // Paths, commits and ids are fine.
 }
 function rememberDraft(at,text) {memory.set('draft-'+at,safeDraft(text)?text:'');}
 function mention(text) {
@@ -851,7 +852,7 @@ $('#zoneChoice').onclick=()=>{
       !found.length && el('p',{class:'small'},T.noMatch),found.length>some.length && el('p',{class:'small'},T.typeMore(found.length-some.length))].filter(Boolean));
   };
   const field=el('input',{type:'search',maxlength:40,placeholder:T.zoneSearch,'aria-label':T.zoneSearch,oninput:show,onkeydown:e=>{
-    if(e.key==='Enter' && field.value.trim() && !e.isComposing) { e.preventDefault(); list.querySelector('button')?.click(); }
+    if(e.key==='Enter' && field.value.trim() && !e.isComposing && e.keyCode!==229) { e.preventDefault(); list.querySelector('button')?.click(); }
     if(e.key==='ArrowDown') { e.preventDefault(); list.querySelector('button')?.focus(); }
   }});
   list.onkeydown=e=>{ const to=e.key==='ArrowDown'?'nextElementSibling':e.key==='ArrowUp'?'previousElementSibling':''; if(to) { e.preventDefault(); const n=document.activeElement[to]; n?.tagName==='BUTTON'?n.focus():to[0]==='p' && field.focus(); } };

@@ -204,10 +204,10 @@ class Tracker:
                 self.last_read = now
             with self.lock:
                 failed = [m["id"] for m in members if self.latest.get(m["id"], {}).get("error")]
-            for m in members:
-                self.again.pop(m["id"], None)
-            if source != "retry":
-                self.again.update({x: (time.time() + (10 if source == "reset" else 60), "retry") for x in failed})
+                for m in members:
+                    self.again.pop(m["id"], None)
+                if source != "retry":
+                    self.again.update({x: (time.time() + (10 if source == "reset" else 60), "retry") for x in failed})
         self.wake.set()
 
     def one(self, member, now, source):
@@ -257,7 +257,8 @@ class Tracker:
             return None
         last = self.last_read or self.store.last_reading()
         jobs = [((last + setting["quota_minutes"] * 60) if last else now, "auto" if self.last_read else "start", None)]
-        jobs += [(when, source, {who}) for who, (when, source) in self.again.items() if who in readable]
+        with self.lock:
+            jobs += [(when, source, {who}) for who, (when, source) in self.again.items() if who in readable]
         for row in self.store.newest():
             due = stamp(row["resets_at"])
             if row["member"] in readable and row["kind"] == "percent" and due and now < due and row["at"] < due - 65 and (row["member"], due) not in self.done_resets:

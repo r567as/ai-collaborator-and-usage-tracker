@@ -1,9 +1,10 @@
 """A one-turn reply or review doesn't change the participants in a task."""
 import json
+from pathlib import Path
 import re
 import uuid
 
-from . import config, copies, files, notes
+from . import config, copies, files, notes, runner
 from .engine import Refused, first
 
 
@@ -153,11 +154,14 @@ def act(engine, key, data):
             rejected = [m["who"]+" · "+m["text"][:100] for m in rows if m["role"]=="answer" and m["turn"]==source["turn"] and m["who"]!=target]
             facts = dict(Goal=original[:400], Decisions=target+" · "+reason, Rejected="\n".join(rejected)[:800],Files="",Open="")
             store.add_note(new,"facts","user",config.redact(json.dumps(facts,ensure_ascii=False)))
-            for m in rows:
-                if m["who"] == "user" and m["turn"] <= source["turn"]:
-                    files.clone(store,key,new,m["id"],row)
-            files.clone(store,key,new,source["id"],row)
-            store.set_task(new,"done")
+            try:
+                for m in rows:
+                    if m["who"] == "user" and m["turn"] <= source["turn"]:
+                        files.clone(store,key,new,m["id"],row)
+                files.clone(store,key,new,source["id"],row)
+                store.set_task(new,"done")
+            except (OSError,files.Invalid,runner.RunError):  # The answer is there. Only a file is missing.
+                store.set_task(new,"needs_you","Some files could not be copied. They are still in the first task")
             return dict(id=new)
         if action == "synthesize" and len(targets)==1:
             chosen = selection(proposals,data,100)
@@ -173,10 +177,12 @@ def act(engine, key, data):
     plan.update(action=action, targets=targets, sources=sources, source=source["id"] if source else None,
                 author=source["who"] if source else None)
     if action=="existing":
-        if old.get("root") and old["root"] != copies.same(old["folder"]):
+        if old.get("root") and (not Path(old["folder"]).is_dir() or old["root"] != copies.same(old["folder"])):
             raise Refused(409,"The project folder isn't there any more")
         if old["edit"] and data.get("confirm") is not True:
             raise Refused(409,"Confirm file access again")
+        if old["edit"]:
+            engine.check_editors(old)
         plan.update(edit=old["edit"], models=old["models"], efforts=old["efforts"])
     engine.start(key,plan,text,keep=task["setup"])
     return dict(id=key)

@@ -51,7 +51,8 @@ function table(people, words, choose) {
     const w = box.clientWidth, h = box.clientHeight;
     if (!w || !now) return;
     const { mode, names, rounds } = now, { at, wires, you } = formation(mode, names, rounds), small = w < 560, bench = people.map(m => m.id).filter(id => !at[id]);
-    const spot = ([x, y]) => [x * w / 760, y / 250 * h], size = small ? .74 : 1, gap = Math.min(small ? 58 : 88, (w - 20) / Math.max(1, bench.length));
+    const room = bench.length ? h - (small ? 86 : 104) : h; // The names stay above those who wait below.
+    const spot = ([x, y]) => [x * w / 760, Math.min(y / 250 * h, room)], size = small ? .74 : 1, gap = Math.min(small ? 58 : 88, (w - 20) / Math.max(1, bench.length));
     const place = (n, x, y, scale) => { n.style.transform = `translate(${x - 30}px,${y - 30}px) scale(${scale})`; };
     for (const [id, n] of seats) {
       const i = bench.indexOf(id), open = ['compare', 'discuss', 'parallel'].includes(mode), leave = i < 0 && open && names.length > 2, act = mode !== 'custom' && (i >= 0 || leave);

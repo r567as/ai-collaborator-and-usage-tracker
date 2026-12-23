@@ -173,9 +173,10 @@ class Work:
                 row["versions"][who] = None if data is None else base64.b64encode(data).decode()
                 if len(rows) > MAX_CHANGES or size > MAX_CHANGED:
                     raise runner.RunError("Too many files changed to show them. Check that nobody built or downloaded into the project")
+        fold = str.casefold if ANY_CASE else str
         for row in rows.values():  # One makes a file where another needs a folder.
             for other in rows.values():
-                if other["name"].startswith(row["name"] + "/") and any(a != b and x is not None and y is not None for a, x in row["versions"].items() for b, y in other["versions"].items()):
+                if fold(other["name"]).startswith(fold(row["name"]) + "/") and any(a != b and x is not None and y is not None for a, x in row["versions"].items() for b, y in other["versions"].items()):
                     row["clash"] = other["clash"] = True
         return dict(folder=str(self.project), baseline=self.before, root=self.root, files=list(rows.values()), used={}, left=self.left, approved=False, stamp=stamp, failed=list(failed))
 
@@ -322,7 +323,9 @@ def use(pack, picks):
         except OSError as exc:
             raise runner.RunError(f"{name} could not be written: {exc.strerror or type(exc).__name__}. {len(pack['used'])} files are in the project") from None
         finally:
-            temp.unlink(missing_ok=True)
+            if temp.exists():
+                temp.chmod(stat.S_IRUSR | stat.S_IWUSR)  # It took over the rights of a read-only file.
+                temp.unlink()
         pack["used"][name] = who
         rows[name].pop("rejected", None)
     return pack

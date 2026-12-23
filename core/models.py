@@ -184,7 +184,7 @@ def from_api(member):
         headers["Authorization"] = f"Bearer {key}"
     address = member["base_url"].rstrip("/") + "/models" + ("?limit=1000" if member["style"] == "anthropic-messages" else "")
     try:
-        with urllib.request.build_opener(runner.NoRedirect).open(urllib.request.Request(address, headers=headers), timeout=20) as reply:
+        with urllib.request.build_opener(runner.NoRedirect, *runner.no_proxy(address)).open(urllib.request.Request(address, headers=headers), timeout=20) as reply:
             data = json.loads(reply.read(runner.OUTPUT_LIMIT))
         rows = {}
         for m in data["data"]:

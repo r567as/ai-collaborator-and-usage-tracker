@@ -514,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and action in ("use","validate"):
                 if type(data.get("id")) is not int:
                     raise engine.Refused(400, "id must be a number")
-                return 200, hub.engine.use(key, data["id"], data.get("picks"), data, action=="validate")
+                return 200, (hub.engine.inspect if action == "validate" else hub.engine.use)(key, data["id"], data.get("picks"), data)
             if method == "POST" and action in ("answer","resume") and hub.store.task(key):
                 (turns.answer if action == "answer" else turns.resume)(hub.engine,key,data)
                 return 200, dict(id=key)
@@ -538,12 +538,19 @@ class Handler(BaseHTTPRequestHandler):
         raise engine.Refused(404, "Not found")
 
 
+class PortTaken(OSError):
+    """Another program has the port, or the system keeps it for itself."""
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = os.name != "nt"  # On Windows, reuse would let two hubs share one port.
 
     def __init__(self, port):
-        super().__init__(("127.0.0.1", port), Handler)
+        try:
+            super().__init__(("127.0.0.1", port), Handler)
+        except OSError as exc:
+            raise PortTaken(*exc.args) from None
         try:
             self.one = lock.FileLock("hub.lock").__enter__()  # Two hubs with the same data would overwrite each other.
             self.hub = Hub(self.server_port)

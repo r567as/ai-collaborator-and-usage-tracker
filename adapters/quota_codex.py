@@ -18,7 +18,7 @@ NAMES = {300: "5 hours", 1440: "1 day", 10080: "7 days", 43200: "30 days"}
 def ask(exe):
     with tempfile.TemporaryDirectory(prefix="ai-hub-quota-", ignore_cleanup_errors=True) as folder:
         proc = subprocess.Popen([exe, "app-server"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, text=True, encoding="utf8",
+                                stderr=subprocess.DEVNULL, text=True, encoding="utf8", errors="replace",
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         timer = threading.Timer(25, proc.kill)
         timer.start()
@@ -29,7 +29,10 @@ def ask(exe):
                 if "id" not in step:
                     continue
                 for line in proc.stdout:
-                    reply = json.loads(line)
+                    try:
+                        reply = json.loads(line)
+                    except ValueError:  # A warning before the first answer
+                        continue
                     if reply.get("id") == step["id"] and "method" not in reply:
                         break
                 else:

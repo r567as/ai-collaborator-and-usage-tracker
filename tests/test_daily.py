@@ -946,6 +946,57 @@ class Daily(base.EngineCase):
         _, calls = self.asking(["three"], dict(three=True), start=take_over)
         self.assertEqual([c[:2] for c in calls], [("three","read"), ("three","edit"), ("one","read")])
 
+    def test_switching_to_read_only_ends_every_leave(self):
+        from core import turns
+        self.connect(self.editor("one"), self.editor("two"))
+        plan = self.engine.setup(dict(mode="review", members=["one", "two"], folder=str(self.project), milestones=True, rounds=3))
+        turns.give(plan, "two:review:1", "two")
+        self.store.begin("t", plan, "x", "x")
+        self.store.write("insert or replace into plans values(?,?,?)", "t", 1, json.dumps(plan))
+        self.store.set_task("t", "stopped")
+        self.assertTrue(turns.allowed(self.store.plan("t", 1), "two:review:2", "two"))
+        turns.switch(self.engine, "t", dict(edit=False))
+        self.assertFalse(turns.allowed(self.store.plan("t", 1), "two:review:2", "two"))
+
+    def test_unfinished_changes_are_not_passed_on_to_a_substitute(self):
+        from core import turns
+        self.connect(*(self.editor(name) for name in ("one", "two", "three")))
+        def half(member, prompt, folder, access, *args, **kwargs):
+            token = re.search(r"<ask-(\w+)>", prompt)[1]
+            if member["id"] != "one":
+                return "only words"
+            if access != "edit":
+                return f'<ask-{token}>[{{"question":"create calc.py","permission":"edit"}}]</ask-{token}>'
+            (Path(folder) / "calc.py").write_text("half", "utf8")
+            raise runner.RunError("interrupted")
+        with mock.patch.object(runner, "run", half):
+            key = self.engine.create(dict(text="x", mode="compare", members=["one", "two"], folder=str(self.project)))
+            end = time.time() + 10
+            while not self.store.pending(key, 1) and time.time() < end:
+                time.sleep(.02)
+            turns.answer(self.engine, key, dict(id=self.store.pending(key, 1)[0]["id"], answers=[""], grant=True))
+            self.wait(key)
+            self.assertEqual(self.store.changes(key)["body"]["failed"], ["one"])
+            turns.resume(self.engine, key, dict(replace={"one:answer:1": "three"}, confirm=True))
+            task, rows = self.wait(key)
+        self.assertEqual((task["status"], rows[-1]["who"], self.store.plan(key, 1)["copies"]), ("done", "three", []))
+        body = self.store.changes(key)["body"]  # Still marked as unfinished, and still under the first name
+        self.assertEqual((body["failed"], [list(f["versions"]) for f in body["files"]]), (["one"], [["one"]]))
+
+    def test_a_substitute_reviewer_without_files_is_named(self):
+        from core import turns
+        self.connect(self.editor("one"), base.cli("two"), dict(id="web", name="Web", kind="api", style="openai-chat", base_url="http://127.0.0.1:9/v1", models=["m"]))
+        def reply(member, *args, **kwargs):
+            if member["id"] == "two":
+                raise runner.RunError("interrupted")
+            return "APPROVED" if member["id"] == "web" else "ok"
+        with mock.patch.object(runner, "run", reply):
+            task, _ = self.go(mode="review", members=["one", "two"], folder=str(self.project), edit=True, milestones=False)
+            turns.resume(self.engine, task["id"], dict(replace={"two:review:1": "web"}, confirm=True))
+            task, _ = self.wait(task["id"])
+        self.assertEqual(task["status"], "needs_you")
+        self.assertIn("Web approved the text but can't open", task["note"])
+
     def test_an_old_window_cannot_change_access_or_resume_a_later_turn(self):
         from core import turns
         self.connect(self.editor("one"), self.editor("two"))
@@ -1376,6 +1427,8 @@ class Daily(base.EngineCase):
         task, rows, _ = self.play("APPROVED", "COMPLETE", milestones=True)
         self.assertEqual(rows, one + two)
         # The last step gets two fixes, even before the round limit. Then no further round begins.
+        task, rows, _ = self.play("CHANGES LAST a", "CHANGES a", "CHANGES a", milestones=True, rounds=9)  # LAST holds, even if it is left out later.
+        self.assertEqual((task["status"], self.store.plan(task["id"], 1).get("outcome"), len([r for r in rows if r[0] == "review"])), ("needs_you", "changes", 3))
         task, rows, _ = self.play("CONTINUE", "CHANGES LAST a", "CHANGES LAST a", "CHANGES LAST a", milestones=True, rounds=9)
         self.assertEqual((rows, self.store.plan(task["id"], 1)["outcome"]), (one + two * 3, "changes"))
         task, rows, _ = self.play("CHANGES a", "CHANGES a", "CHANGES a", milestones=True, rounds=1)

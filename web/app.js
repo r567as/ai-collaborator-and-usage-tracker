@@ -377,7 +377,7 @@ function drawDock() {
 }
 // Between two tasks the form still belongs to the old one, so nothing can be sent.
 const settled = () => (dockFor === null || dockFor === where() + key()) && (where() === 'task' ? location.hash.slice(1) === key() : where() === '' && !open);
-const canSend = () => { const f = form(); $('#send').disabled = !settled() || !$('#text').value.trim() || blocked(f); };
+const canSend = () => { const f = form(); $('#send').disabled = sending || !settled() || !$('#text').value.trim() || blocked(f); };
 function refresh() {
   if (!ready().length) { $('#dock').hidden = true; return; }
   settle(form()); if (board?.heading.isConnected) drawBoard();
@@ -420,7 +420,7 @@ async function sendNow() {
   } else if (where() === '') location.hash = r.id;
 }
 let sending = false;
-const submit = async () => { if (sending || $('#send').disabled || !settled()) return; sending = true; try { await sendNow(); } catch (x) { reportProblem(x); } finally { sending = false; } };
+const submit = async () => { if (sending || $('#send').disabled || !settled()) return; sending = true; $('#send').disabled = true; $('#send').classList.add('busy'); try { await sendNow(); } catch (x) { reportProblem(x); } finally { sending = false; $('#send').classList.remove('busy'); canSend(); } };
 $('#stopTurn').onclick = act(async () => {
   if (!settled() || open?.status !== 'running') return;
   await api('tasks/'+open.id+'/stop', {turn:open.messages.at(-1)?.turn});
@@ -428,7 +428,7 @@ $('#stopTurn').onclick = act(async () => {
 });
 $('#send').onclick = submit;
 $('#text').oninput = e => { drafts[key()] = e.target.value; rememberDraft(key(),e.target.value); mention(e.target.value); canSend(); };
-$('#text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+$('#text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }; // 229: Safari confirms a word of an input method
 $('#mode').onchange = e => setMode(e.target.value);
 $('#flowButton').onclick = act(() => editFlow());
 $('#folderButton').onclick = () => { const r = $('#folderRow'); r.hidden = !r.hidden; $('#folderButton').setAttribute('aria-expanded', String(!r.hidden)); if (!r.hidden) { $(open ? '#access' : '#folder').focus(); r.scrollIntoView?.({block:'end'}); } };
@@ -450,7 +450,7 @@ $('#access').onchange = async e => {
   if (why || !unfinished || !switchable(t) || f.mode !== t.setup.mode || f.members.join() !== t.setup.members.join()) return;
   const edit = f.allow;
   try {
-    if (ask && edit && leaveScope(t, ask) === 'task') return await giveLeave(t, ask, true);
+    if (ask && edit && leaveScope(t, ask) === 'task') { if (!await giveLeave(t, ask, true)) { f.allow = !edit; memory.set('access-' + t.id, edit ? '0' : '1'); refresh(); } return; }
     await operation(t.id, 'access', { edit, turn: t.messages.at(-1)?.turn }); showAccess(t, edit); toast(edit ? T.accessOn : T.accessOff); await tick();
   } catch (error) { f.allow = !edit; memory.set('access-' + t.id, edit ? '0' : '1'); refresh(); reportProblem(error); }
 };
@@ -466,7 +466,7 @@ function message(m, t=open) {
     !mine && el('div', { class: 'meta' }, el('b', {}, who.name), role && el('span', { class: 'tag' }, info.step ? `${m.role === 'step' ? T.step(info.step) : T.round(info.step) + ' · ' + role}` : role), result && el('span', { class: 'tag ' + result.look }, result.label), (info.more || info.part) && el('span', { class: 'tag' }, info.more ? T.stage(info.part || 1) : T.partTag(info.part)), info.retry && el('span', { class: 'tag' }, T.retryTag(info.retry)), used && el('small', {}, used), el('small', {}, when(m.started)), metrics(m), !compared && m.status === 'done' && el('button', { class: 'chip push', onclick: copy(m.text), 'aria-label': T.copyAnswer }, T.copy)),
     (open.asked || []).filter(q => q.message === m.id).map(askedLine), m.status !== 'done' && m.text && [m.status !== 'running' && el('small', {}, T.lastWords), markdown(m.text)],
     m.status === 'running' && el('div', { class: 'live', 'data-live': m.id }, liveText(open.activity?.[m.id]?.text)),
-    m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer', 'data-doing': m.id }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result?.rest || m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
+    m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer', 'data-doing': m.id }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result ? result.rest : m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
   if (who.color) card.style.setProperty('--fg', who.color);
   replyTools(t,m,card,compared); linkAssets(card,open,rows,labels);
   if(mine && m.status==='done' && t.status!=='running') {
@@ -483,14 +483,14 @@ async function writing() {
   if (document.hidden || where() !== 'task' || open?.status !== 'running') return;
   const now = await api('tasks/' + id + '/live');
   if (open?.id !== id || where() !== 'task' || picking()) return;
-  const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80, old = open.activity || {};
+  const tall = pane.scrollHeight, low = tall - pane.scrollTop - pane.clientHeight < 80, old = open.activity || {};
   open.activity = Object.fromEntries(Object.entries(now).map(([id, row]) => [id, { ...row, text: row.text || old[id]?.text }]));
   for (const box of view.querySelectorAll('[data-live]')) {
     const text = now[box.dataset.live]?.text;
     if (text && text !== old[box.dataset.live]?.text) box.replaceChildren(liveText(text));
   }
   pulse(open);
-  if (low) pane.scrollTop = pane.scrollHeight;
+  if (low && pane.scrollHeight !== tall) pane.scrollTop = pane.scrollHeight;
 }
 // A running task changes every second, but only in its clocks and in what each assistant is doing. The rest of the conversation stays as it is.
 let pulseSign = '';
@@ -504,7 +504,7 @@ function pulse(t) {
 }
 function thread(t) {
   const flat=memory.get('stack')==='1';
-  const parts = [el('div',{class:'tools taskTools'},favoriteButton(t),chipBtn(T.exportMd,()=>exportTask(t)),
+  const parts = [el('div',{class:'tools taskTools'},favoriteButton(t),chipBtn(T.exportMd,()=>exportTask(open?.id===t.id?open:t)),
     t.files?.some(f=>!['deleted','oversize'].includes(f.kind)) && chipBtn(T.downloadZip,download(t.id,'zip','task-'+t.id+'.zip')))];
   let broad = false;
   const groups = new Map();
@@ -714,7 +714,7 @@ async function draw(force) {
       toast(error.message); go(''); return;
     }
     if (mine !== drawing) return;
-    const { messages, ...rest } = next;
+    const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
@@ -731,7 +731,7 @@ async function draw(force) {
   const before = open?.id === next?.id && open?.activity || {}; // writing() keeps it up to date.
   open = next && { ...next, activity: Object.fromEntries(next.messages.filter(m => m.status === 'running' && before[m.id]).map(m => [m.id, before[m.id]])) };
   if(at==='task'||at==='')memory.set('last',open?.id||'');
-  if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && picking()) && !force)) {
+  if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && !next.pending?.length && picking()) && !force)) {
     // Measure before the activity bar appears. Scroll after the composer has its new height.
     const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
     if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(open, ROLES()); node = thread(open); }
@@ -825,7 +825,7 @@ for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.d
 $('#bell').onclick = () => go('connections');
 $('#helpButton').onclick = () => $('#help').showModal(); $('#help button').onclick = () => $('#help').close();
 $('#help').onclick = e => { if (e.target === $('#help')) $('#help').close(); };
-$('#find').onclick = e => { const s = $('#search'); s.hidden = !s.hidden; e.currentTarget.setAttribute('aria-expanded', String(!s.hidden)); if (!s.hidden) s.focus(); drawHistory(); };
+$('#find').onclick = e => { const s = $('#search'); s.hidden = !s.hidden; e.currentTarget.setAttribute('aria-expanded', String(!s.hidden)); if (!s.hidden) s.focus(); drawHistory(); if (s.value) tick(); };
 let searching = 0; $('#search').oninput = () => { drawHistory(); clearTimeout(searching); searching = setTimeout(tick, 250); };
 new ResizeObserver(() => moveSlide($('.stations'))).observe($('.stations'));
 addEventListener('hashchange', () => { if (state?.members) canSend(); side(false); $('#rowMenu').hidePopover(); enter().then(tick); main.focus({ preventScroll: true }); });

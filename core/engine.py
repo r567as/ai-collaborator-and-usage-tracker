@@ -463,7 +463,6 @@ class Engine:
         except pace.TooLong:
             status, note = "needs_you", pace.LONG
             setup["long"] = True
-            self.store.write("update plans set body=? where task=? and turn=?", json.dumps(setup), key, turn)
         except activity.Paused:
             status, note = "needs_you", "Waiting for your answers"
         except runner.Stopped:
@@ -474,6 +473,8 @@ class Engine:
             note = f"The hub hit an error: {type(exc).__name__}"
         with self.lock:
             try:
+                if note == pace.LONG:
+                    self.store.write("update plans set body=? where task=? and turn=?", json.dumps(setup), key, turn)
                 self.store.set_task(key, status, note)
             finally:
                 job = self.running.pop(key)
@@ -525,16 +526,17 @@ class Engine:
         Returns the last grade and the last verdict."""
         doer, judge = run.names
         fixes = serious = 0
-        verdict = ""
+        verdict = final = ""  # final: a verdict that said LAST. It holds, even if a later one leaves the word out.
         while True:
-            most = allowed(verdict)
+            most = allowed(final or verdict)
             urgent, carry = most and serious < SERIOUS, step and most < FIXES  # What the next verdict can still lead to
             ending = "" if fixes < most else (CARRY_REST if carry else REPORT_REST) if urgent else CARRY + REPORT_SERIOUS if carry else REPORT
             verdict = run.ask(judge, "review", task + (RECHECK if fixes else "") + words + GRADES + (LAST if step else "") + ending
                               + "Don't change any files.", step=step)
-            state, most = grade(verdict, "COMPLETE" if step else "APPROVED"), allowed(verdict)
+            final = verdict if last(verdict) else final
+            state, most = grade(verdict, "COMPLETE" if step else "APPROVED"), allowed(final or verdict)
             if state in ("done", "next") or not (most and serious < SERIOUS if state == "blocked" else fixes < most):
-                return state, verdict
+                return state, final or verdict
             fixes += 1
             serious += state == "blocked"
             run.ask(doer, "answer", "Fix what the review found, then give the complete updated answer. Fix only that, and leave what was right as it is. "
@@ -738,22 +740,41 @@ class Engine:
 
     # Putting parallel work into the project
 
-    def use(self, key, change, picks, data=None, inspect=False):
+    def inspect(self, key, change, picks, data):
+        """Check a selection. A test script may take a minute, so the rest of the hub goes on meanwhile."""
+        with self.lock:
+            row = self.proposed(key, change)
+        pack, before = row["body"], json.dumps(row["body"])
+        try:
+            return integration.validate(pack, picks, data.get("pieces", {}), data.get("script", ""), data.get("confirm"))
+        except runner.RunError as exc:
+            raise Refused(409, str(exc)) from None
+        finally:
+            with self.lock:
+                now = self.store.changes(key)
+                if not now or now["id"] != change or json.dumps(now["body"]) != before:
+                    raise Refused(409, "This request has changed")
+                self.store.save_changes(key, row["turn"], pack, change)
+
+    def proposed(self, key, change):
+        """The latest changes of a task, if nobody works in their folder right now."""
+        row = self.store.changes(key)
+        if not row or row["id"] != change or not self.store.task(key):
+            raise Refused(404, "No such changes")
+        for other in self.running.values():
+            if other["setup"]["folder"] and inside(Path(row["body"]["folder"]), Path(other["setup"]["folder"])):
+                raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
+        return row
+
+    def use(self, key, change, picks, data=None):
         with self.lock:
             data = data or {}
-            row = self.store.changes(key)
-            if not row or row["id"] != change or not self.store.task(key):
-                raise Refused(404, "No such changes")
-            for other in self.running.values():
-                if other["setup"]["folder"] and inside(Path(row["body"]["folder"]), Path(other["setup"]["folder"])):
-                    raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
+            row = self.proposed(key, change)
             pack = row["body"]
             try:
                 refused = integration.rejected(pack, data.get("rejected"), picks)
-                if picks or inspect or not refused:
-                    report = integration.validate(pack,picks,data.get("pieces",{}),data.get("script",""),data.get("confirm"),not inspect)
-                    if inspect:
-                        return report
+                if picks or not refused:
+                    integration.validate(pack,picks,data.get("pieces",{}),data.get("script",""),data.get("confirm"),True)
                     copies.use(pack, picks)
                 for change in refused:
                     change["rejected"] = True
@@ -894,6 +915,7 @@ class Run:
         return "" if self.blind(judge) else "Open the changed files in the current folder and check them. "
 
     def approved(self, judge):
+        judge = self.givers.get(f"{judge}:review:{self.sequence.get((judge, 'review'), 0)}", judge)  # Someone else may have taken over.
         name = self.members.get(judge, {}).get("name", judge)
         if self.blind(judge):
             return "needs_you", f"{name} approved the text but can't open the changed files. Check them yourself"

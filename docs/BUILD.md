@@ -40,7 +40,7 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 - **Another way of working:** add its name and its range of allowed member counts to `MODES` in `engine.py`, write a method like `review`, then add a button and wording in `web/`. `run.ask()` asks one assistant and saves the answer. `run.attempt()` does the same but lets the others go on if it fails.
 - **A fixed order of steps:** no code either. Save it as a workflow under Custom on the page.
 - **Different instructions for the assistants:** the texts are in `engine.py`, and those for the notes in `notes.py`.
-- **Another language:** copy the `en` part of `web/text.js` and add the language to `LANGUAGES` and `LOCALE` there. `web/said.js` translates the hub's own messages for the page, and `core/words.py` holds notices and system messages. A message that isn't in `said.js` stays in English.
+- **Another language:** copy the `en` part of `web/text.js` and add the language to `LANGUAGES` and `LOCALE` there. The later blocks in that file list one text for each language, in the order of the list below them, so add yours to both. Do the same in `web/said.js`, which translates the hub's own messages for the page, and in `core/words.py`, which holds notices and system messages. Then add the code to `language` in `core/config.py` and to the time zone search in `web/actions.js`. A message that isn't in `said.js` stays in English.
 
 ## The local API
 

@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 LOCAL = Path(os.environ.get("AI_HUB_LOCAL") or Path(__file__).resolve().parent.parent / "local")
 SAVED = LOCAL / "claude-usage.json"
@@ -35,7 +36,7 @@ def windows(limits, now):
 
 
 def statusline():
-    data = json.load(sys.stdin)
+    data = json.loads(sys.stdin.buffer.read().decode("utf8", "replace"))  # Not in the code page of Windows
     now = datetime.now(timezone.utc).timestamp()
     limits = {k: {x: v.get(x) for x in ("used_percentage", "resets_at")} for k, v in (data.get("rate_limits") or {}).items()
               if k in NAMES and isinstance(v, dict)}
@@ -45,7 +46,15 @@ def statusline():
             LOCAL.chmod(0o700)
         temp = SAVED.with_suffix(f".{os.getpid()}.tmp")
         temp.write_text(json.dumps(dict(at=now, limits=limits)), "utf8")
-        os.replace(temp, SAVED)
+        try:
+            for wait in (.02, .1, .3, 0):  # Another session may be reading or writing it on Windows.
+                try:
+                    os.replace(temp, SAVED)
+                    break
+                except PermissionError:
+                    time.sleep(wait)
+        finally:
+            temp.unlink(missing_ok=True)
     print(" | ".join([(data.get("model") or {}).get("display_name") or "Claude"]
                      + [f"{r['name']}: {r['left_percent']:g}% left" for r in windows(limits, now)]))
 

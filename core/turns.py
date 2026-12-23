@@ -168,6 +168,8 @@ def switch(engine, key, data):
                 widen(p)
             else:
                 p["edit"] = False
+                p.pop("grants", None)  # Read-only is for everyone in this turn, also for a reviewer who was allowed more.
+                p.pop("grant_owners", None)
         allow(engine, key, change, active, edit=edit)
 
 
@@ -263,6 +265,15 @@ def resume(engine, key, data, answering=None, values=None):
             replaced = set(map(preflight.seat, plan["replacements"]))
             plan["grants"] = [g for g in plan["grants"] if g not in changed and
                               (g not in replaced or g in plan.get("grant_owners", {}))]
+        if plan["mode"] in ("compare", "parallel") and not plan["edit"]:
+            # Someone else takes over and is read-only. What was changed before the error isn't theirs.
+            for slot in swap:
+                who, role, n = slot.split("~")[0].split(":")
+                if role == "answer" and n == "1" and who in plan.get("copies", ()):
+                    place = files.directory("tasks", key, "parallel", str(turn))
+                    if (place / who).is_dir():
+                        config.patiently(lambda: (place / who).rename(place / ("0-left-" + secrets.token_hex(4))))
+                    plan["copies"].remove(who)
         text = next(m["text"] for m in store.messages(key) if m["turn"] == turn and m["who"] == "user")
         engine.start(key, plan, text, resume=turn, data={"answer":answering, "values":values})
         if granted and lasting(plan, answering["slot"]):  # It stays for the conversation, like the setting next to the folder.
@@ -357,7 +368,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
         access, leave, rule = "edit", preflight.seat(slot) in plan.get("grants", ()), run.widened(rule)
     member = run.engine.ready().get(name)
     if not member or access == "edit" and not member["can_edit"]:
-        with run.count_lock:
+        with run.engine.lock:
             plan.setdefault("unavailable",{})[slot]=name
             store.write("update plans set body=? where task=? and turn=?",json.dumps(plan),run.key,run.turn)
         if not member:

@@ -198,14 +198,15 @@ def collect(store, key, message, root, before):
         if name not in now:
             record(store, name, "deleted", task=key, message=message)
             continue
-        size, path = now[name][0], copies.target(root, name)
+        size = now[name][0]
         try:
+            path = copies.target(root, name)
             if shutil.disk_usage(config.LOCAL).free - size < SPARE:
                 raise OSError("No room")
             if regular(path):
                 with path.open("rb") as source:
                     record(store, name, "edited" if name in before else "added", source, size, key, message, None)
-        except (OSError, Invalid):  # No room, or another program still has the file. The answer must not be lost over it.
+        except (OSError, Invalid, runner.RunError):  # No room, another program still has the file, or it became a link. The answer must not be lost over it.
             record(store, name, "oversize", task=key, message=message)
 
 
@@ -343,7 +344,7 @@ def clone(store, old, new, source, target, scope="main"):
         if row["kind"] in ("deleted", "oversize") or latest[row["name"]]!=row["id"] and row["kind"]!="attachment":
             continue
         with location(row).open("rb") as f:
-            fresh = record(store, row["name"], row["kind"], f, row["size"], new, target)
+            fresh = record(store, row["name"], row["kind"], f, row["size"], new, target, None)
         if row["kind"] != "attachment":
             dest = copies.target(workspace(new, scope), row["name"])
             dest.parent.mkdir(parents=True, exist_ok=True)

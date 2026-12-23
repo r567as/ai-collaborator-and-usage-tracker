@@ -41,7 +41,11 @@ def reveal(store,key,data):
     if data.get("show") is True:
         cmd = ([str(Path(os.environ["SystemRoot"])/"explorer.exe"),"/select,",str(path)] if os.name=="nt" else
                ["/usr/bin/open","-R",str(path)] if sys.platform=="darwin" else ["xdg-open",str(path.parent)])
-        subprocess.Popen(cmd,env=config.child_environment([]),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        try:
+            subprocess.Popen(cmd,env=config.child_environment([]),stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        except OSError:  # No file manager here. The page still shows the path.
+            pass
     return dict(path=str(path))
 
 

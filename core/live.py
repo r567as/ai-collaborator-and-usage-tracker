@@ -41,13 +41,15 @@ def codex_options(args):
             thread["ephemeral"] = True
         elif name == "--approve-for-me":
             thread.update(sandbox="workspace-write", approvalPolicy="on-request", approvalsReviewer="auto_review")
-        elif name in ("-c", "--config", "-s", "--sandbox", "-m", "--model"):
+        elif name in ("-c", "--config", "-s", "--sandbox", "-m", "--model", "--effort"):
             if not value:
                 if not rest:
                     return None
                 value = rest.pop(0)
             if name in ("-c", "--config"):
                 config += ["-c", value]
+            elif name == "--effort":  # The app server takes it as a setting only.
+                config += ["-c", f"model_reasoning_effort={json.dumps(value)}"]
             else:
                 thread["sandbox" if name in ("-s", "--sandbox") else "model"] = value
         else:

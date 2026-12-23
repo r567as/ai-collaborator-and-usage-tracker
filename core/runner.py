@@ -7,6 +7,7 @@ import ssl
 import threading
 import time
 import urllib.error
+from urllib.parse import urlsplit
 import urllib.request
 
 from . import config, processes, web_access
@@ -44,14 +45,18 @@ def execute(args, cwd, env, stdin=None, timeout=60, stop=None, limit=OUTPUT_LIMI
     except OSError as exc:
         raise NotReady(f"The program could not start: {exc.strerror or exc}") from None
     proc = group.proc
-    kept, too_big = {"out": bytearray(), "err": bytearray()}, threading.Event()
+    kept, too_big, refused = {"out": bytearray(), "err": bytearray()}, threading.Event(), threading.Event()
 
     def read(pipe, name):
         with pipe:
             while chunk := pipe.read1(65536):
                 kept[name] += chunk
                 if watch and name == "out":
-                    watch.feed(chunk)
+                    try:
+                        watch.feed(chunk)
+                    except live.Unsupported:
+                        refused.set()
+                        return
                 elif watch:
                     watch.last = time.time()  # Progress on the error output is a sign of life too.
                 if name == "err" or watch and watch.streams:  # The answer is taken from the stream as it comes.
@@ -98,7 +103,7 @@ def execute(args, cwd, env, stdin=None, timeout=60, stop=None, limit=OUTPUT_LIMI
                 raise Stopped("Stopped")
             if too_big.is_set() or watch and watch.too_long:
                 raise RunError("The answer was too long")
-            if line and not line.started and time.monotonic() - begin > live.START:
+            if refused.is_set() or line and not line.started and time.monotonic() - begin > live.START:
                 raise live.Unsupported
             if watch and watch.over:
                 over = over or time.monotonic()
@@ -250,6 +255,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def no_proxy(address):
+    """A model on this computer is reached directly, even if the system uses a proxy."""
+    return [urllib.request.ProxyHandler({})] if urlsplit(address).hostname in ("localhost", "127.0.0.1", "::1") else []
+
+
 class Line:
     """The connection of one API call, so it can be closed from outside."""
     def __init__(self):
@@ -307,7 +317,7 @@ def call_api(member, prompt, model, timeout, line, effort=""):
     options = web_access.api_options(member, model) if member.get("_watch") else {}
     address = member["base_url"].rstrip("/") + path
     try:
-        opener = urllib.request.build_opener(NoRedirect, *line.handlers())
+        opener = urllib.request.build_opener(NoRedirect, *line.handlers(), *no_proxy(address))
         while True:
             request = urllib.request.Request(address, json.dumps({**body, **options}).encode(), headers, method="POST")
             try:

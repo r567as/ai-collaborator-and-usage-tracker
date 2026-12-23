@@ -434,6 +434,10 @@ async function daily() {
   checkCode('Changing modes keeps the choice and comparing only reads', "form().allow=true;setMode('review');var a=form().edit;setMode('compare');var b=form().edit;setMode('solo');a&&!b&&form().edit");
   checkCode('A new conversation starts read-only', "form().allow=true;refresh();delete forms[''];refresh();!form().edit");
   checkCode('C2 ordinary drafts', "safeDraft('a draft') && !safeDraft('password: test') && !safeDraft('sk-abcdefghijklmnopqrstuv')");
+  checkCode('Paths, commits and ids stay in a draft', "safeDraft('check src/components/conversation/MessageList.tsx') && safeDraft('see 3f42ae30a1b2c3d4e5f60718293a4b5c6d7e8f90') && safeDraft('id 123e4567-e89b-12d3-a456-426614174000') && !safeDraft('use aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5z')");
+  checkCode('A verdict without more words shows no code word', "(()=>{const old=open;open={files:[]};const said=message({id:1,who:'a',role:'review',status:'done',text:'APPROVED',info:{}}).textContent;open=old;return !said.includes('APPROVED')})()");
+  checkCode('A missing effort level is named', "(()=>{const old=lang;lang='zh';const said=say('Codex has no model called gpt-5 with the effort high');lang=old;return said==='Codex 的型号 gpt-5 没有 high 这个强度'})()");
+  checkCode('Enter that confirms a word of an input method sends nothing', "(()=>{let sent=true;$('#text').onkeydown({key:'Enter',keyCode:229,isComposing:false,preventDefault(){sent=false}});return sent})()");
   checkCode('C4 Markdown', "markdown('|a|b|\\n|---|---|\\n|1|2|\\n> q\\n---\\n- [x] item').children.map(x=>x.tag).join()==='div,blockquote,hr,ul'");
   run("var tree=n=>typeof n==='string'?n:n.tag+(n.children.length?'('+n.children.filter(x=>x!=='').map(tree).join(' ')+')':n.textContent?':'+n.textContent:'')");
   const shape=text=>run('tree(markdown('+JSON.stringify(text)+'))').replace(/\s+/g,' ');

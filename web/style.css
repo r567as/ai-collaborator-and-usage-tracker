@@ -107,6 +107,8 @@ main>header{border-bottom:1px solid var(--line);padding:0 var(--pad);gap:6px;pos
 .chip select{border:0;background:var(--sunken);padding:0;font-size:12px;max-width:150px;cursor:pointer}.chip.soft,.chip.soft:hover:not(:disabled){background:var(--soft);color:var(--brand);font-weight:600}
 #options,#folderRow{margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--sunken)}#options{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;width:fit-content;max-width:100%;font-size:13px}#options label{display:flex;align-items:center;gap:7px;min-width:0}#folderRow{display:block}label>span{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
 textarea{background:transparent;display:block;font-size:15px;resize:none;line-height:1.6;padding:0 3px;margin:14px 0;width:100%;border:0;outline:none;field-sizing:content;max-height:24dvh;min-height:48px}
+@supports not (field-sizing:content){textarea{resize:vertical}}
+#send.busy{cursor:progress}
 .actions{gap:8px}.actions select,#folderButton{background:var(--sunken);border:0;border-radius:9px;font-size:13px;color:var(--ink-2);height:32px;padding:0 8px;min-width:0;cursor:pointer}
 #folderButton{gap:6px}#folderButton svg{width:16px;height:16px;color:var(--brand)}#folderButton span{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .actions select:disabled,.chip select:disabled{opacity:1;color:var(--muted);cursor:default}

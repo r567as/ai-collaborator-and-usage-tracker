@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # Programs started by the tests leave no cache in the source folder.
 sys.path.insert(0, str(ROOT))
 import hub  # noqa: E402
-from core import access, check, config, copies, engine, lock, models, notes, notify, quota, runner, server, store, window, words  # noqa: E402
+from core import access, activity, check, config, copies, engine, files, live, lock, models, notes, notify, quota, runner, server, store, window, words  # noqa: E402
 
 FAKE = str(ROOT / "tests/fake_ai.py")
 
@@ -686,7 +686,7 @@ class PortTest(Case):
                 first.close()
 
     def test_a_hub_that_runs_already_keeps_its_port(self):
-        with mock.patch("core.server.Server", side_effect=OSError) as tried, mock.patch.object(hub.access, "find", return_value=("x", "y")):
+        with mock.patch("core.server.Server", side_effect=server.PortTaken) as tried, mock.patch.object(hub.access, "find", return_value=("x", "y")):
             self.assertRaises(OSError, hub.open_server, 9000)
         self.assertEqual(tried.call_count, 1)
 
@@ -892,7 +892,10 @@ class ScriptsTest(Case):
         folder = config.LOCAL / "window"
         folder.mkdir(parents=True)
         self.assertFalse(window.is_open())
-        (folder / "lockfile").write_bytes(b"")
+        if os.name == "nt":
+            (folder / "lockfile").write_bytes(b"")
+        else:
+            (folder / "SingletonLock").symlink_to(f"host-{os.getpid()}")
         self.assertTrue(window.is_open())
 
     def test_the_window_forgets_task_titles(self):
@@ -1321,6 +1324,87 @@ class ThirdReviewTest(EngineCase):
         with mock.patch.object(models, "refresh_all") as asked, self.assertRaises(engine.Refused):
             server.Hub.refresh_models(mock.Mock(listing=threading.Lock()), dict(kind="api"))
         asked.assert_not_called()
+
+
+class LastReviewTest(EngineCase):
+    """Problems found in the last check before the release."""
+    def test_an_effort_level_keeps_the_live_line(self):
+        settings, thread = live.codex_options(["--sandbox", "read-only", "--model", "x", "--effort", "high", "-"])
+        self.assertEqual((settings, thread["model"]), (["-c", 'model_reasoning_effort="high"'], "x"))
+
+    def test_a_refused_line_is_noticed_at_once(self):
+        code = "import time;print('{\"id\":1,\"error\":{}}',flush=True);time.sleep(30)"
+        watch, begin = activity.Watch(), time.monotonic()
+        watch.reset(live.Codex("x", {}))
+        self.assertRaises(live.Unsupported, runner.execute, [sys.executable, "-c", code], str(self.project), dict(os.environ), watch=watch)
+        self.assertLess(time.monotonic() - begin, 15)
+
+    def test_a_read_only_file_is_reported_and_leaves_nothing_behind(self):
+        path = self.project / "a.txt"
+        path.write_text("old", "utf8")
+        path.chmod(0o444)
+        self.addCleanup(path.chmod, 0o644)
+        pack = ThirdReviewTest.pack(self, ("a.txt", "old", {"x": "new"}))
+        if os.name == "nt":
+            with self.assertRaisesRegex(runner.RunError, "could not be written"):
+                copies.use(pack, {"a.txt": "x"})
+        else:
+            copies.use(pack, {"a.txt": "x"})
+        self.assertEqual([x.name for x in self.project.iterdir()], ["a.txt"])
+
+    @unittest.skipUnless(copies.ANY_CASE, "Names differ by case here")
+    def test_a_file_and_a_folder_with_other_capitals_clash(self):
+        work = copies.Work(self.project, ["a", "b"])
+        self.addCleanup(work.close)
+        (work.people["a"] / "Foo").write_text("a", "utf8")
+        (work.people["b"] / "foo").mkdir()
+        (work.people["b"] / "foo" / "bar.txt").write_text("b", "utf8")
+        pack = work.changes(1)
+        self.assertTrue(all(map(copies.collide, pack["files"])))
+        work.together(pack)
+
+    def test_an_answer_survives_a_file_that_cannot_be_kept(self):
+        (self.project / "a.txt").write_text("a", "utf8")
+        with mock.patch.object(copies, "target", side_effect=runner.RunError("a link")):
+            files.collect(self.store, "t", 1, self.project, {})
+        self.assertEqual([(r["name"], r["kind"]) for r in self.store.rows("select * from assets")], [("a.txt", "oversize")])
+
+    def test_claude_numbers_with_other_letters_in_the_path(self):
+        data = dict(cwd="C:/\u4e0d\u80fd", model=dict(display_name="Claude"), rate_limits=dict(five_hour=dict(used_percentage=40, resets_at=time.time() + 900)))
+        env = dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL), PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+        done = subprocess.run([sys.executable, str(ROOT / "adapters/quota_claude.py"), "--statusline"], input=json.dumps(data, ensure_ascii=False).encode(), env=env, capture_output=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(b"60% left", done.stdout)
+
+    def test_only_a_taken_port_moves_the_hub(self):
+        for port in ("70000", "0", "-1"):
+            done = subprocess.run([sys.executable, str(ROOT / "hub.py"), "start", "--no-browser", f"--port={port}"], env=dict(os.environ, AI_HUB_LOCAL=str(config.LOCAL)), capture_output=True, timeout=30)
+            self.assertIn(b"--port must be", done.stderr)
+        with mock.patch("core.server.Hub", side_effect=PermissionError("no access")) as tried:
+            self.assertRaises(PermissionError, hub.open_server, 9000)
+        self.assertEqual(tried.call_count, 1)
+
+    def test_a_model_on_this_computer_needs_no_proxy(self):
+        self.assertTrue(runner.no_proxy("http://localhost:11434/v1") and runner.no_proxy("http://127.0.0.1:1/v1"))
+        self.assertFalse(runner.no_proxy("https://api.example.com/v1"))
+
+    def test_a_long_test_script_blocks_nobody(self):
+        self.store.begin("t", dict(folder=""), "one", "title")
+        row, busy = self.store.save_changes("t", 1, self.pack_of("a")), []
+
+        def slow(*args):
+            other = threading.Thread(target=lambda: busy.append(self.engine.lock.acquire(timeout=5)) or self.engine.lock.release())
+            other.start()
+            other.join()
+            return dict(issues=[], checked=1)
+        with mock.patch.object(engine.integration, "validate", slow):
+            self.assertEqual(self.engine.inspect("t", row, {"a": "x"}, {})["checked"], 1)
+            self.assertEqual(busy, [True])
+        with mock.patch.object(engine.integration, "validate", lambda pack, *args: self.store.save_changes("t", 1, dict(pack, used={"a": "x"}), row)):
+            self.assertRaises(engine.Refused, self.engine.inspect, "t", row, {"a": "x"}, {})  # Taken in another window meanwhile
+
+    def pack_of(self, name):
+        return ThirdReviewTest.pack(self, (name, None, {"x": "new"}))
 
 
 class LanguageTest(Case):
