@@ -421,6 +421,24 @@ class Daily(base.EngineCase):
         self.assertEqual(self.wait(child)[0]["status"],"done")
         self.assertEqual(self.store.messages(key),original)
 
+    def test_a_branch_only_inherits_questions_up_to_the_selected_answer(self):
+        from core import actions, turns
+        self.connect(base.cli("one", "yes"), base.cli("two", "yes"))
+        task, _ = self.go(mode="review", members=["one", "two"])
+        key = task["id"]
+        self.engine.reply(key, dict(text="one more"))
+        _, messages = self.wait(key)
+        for m in messages:
+            if m["role"] == "review":
+                slot = self.store.rows("select slot from calls where id=?", m["id"])[0]["slot"]
+                self.store.write("insert into questions(task,turn,slot,who,body,reply,at) values(?,?,?,?,?,?,?)",
+                                 key, m["turn"], slot, "two", '[{"question":"Which?"}]',
+                                 json.dumps([str(m["turn"])]), m["started"])
+        self.assertEqual([q["reply"] for q in turns.asked(self.store, key)], [["1"], ["2"]])
+        point = next(m for m in messages if m["turn"] == 2 and m["role"] == "answer")
+        child = actions.act(self.engine, key, dict(action="fork", source=point["id"]))["id"]
+        self.assertEqual([q["reply"] for q in turns.asked(self.store, child)], [["1"]])
+
     def test_A10_C9(self):
         from core import actions
         self.connect(base.cli("one"))

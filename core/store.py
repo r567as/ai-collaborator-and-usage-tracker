@@ -219,9 +219,9 @@ class Store:
                     (new,m["turn"],m["who"],m["role"],m["text"],m["started"],m["ended"],json.dumps(info))).lastrowid
                 ids[m["id"]] = mid
                 db.execute("insert into calls select ?,?,turn,slot,details from calls where id=?",(mid,new,m["id"]))
-            slots = {r["slot"] for r in db.execute("select slot from calls where task=?",(new,))}
+            slots = {(r["turn"], r["slot"]) for r in db.execute("select turn,slot from calls where task=?", (new,))}
             for q in db.execute("select * from questions where task=? and reply is not null order by id",(key,)).fetchall():
-                if q["slot"] in slots and q["turn"] <= source["turn"]:
+                if (q["turn"], q["slot"]) in slots:
                     db.execute("insert into questions(task,turn,slot,who,body,reply,at) values(?,?,?,?,?,?,?)",(new,*[q[k] for k in ("turn","slot","who","body","reply","at")]))
             db.execute("update tasks set fork_at=? where id=?",(ids[source["id"]],new))
             for row in files.rows(self,key):
