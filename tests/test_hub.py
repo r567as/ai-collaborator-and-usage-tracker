@@ -878,6 +878,14 @@ class WorkCase(Case):
 
 class ReleaseTest(WorkCase):
     """Problems found in the review before the first release."""
+    def test_readme_identifies_the_test_release_in_each_language(self):
+        readme = (ROOT / "README.md").read_text("utf8")
+        for language, label in (("English", "test version"), ("简体中文", "测试版"),
+                                ("한국어", "테스트 버전"), ("日本語", "テスト版")):
+            with self.subTest(language=language):
+                section = readme.split("## " + language + "\n", 1)[1].split("\n## ", 1)[0]
+                self.assertTrue(any("0.1.0" in line and label in line for line in section.splitlines()))
+
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page(self):
         done = subprocess.run([shutil.which("node"), str(ROOT / "tests" / "page_checks.cjs")], capture_output=True, timeout=60)

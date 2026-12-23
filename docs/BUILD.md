@@ -44,7 +44,9 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 
 ## The local API
 
-It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says otherwise. Requests and responses use JSON except for uploads and downloads. Except for the health and one-time opening calls, each call needs the header `X-AI-Hub` with the key of this run, which is in `local/run.json` and changes at each start. The simplest way in is `python hub.py ask`. In Python, `core.access.find()` returns the address and the key after checking that the hub is the one answering.
+It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says otherwise. Requests and responses use JSON except for uploads and downloads. Except for `GET /api/health` and `POST /api/open`, each call needs the header `X-AI-Hub` with the key of this run, which is in `local/run.json` and changes at each start. The simplest way in is `python hub.py ask`. In Python, `core.access.find()` returns the address and the key after checking that the hub is the one answering.
+
+The page keeps the last response in memory for each of four requests, `state`, `tasks`, `tasks/<id>` and `tasks/<id>/live`. To check for changes, send its `ETag` in `If-None-Match` with the same URL and key. A `304` has no body. Searches and filtered lists always return the full result.
 
 | Call | What it does |
 | --- | --- |
@@ -61,8 +63,8 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `POST /api/tasks/<id>/manage` | Send one of `title`, `pinned`, `favorite` or `{"member":"a","drop":true}`. Use false to restore a proposal |
 | `POST /api/tasks/<id>/act` with `{"action":"fork","source":42}` | Start a read-only branch through a completed message without calling an assistant. The history lists children under `parent`. Add `?favorite=1` to `GET /api/tasks` for saved conversations |
 | `POST /api/tasks/<id>/act` | Send `action`, `text`, `source` (message id) and `targets` (member ids) for `reply`, `review` or `existing`. Compare also accepts `pick` with source and optional reason, `mutual` with text, and `synthesize` with text, one target and optional quotes. Use `turn` for earlier comparisons, including when calling `manage` to drop or restore a seat. `pick` uses the source message’s turn |
-| `POST /api/tasks/<id>/answer`, `/resume` | Answer a pending question with `id` and ordered `answers`: an option or any text up to 4,000 characters. To resume, optionally map failed slots to member ids in `replace`. After a pause, editing requires fresh `confirm:true`. A request for leave to change files (`permission` in the question) needs `grant:true` or `false`, and `answers` may be empty. `scope` in the question says what the leave covers. Settled questions are in `asked` of the task, each with the `message` it belongs to |
-| `POST /api/tasks/<id>/access` | `{"edit": true}` or `false` while a turn is running or unfinished, for one assistant or do and review. It counts from the next step on |
+| `POST /api/tasks/<id>/answer`, `/resume` | Answer a pending question with `id` and ordered `answers`: an option or any text up to 4,000 characters. To resume, send the `turn` you saw and optionally map failed slots to member ids in `replace`. A stale turn returns 409. After a pause, editing requires fresh `confirm:true`. A request for leave to change files (`permission` in the question) needs `grant:true` or `false`, and `answers` may be empty. `scope` in the question says what the leave covers. Settled questions are in `asked` of the task, each with the `message` it belongs to |
+| `POST /api/tasks/<id>/access` | Send the current `turn` and a boolean `edit` while an Assign or Do + review turn is running or unfinished. A stale turn returns 409. Changes apply from the next step. Directed replies and file rework have their own rules |
 | `POST /api/upload?name=...`, `POST /api/discard` | Upload a raw body with Content-Length and a URL-encoded filename. Discard an unattached upload by `id` |
 | `GET /api/tasks/<id>/files/<asset-id>`, `/files/zip` | Download bytes with the same key. For a ZIP of one message, append `?message=<number>` |
 | `POST /api/tasks/<id>/file` | Look up a saved file by `id`. Add `show:true` to reveal the saved copy in the file manager |
@@ -184,7 +186,7 @@ The tests use a stand-in program, so they call no AI and cost nothing. With Node
 - An assistant that hasn't passed the check can't work.
 - An answer is shown as text, never as HTML.
 - Other websites, and programs without the key of this run, can't reach the hub.
-- Every way of working starts read-only unless the user chose otherwise, and an assistant in any of them may ask for leave. `lasting` in `core/turns.py` says when leave stays for the conversation. Otherwise it is in `grants` of the turn's plan, for one assistant in one role. Those who work at the same time (`apart` in `core/preflight.py`) get a copy of the project each.
+- Every way of working starts read-only unless the user chose otherwise, and an assistant in any of them may ask for leave. `lasting` in `core/turns.py` says when leave stays for the conversation. Otherwise it is in `grants` of the turn's plan, for one assistant in one role. `grant_owners` records who received it, including a substitute. Each concurrent worker gets a project copy. A parallel reviewer who can edit also gets a temporary copy, even if the workers changed nothing. Only the latest set of proposals is open for selection and rework.
 - Leave to change files is the user's choice for a conversation. It stays until they change it, and a new conversation starts read-only. The page shows who may change files, and where, before a changed setup is sent. A task that is picked up again after a stop needs a fresh yes.
 - Parallel work changes copies. Only the user can put the result into the project.
 - Model lists are read without sending a message.

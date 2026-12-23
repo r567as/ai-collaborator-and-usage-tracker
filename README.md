@@ -54,7 +54,7 @@ For compatible APIs, use **Usage → Defaults → Test Codex tools**. Once it pa
 
 Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. A deleted task stays in Recently deleted for 10 days. After that, or when you choose **Delete for good**, it is removed with its files. Your project folder isn't touched.
 
-Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. If several ask at once, their cards stand side by side and you can answer in any order. The question and your answer stay in the conversation as one line that opens. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. If a read-only task turns out to need changes to files, the assistant asks and you decide with a button. This works in every way of working. In Compare and Parallel, everyone changes a copy of the project and you pick what goes in. You can also switch the access next to the folder while it works. Resume from an unfinished step and confirm file access again.
+Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. If several ask at once, their cards stand side by side and you can answer in any order. The question and your answer stay in the conversation as one line that opens. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. If a read-only task turns out to need changes to files, the assistant asks and you decide with a button. This works in every way of working. In Compare and Parallel, everyone changes a copy of the project and you pick what goes in. In Assign and Do + review, you can switch access next to the folder while the task runs. The change applies from the next step. Resume from an unfinished step and confirm file access again.
 
 Parallel and step-by-step work can run for up to 100 rounds. Edits that don't conflict are merged for you, and you choose between the ones that do. Test scripts run with your computer account's permissions, so run only the ones you trust. The usage page compares plans and balances, keeps a separate history for each account and asks you about unusual changes.
 
@@ -81,7 +81,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 - Each call uses your own plan or key. The step count by the send button is an estimate. Questions and retries can add calls.
 - The hub is not a sandbox. Read [SECURITY.md](SECURITY.md) before you let an assistant change files.
 - Tested on Windows 11 with Python 3.12, with Claude Code, Codex, Antigravity and the DeepSeek API. Other APIs follow their documentation but haven't been tried yet. It is written to run on macOS and Linux too, but that hasn't been tested yet.
-- This is an early test version, so expect some bugs. It is a personal project. Issues are welcome, but answers may take a while.
+- Version 0.1.0 is an early test version. Expect some bugs. It is a personal project. Issues are welcome, but answers may take a while.
 - The page speaks English, Simplified Chinese, Korean and Japanese. It follows your computer's language and uses English for any other. You can change it at the top right.
 - It isn't affiliated with any AI provider. Product names belong to their owners.
 
@@ -131,7 +131,7 @@ DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 �
 
 对比时，每位成员只收到自己的旧回答。你可以放弃或恢复方案，选一份另开会话，让成员互审，或挑几段合成一版。想细问某句话，选中它加批注，或点回复上的“复核”请另一位成员检查。讨论可以匿名，也可以允许成员提前结束。
 
-成员提问时，在答题卡上选一个选项，或者自己写回答。几位成员同时提问时，答题卡会并排显示，先答哪个都行。答完后，问题和回答会在对话里留成一行，点开可以看细节。成员提问前会先存好进度，等了 10 分钟还没收到回答，任务会暂停。只读的任务要是需要改文件，成员会先申请，由你点按钮决定，每种协作方式都可以。对比和并行编程改的是各自的副本，由你挑选哪些放进项目。任务进行中也可以在文件夹旁边切换权限，从下一步开始生效。失败或中断后可以从未完成的步骤继续，改文件要重新确认。并行编程和逐步验收最多 100 轮。没有冲突的改动会自动合并，有冲突的地方由你逐段选。验收脚本会用你的电脑账号权限运行，只选你信任的脚本。
+成员提问时，在答题卡上选一个选项，或者自己写回答。几位成员同时提问时，答题卡会并排显示，先答哪个都行。答完后，问题和回答会在对话里留成一行，点开可以看细节。成员提问前会先存好进度，等了 10 分钟还没收到回答，任务会暂停。只读的任务要是需要改文件，成员会先申请，由你点按钮决定，每种协作方式都可以。对比和并行编程改的是各自的副本，由你挑选哪些放进项目。在指定一人和执行＋复核中，任务进行时可以在文件夹旁边切换权限，从下一步开始生效。失败或中断后可以从未完成的步骤继续，改文件要重新确认。并行编程和逐步验收最多 100 轮。没有冲突的改动会自动合并，有冲突的地方由你逐段选。验收脚本会用你的电脑账号权限运行，只选你信任的脚本。
 
 额度页可以把不同套餐放在一起看，余额按币种分开。遇到大幅变化，协作台会先问你原因。切换账号后，两边的记录分别保存。
 
@@ -160,7 +160,7 @@ DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 �
 - 已在 Windows 11 和 Python 3.12 上用 Claude Code、Codex、Antigravity 和 DeepSeek API 测试。其他 API 的接法是按官方文档写的，还没实测。代码也考虑了 macOS 和 Linux，同样还没实测。
 - 界面支持英文、简体中文、韩文和日文，跟随电脑的语言，其他语言显示英文，也可以在右上角切换。
 - 少数不常见的报错和详细文档目前只有英文。
-- 这是初步测试版，可能有 bug。这是个人项目，欢迎提问题，但回复可能会慢。
+- 0.1.0 是早期测试版，可能有 bug。这是个人项目，欢迎提问题，但回复可能会慢。
 - 与任何 AI 服务商都没有关联，产品名称归各自所有者。
 
 ## 한국어
@@ -207,7 +207,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 
 폴더 버튼으로 프로젝트를 고르거나 경로를 입력하세요. 별도 프로젝트가 없으면 작업 전용 폴더에서 일하도록 허용할 수 있습니다. 한 번에 파일을 6개까지 첨부할 수 있습니다. 파일당 최대 200MB이며 끌어 놓기와 스크린샷 붙여넣기도 됩니다. 더 많거나 큰 파일은 프로젝트 폴더에 넣고 작업에 파일 이름을 적으면 로컬 프로그램이 찾아서 읽습니다. 프로그램은 파일 경로를 받습니다. 일반 API는 텍스트를 최대 10만 자까지 받고, 읽을 수 없는 파일은 이유와 함께 표시됩니다. 답변에서 이미지를 크게 보거나 파일을 개별 또는 ZIP으로 내려받으세요. 삭제한 작업은 최근 삭제에 10일 동안 남아 있어 복원할 수 있습니다. 기간이 지나거나 **완전히 삭제**를 누르면 저장된 파일과 함께 지워지며, 프로젝트 폴더는 그대로입니다.
 
-비교 중에는 각자 자신의 이전 답변만 받습니다. 제안을 제외하거나 복원하고, 하나를 골라 새 작업으로 이어 가거나 서로 검토하게 할 수 있습니다. 문장에 의견을 달고 원하는 단락만 합칠 수도 있습니다. 토론은 익명 진행과 조기 종료를 선택할 수 있습니다. 멤버가 질문하면 카드에서 선택지를 고르거나 직접 답을 쓸 수 있습니다. 여러 멤버가 동시에 질문하면 카드가 나란히 표시되고, 어느 것부터 답해도 됩니다. 질문과 답은 대화에 한 줄로 남고, 누르면 자세히 볼 수 있습니다. 멤버는 질문하기 전에 작업을 저장합니다. 10분 동안 답이 없으면 작업이 일시 중지됩니다. 읽기 전용 작업에서 파일을 바꿔야 하면 멤버가 먼저 요청하고, 버튼으로 결정합니다. 모든 작업 방식에서 됩니다. 비교와 병렬에서는 각자 프로젝트 복사본을 수정하고, 반영할 내용은 직접 고릅니다. 작업 중에도 폴더 옆에서 권한을 바꿀 수 있습니다. 중단된 단계부터 다시 시작할 때 파일 변경 권한을 다시 확인하세요.
+비교 중에는 각자 자신의 이전 답변만 받습니다. 제안을 제외하거나 복원하고, 하나를 골라 새 작업으로 이어 가거나 서로 검토하게 할 수 있습니다. 문장에 의견을 달고 원하는 단락만 합칠 수도 있습니다. 토론은 익명 진행과 조기 종료를 선택할 수 있습니다. 멤버가 질문하면 카드에서 선택지를 고르거나 직접 답을 쓸 수 있습니다. 여러 멤버가 동시에 질문하면 카드가 나란히 표시되고, 어느 것부터 답해도 됩니다. 질문과 답은 대화에 한 줄로 남고, 누르면 자세히 볼 수 있습니다. 멤버는 질문하기 전에 작업을 저장합니다. 10분 동안 답이 없으면 작업이 일시 중지됩니다. 읽기 전용 작업에서 파일을 바꿔야 하면 멤버가 먼저 요청하고, 버튼으로 결정합니다. 모든 작업 방식에서 됩니다. 비교와 병렬에서는 각자 프로젝트 복사본을 수정하고, 반영할 내용은 직접 고릅니다. 한 명 지정과 실행 + 검토에서는 작업 중에 폴더 옆에서 권한을 바꿀 수 있습니다. 다음 단계부터 적용됩니다. 중단된 단계부터 다시 시작할 때 파일 변경 권한을 다시 확인하세요.
 
 병렬 작업과 단계별 작업은 최대 100회까지 검토할 수 있습니다. 충돌하는 부분만 골라 합치세요. 테스트 스크립트는 사용자 권한으로 실행되므로 신뢰할 수 있는 것만 고르세요. 사용량 화면에서는 요금제와 통화별 잔액을 비교합니다. 값이 크게 바뀌면 이유를 확인하고 계정별로 기록합니다.
 
@@ -231,12 +231,12 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 
 ### 알아 두세요
 
-- 작업마다 내 요금제와 키를 사용합니다. 한 명 지정을 뺀 나머지 방식은 메시지를 여러 개 보냅니다. 단계 수는 보내기 버튼 옆에 표시됩니다.
+- 호출할 때마다 내 요금제나 키를 사용합니다. 보내기 버튼 옆의 단계 수는 예상치입니다. 질문에 답하거나 다시 시도하면 호출 횟수가 늘어날 수 있습니다.
 - AI Collaborator는 샌드박스가 아닙니다. 파일 변경을 허용하기 전에 [SECURITY.md](SECURITY.md)를 읽으세요.
 - Windows 11과 Python 3.12에서 Claude Code, Codex, Antigravity, DeepSeek API로 테스트했습니다. 다른 API는 공식 문서에 따라 만들었지만 아직 실제로 테스트하지 않았습니다. macOS와 Linux에서도 돌아가도록 작성했지만 역시 테스트 전입니다.
 - 화면은 영어, 중국어 간체, 한국어, 일본어를 지원하고 컴퓨터의 언어를 따릅니다. 그 밖의 언어에서는 영어로 표시됩니다. 오른쪽 위에서 바꿀 수 있습니다.
 - 자세한 문서는 영어로 되어 있습니다. 사용 중인 AI에게 물어보면 한국어로 설명해 줍니다.
-- 초기 테스트 버전이라 버그가 있을 수 있습니다. 개인 프로젝트입니다. 이슈는 환영하지만 답변이 늦을 수 있습니다.
+- 0.1.0은 초기 테스트 버전이라 버그가 있을 수 있습니다. 개인 프로젝트입니다. 이슈는 환영하지만 답변이 늦을 수 있습니다.
 - 어떤 AI 회사와도 관련이 없습니다. 제품 이름은 각 권리자의 소유입니다.
 
 ## 日本語
@@ -283,7 +283,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 
 フォルダーを選ぶか、パスを入力します。プロジェクトを指定せず、タスク専用フォルダーでの作業を許可することもできます。添付は一度に6件、1件200 MBまでです。ドラッグやスクリーンショットの貼り付けも使えます。それ以上のファイルはプロジェクトのフォルダーに入れ、タスクにファイル名を書けば、ローカルのプログラムが探して読みます。プログラムにはファイルのパスを、通常の API には合計10万文字までのテキストと読めないファイルの理由を渡します。回答の画像を拡大したり、ファイルを個別に、またはZIPで保存したりできます。削除したタスクは「最近削除した項目」に10日間残り、その間は復元できます。期限が過ぎるか「完全に削除」を押すと、保存したファイルと一緒に消えます。プロジェクトのフォルダーはそのままです。
 
-比較の続きでは、各メンバーに自分の過去の回答だけを渡します。候補を外す、戻す、1案で新しいタスクを始める、互いに確認させる、選んだ段落をまとめるといった操作ができます。回答の一部にコメントも付けられます。議論は匿名や早期終了を選べます。メンバーからの質問には、カードで選択肢を選ぶか、自分で答えを書きます。複数のメンバーが同時に質問するとカードが横に並び、どれから答えてもかまいません。質問と答えは会話に1行で残り、開くと詳しく見られます。メンバーは質問の前に作業を保存します。10分間答えがないと一時停止します。読み取り専用のタスクでファイルの変更が必要になると、メンバーが許可を求め、ボタンで決められます。どの進め方でも使えます。比較と並列では各自がプロジェクトのコピーを変更し、取り込むものはあなたが選びます。作業中でもフォルダーの横で権限を切り替えられます。中断したステップから再開する際は、ファイル変更の許可を再確認します。
+比較の続きでは、各メンバーに自分の過去の回答だけを渡します。候補を外す、戻す、1案で新しいタスクを始める、互いに確認させる、選んだ段落をまとめるといった操作ができます。回答の一部にコメントも付けられます。議論は匿名や早期終了を選べます。メンバーからの質問には、カードで選択肢を選ぶか、自分で答えを書きます。複数のメンバーが同時に質問するとカードが横に並び、どれから答えてもかまいません。質問と答えは会話に1行で残り、開くと詳しく見られます。メンバーは質問の前に作業を保存します。10分間答えがないと一時停止します。読み取り専用のタスクでファイルの変更が必要になると、メンバーが許可を求め、ボタンで決められます。どの進め方でも使えます。比較と並列では各自がプロジェクトのコピーを変更し、取り込むものはあなたが選びます。「1人に依頼」と「実行＋確認」では、作業中にフォルダーの横で権限を切り替えられます。次のステップから反映されます。中断したステップから再開する際は、ファイル変更の許可を再確認します。
 
 並行作業と1ステップずつの作業では、最大100回まで確認できます。競合した箇所は自分で選んで統合します。テストは利用者の権限で実行されるので、信頼できるスクリプトだけを選んでください。使用量の画面ではプランや通貨ごとの残高を比較できます。大幅な変化があると理由を尋ね、アカウントごとに記録を分けます。
 
@@ -307,12 +307,12 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 
 ### 知っておいてほしいこと
 
-- タスクごとに、自分のプランやキーを使います。「1人に依頼」以外の進め方では、メッセージを何通か送ります。ステップ数は送信ボタンの横に表示されます。
+- 呼び出しごとに自分のプランやキーを使います。送信ボタンの横に表示されるステップ数は目安です。質問への回答や再試行で呼び出し回数が増えることがあります。
 - AI Collaborator はサンドボックスではありません。ファイルの変更を許可する前に [SECURITY.md](SECURITY.md) を読んでください。
 - Windows 11 と Python 3.12 で、Claude Code、Codex、Antigravity、DeepSeek API を使ってテストしました。ほかのAPIは公式の説明に沿って作りましたが、まだ実際には試していません。macOS と Linux でも動くように書いていますが、こちらも未テストです。
 - 画面は英語、中国語（簡体字）、韓国語、日本語に対応し、パソコンの言語に合わせます。それ以外の言語では英語になります。右上で切り替えられます。
 - 詳しい説明書は英語です。お使いのAIに聞けば、日本語で説明してくれます。
-- 初期のテスト版のため、不具合があるかもしれません。個人のプロジェクトです。Issue は歓迎しますが、返事に時間がかかることがあります。
+- 0.1.0 は初期のテスト版です。不具合があるかもしれません。個人のプロジェクトです。Issue は歓迎しますが、返事に時間がかかることがあります。
 - どのAI企業とも関係はありません。製品名はそれぞれの権利者に帰属します。
 
 ## License
