@@ -6,7 +6,7 @@ import secrets
 import tempfile
 import time
 
-from . import activity, config, copies, files, models, notes, pace, runner
+from . import activity, config, copies, files, models, notes, pace, preflight, runner
 
 
 def asked(store, key):
@@ -44,7 +44,7 @@ def details(engine, key):
     denied = plan.get("unavailable",{})
     failed = {r["slot"]:r["who"] for r in latest.values() if r["status"] in ("failed","stopped")}
     failed.update(denied)
-    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan.get("edit")),pending=waiting, activity=live, stats={r["id"]:json.loads(r["details"]) for r in rows},
+    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan) and preflight.edits(plan),pending=waiting, activity=live, stats={r["id"]:json.loads(r["details"]) for r in rows},
                 unfinished=[dict(slot=s,who=w) for s,w in failed.items()])
 
 
@@ -69,36 +69,78 @@ def widen(plan, slot=None):
     plan["workspace"] = not plan["folder"]
 
 
-def may_ask(run, member, role, access):
+def lasting(plan, slot):
+    """Whether leave becomes the access of the conversation. Otherwise it is for this assistant and this message only."""
+    role = slot.split(":")[1]
+    if plan.get("action"):
+        return False
+    return role == "preflight" or role == "answer" and plan["mode"] in ("solo", "review") or role == "step" and bool(plan["folder"])
+
+
+def allowed(plan, slot):
+    """Whether a step may change files by now. The access it was started with can be older, for example in the next round of a long step."""
+    if preflight.seat(slot) in plan.get("grants", ()):
+        return True
+    who, role, n = slot.split("~")[0].split(":")
+    if role not in ("answer", "step") or not lasting(plan, slot):
+        return False
+    return bool([s for s in plan["steps"] if s["who"] == who][int(n) - 1]["edit"] if role == "step" else plan["edit"])
+
+
+def give(plan, slot):
+    if lasting(plan, slot):
+        widen(plan, slot)
+    elif preflight.seat(slot) not in plan.setdefault("grants", []):
+        plan["grants"].append(preflight.seat(slot))
+
+
+def may_ask(run, member, role, access, slot):
     """Whether this call may ask the user for leave to change files. None if it has it already."""
     plan = run.setup
     if access == "edit":
         return None
-    if member["kind"] != "cli" or any(plan.get(k) for k in ("action", "rework", "anonymous")) or refused(run.store, run.key, run.turn):
+    if member["kind"] != "cli" or refused(run, slot):
         return False
     if role == "preflight":
         return bool(plan["folder"]) and not plan["edit"] and all(run.members.get(x, {}).get("can_edit") for x in plan["members"][1:])
-    return bool(member["can_edit"] and (role == "answer" and plan["mode"] in ("solo", "review") or role == "step" and plan["mode"] == "custom" and plan["folder"]))
+    if not member["can_edit"] or role == "summary" and run.work:  # What the others changed waits for the user first.
+        return False
+    return "review" if role == "review" else True
 
 
-def refused(store, key, turn):
-    """The user said no in this turn, so nobody asks again."""
-    return any(q.get("granted") is False for r in store.rows("select body from questions where task=? and turn=?", key, turn) for q in json.loads(r["body"]))
+def refused(run, slot):
+    """The user said no in this turn, so nobody asks again. Those who work at the same time ask and are answered one by one."""
+    for r in run.store.rows("select slot,body from questions where task=? and turn=?", run.key, run.turn):
+        if any(q.get("granted") is False for q in json.loads(r["body"])) and (
+                not preflight.apart(run.setup, r["slot"].split(":")[1]) or preflight.seat(r["slot"]) == preflight.seat(slot)):
+            return True
+    return False
 
 
-def allow(engine, key, change, active):
-    """Change the access of the latest turn and of the conversation. change(plan) edits a plan. Everything is checked on a copy first."""
+def scope(run, role, slot, folder):
+    """What the user allows with the button, for the text on the card."""
+    if role == "preflight":
+        return "team"
+    if lasting(run.setup, slot):
+        return "task"
+    if run.setup["folder"] and preflight.apart(run.setup, role):
+        return "copy"
+    return "check" if role == "review" and folder and run.work else "once"
+
+
+def allow(engine, key, change, active, keep=True):
+    """Change the access of the latest turn and, with keep, of the conversation. change(plan) edits a plan. Everything is checked on a copy first."""
     store = engine.store
     turn, task = store.turn(key), store.task(key)
     plan, saved = engine.running[key]["setup"] if active else store.plan(key, turn), task["setup"]
     trial = copy.deepcopy(plan)
     change(trial)
-    if trial["edit"]:
+    if preflight.edits(trial):
         engine.check_free(key, trial)
         engine.check_editors(trial)
         engine.check_access(trial)
     change(plan)  # The running turn reads this very plan before each of its steps.
-    if not plan.get("action"):
+    if keep and not plan.get("action"):
         change(saved)
     store.write("update tasks set setup=? where id=?", json.dumps(saved), key)
     store.write("update plans set body=? where task=? and turn=?", json.dumps(plan), key, turn)
@@ -143,8 +185,9 @@ def answer(engine, key, data):
         if permission:  # Only this button widens the access. Words never do.
             if type(granted) is not bool:
                 raise Refused(400, "Check your answers")
-            if granted and active:
-                allow(engine, key, lambda plan: widen(plan, q["slot"]), True)
+            if granted and (active or not last):  # After a pause the last answer starts the work again, see resume.
+                plan = store.plan(key, turn)
+                allow(engine, key, lambda p: give(p, q["slot"]), active, lasting(plan, q["slot"]))
             said = (YES_WORKERS if ":preflight:" in q["slot"] else YES) if granted else NO
             note = values[0].strip()
             values = [said + (" The user added: " + note if note else "")]
@@ -176,10 +219,10 @@ def resume(engine, key, data, answering=None, values=None):
                                plan.get("root") and plan["root"] != copies.same(plan["folder"])):
             raise Refused(409, "The project folder isn't there any more")
         granted = bool(answering and answering["body"][0].get("granted"))
-        if plan["edit"] and data.get("confirm") is not True:
+        if preflight.edits(plan) and data.get("confirm") is not True:
             raise Refused(409, "Confirm file access again")
         if granted:  # The user has just allowed it with the button.
-            widen(plan, answering["slot"])
+            give(plan, answering["slot"])
             engine.check_editors(plan)
         swap = data.get("replace", {})
         failed = {r["slot"]:r["who"] for r in state["unfinished"]}
@@ -207,9 +250,11 @@ def resume(engine, key, data, answering=None, values=None):
                     raise Refused(400, "Choose another assistant")
         plan.pop("unavailable",None)
         plan.setdefault("replacements", {}).update(swap)
+        if plan.get("grants"):  # Leave was for the one who asked. Someone who takes over asks again.
+            plan["grants"] = [g for g in plan["grants"] if g not in map(preflight.seat, swap)]
         text = next(m["text"] for m in store.messages(key) if m["turn"] == turn and m["who"] == "user")
         engine.start(key, plan, text, resume=turn, data={"answer":answering, "values":values})
-        if granted and not plan.get("action"):  # It stays for the conversation, like the setting next to the folder.
+        if granted and lasting(plan, answering["slot"]):  # It stays for the conversation, like the setting next to the folder.
             widen(task["setup"], answering["slot"])
             store.write("update tasks set setup=? where id=?", json.dumps(task["setup"]), key)
 
@@ -296,6 +341,9 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
         raise runner.Stopped("Stopped")
     if run.clock.total >= pace.TOTAL:
         raise pace.TooLong
+    leave = False
+    if access == "read" and allowed(plan, slot):
+        access, leave, rule = "edit", preflight.seat(slot) in plan.get("grants", ()), run.widened(rule)
     member = run.engine.ready().get(name)
     if not member or access == "edit" and not member["can_edit"]:
         with run.count_lock:
@@ -347,6 +395,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             folder = str(files.workspace(run.key, "anonymous-"+str(plan.get("anonymous_from",1))))
         if plan.get("action") == "mutual" and not plan["folder"]:
             folder = str(files.workspace(run.key, "review-"+original))
+        if leave:
+            rule, folder = run.leave(rule, role), run.own(original, role, folder)
         here = folder or run.folder
         cli = member["kind"] == "cli"
         # Claude reads only what is in a directory of its own. Never add local/, the shared upload store or other transcripts.
@@ -376,7 +426,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 follow += "\nQuestions: " + q["body"] + "\nUser answered: " + q["reply"]
             if follow and saved:
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
-            offer = may_ask(run, current, role, access)
+            offer = may_ask(run, current, role, access, slot)
             extra = activity.instruction(token, offer) + follow
             if part > 1:
                 extra += (f"\nThis is round {part} of your work on this step. Your last stage report says where things stand. Go on from there and don't start over. "
@@ -424,9 +474,15 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             # Kept right away, so nothing is lost if the answer comes tomorrow or the hub closes.
             saved = config.redact(text[:text.rindex(f"<ask-{token}>")].strip())
             store.write("update messages set text=? where id=?", saved, row)
+            if q[0].get("permission"):
+                q[0]["scope"] = scope(run, role, slot, folder)
             if ask_user(run, slot, name, watch, q):
-                rule = run.widened(rule)
-                access = "edit" if role in ("answer", "step") else access
+                if preflight.seat(slot) in plan.get("grants", ()):
+                    access, rule, folder = "edit", run.leave(rule, role), run.own(original, role, folder)
+                    here = folder or run.folder
+                else:
+                    rule = run.widened(rule)
+                    access = "edit" if role in ("answer", "step") else access
         if plan.get("early") and role == "answer" and text.strip().splitlines()[-1:] == [f"<end-{token}/>"]:
             run.early = name
             text = text.strip().rsplit("<end-",1)[0].rstrip()

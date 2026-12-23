@@ -273,7 +273,7 @@ def revise(run):
         updated["files"] += [dict(r,rejected=r["name"] in refused or r.get("rejected",False)) for n,r in rows.items()
                              if n not in there and n not in data and n not in pack["used"]]
         updated["approved"] = None  # The user checks this round, not a reviewer.
-        updated["required"] = pack.get("required")
+        updated["required"], updated["several"] = pack.get("required"), pack.get("several")
         revised = {r["name"]:base64.b64decode(next(iter(r["versions"].values()))) for r in updated["files"]
                    if r["name"] in there and next(iter(r["versions"].values())) is not None}
         updated["selection"] = selection_id(revised)

@@ -148,7 +148,7 @@ class Engine:
             chosen[name], levels[name] = self.choice(ready[name], (data.get("models") or {}).get(name), (data.get("efforts") or {}).get(name), lists)
         edit = any(x["edit"] for x in steps) if steps else data.get("edit", False)
         if type(edit) is not bool or edit and mode in ("compare", "discuss"):
-            raise Refused(400, "Comparing and discussing can't change files")
+            raise Refused(400, "Comparing and discussing start read-only. An assistant asks when it needs more")
         self.check_editors(dict(mode=mode, members=names, steps=steps, edit=edit), ready)
         milestones = data.get("milestones", False) if mode in ("review","parallel") else False
         if type(milestones) is not bool:
@@ -177,7 +177,7 @@ class Engine:
         """Two tasks may read one folder at the same time, but nobody else works in it while files change."""
         folder = setup["folder"]
         for name, other in self.running.items():
-            if name != key and folder and other["setup"]["folder"] and (setup["edit"] or other["setup"]["edit"]) \
+            if name != key and folder and other["setup"]["folder"] and (preflight.edits(setup) or preflight.edits(other["setup"])) \
                     and inside(Path(folder), Path(other["setup"]["folder"])):
                 raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
 
@@ -563,10 +563,41 @@ class Engine:
 
     def compare(self, run):
         run.names = [n for n in run.names if n not in run.setup.get("dropped",[])]
+        if run.setup.get("copies"):
+            run.workplace()
         with ThreadPoolExecutor(len(run.names)) as pool:
             jobs = [pool.submit(run.attempt, name, "answer", "Answer on your own.") for name in run.names]
-            failed = sum(not job.result() for job in jobs)
-        return self.finish(run, failed)
+            lost = [name for name, job in zip(run.names, jobs) if not job.result()]
+        pack = self.gather(run, lost, 1) if run.work else None
+        if pack and pack["files"]:
+            self.store.save_changes(run.key, run.turn, pack)
+        result = self.finish(run, len(lost), pack)
+        if run.work and not lost:
+            run.work.close()
+        return result
+
+    def gather(self, run, lost, number):
+        """What was changed in the copies, under the names of those who did the work in the end. lost: who didn't finish."""
+        pack, swaps = run.work.changes(run.turn, lost), run.setup.get("replacements", {})
+
+        def owner(who):
+            slot = f"{who}:answer:{number}"
+            return run.givers.get(slot, swaps.get(slot, who))
+        for row in pack["files"]:
+            row["versions"] = {owner(w): v for w, v in row["versions"].items()}
+        lost = pack["failed"] = [owner(w) for w in lost]
+        if run.setup["mode"] == "compare":  # Two answers to the same question. Parts of both don't belong together.
+            pack["approved"] = None  # No reviewer looked at it.
+            pack["several"] = len({w for row in pack["files"] for w in row["versions"]}) > 1
+            for row in pack["files"]:
+                row["clash"] = pack["several"]
+        else:
+            integration.prepare(pack)
+        auto = {r["name"]:next(iter(r["versions"])) for r in pack["files"] if not copies.collide(r) and
+                not any(v in lost for v in r["versions"]) and None not in r["versions"].values()}
+        if auto:
+            integration.validate(pack,auto,{})
+        return pack
 
     def discuss(self, run):
         failed = 0
@@ -579,16 +610,26 @@ class Engine:
                     "Say where you agree, where you disagree and why. Don't repeat points already made."), write=True)
         return self.finish(run, failed)
 
-    def finish(self, run, failed):
+    def finish(self, run, failed, pack=None):
         if not run.answers:
             return "failed", "None of the assistants answered"
+        count = len(pack["files"]) if pack else 0
         if run.setup["summary"]:
             allowed = [m for m in run.store.messages(run.key) if m["turn"] == run.turn and m["info"].get("replaces",m["who"]) in run.names and m["status"]=="done"]
             only = run.join(allowed,config.settings()["history_chars"]) if run.setup["mode"]=="compare" else None
             run.ask(run.setup["summary"], "summary", (
                 "Write the conclusion for the user from the answers above. Give the best answer first, "
-                "then what the assistants disagreed on and what is still uncertain."), before=only, write=only is None)
-        return ("needs_you", f"{failed} answer{'s' if failed > 1 else ''} failed") if failed else ("done", None)
+                "then what the assistants disagreed on and what is still uncertain."
+                + (" Some of them changed files in copies of the project. The current folder holds those changes. Different versions of a file are in .versions, one folder for each assistant. "
+                   "Nothing is in the project yet, because the user picks." if count else "")), before=only, write=only is None,
+                folder=str(run.work.together(pack)) if count else None)
+        if failed:
+            return "needs_you", f"{failed} answer{'s' if failed > 1 else ''} failed"
+        return ("needs_you", self.waiting(count)) if count else ("done", None)
+
+    @staticmethod
+    def waiting(count):
+        return f"{count} changed file{'s are' if count > 1 else ' is'} ready. Look through them and put them into your project"
 
     def custom(self, run):
         """Pass the previous answer only when this step requests it."""
@@ -616,20 +657,8 @@ class Engine:
               "Start your reply with the single word READY if they can begin. Otherwise start with STOP and say what the user must change in the plan. Don't change any files."))
         if not first(go, "READY", "STOP"):
             return "needs_you", "The plan didn't pass the first check, so nobody started"
-        work = None
-        if run.setup["edit"]:
-            base = files.directory("tasks",run.key,"parallel",str(run.turn))
-            if run.setup.get("baseline") is not None:
-                work = copies.Work.__new__(copies.Work)
-                work.project,work.base,work.root = Path(run.folder),base,run.setup["root"]
-                work.before, work.left = run.setup["baseline"], run.setup["excluded"]
-                work.people = {who:base/who for who in people}
-                if any(not p.is_dir() or copies.linked(p) for p in [base/"0-start",*work.people.values()]) or integration.baseline(base/"0-start") != work.before:
-                    raise runner.RunError("The project folder isn't there any more")
-            else:
-                work = copies.Work(run.folder,people,base)
-                run.setup.update(baseline=work.before,excluded=work.left)
-                self.store.write("update plans set body=? where task=? and turn=?",json.dumps(run.setup),run.key,run.turn)
+        if run.setup["edit"] or run.setup.get("copies"):
+            run.workplace(people if run.setup["edit"] else ())
         serious = late = 0  # Reviews in a row with a serious problem, and final reviews that didn't pass
         rounds = run.setup["rounds"] if run.setup["milestones"] else 1
         for iteration in range(rounds):
@@ -641,26 +670,15 @@ class Engine:
                     f"You are worker {i + 1} of {len(people)}. The others work at the same time and can't see your work:\n{team}\n"
                     "Do only the part the user gave you, and keep to what the first check said. "
                     + (f"The current folder is your own copy of the project. The others have theirs. Very large files aren't in it. If the task names a file you can't find, read it in the original at {run.folder}, and change nothing there. "
-                       if work else "") + run.edit_rule() + milestone), before, step=number,
-                    access=run.access, folder=str(work.people[name]) if work else None) for i, name in enumerate(people)]
+                       if run.setup["edit"] else "") + run.edit_rule() + milestone), before, step=number,
+                    access=run.access, folder=str(run.work.people[name]) if run.setup["edit"] else None) for i, name in enumerate(people)]
                 failed = sum(not job.result() for job in jobs)
             if failed == len(people):
                 return "failed", "None of the assistants answered"
             lost = [people[i] for i, job in enumerate(jobs) if not job.result()]
-            pack = work.changes(run.turn, lost) if work else None
-            if pack:
-                replacements = run.setup.get("replacements",{})
-                def owner(who):
-                    return run.givers.get(f"{who}:answer:{iteration+1}", replacements.get(f"{who}:answer:{iteration+1}",who))
-                for change in pack["files"]:
-                    change["versions"]={owner(w):v for w,v in change["versions"].items()}
-                lost=pack["failed"]=[owner(w) for w in lost]
-                integration.prepare(pack)
-            if pack:
-                auto = {r["name"]:next(iter(r["versions"])) for r in pack["files"] if not copies.collide(r) and
-                        not any(v in lost for v in r["versions"]) and None not in r["versions"].values()}
-                if auto:
-                    integration.validate(pack,auto,{})
+            work = run.work  # Someone may have got a copy only now, after asking.
+            pack = self.gather(run, lost, iteration + 1) if work else None
+            lost = pack["failed"] if pack else lost
             saved = self.store.save_changes(run.key, run.turn, pack) if pack and pack["files"] else None
             if failed:
                 return "needs_you", f"{failed} answer{'s' if failed > 1 else ''} failed"
@@ -672,6 +690,8 @@ class Engine:
                 extra += "\n\n=== The changes ===\n" + config.redact(shown)
                 for row in pack["files"]:
                     row["unseen"] = row["name"] in unseen
+            elif run.setup.get("grants") and not run.setup["folder"]:
+                extra += "\nWorkers may have saved files in folders of their own. The user gets those files, but you can't open them. Judge the replies, and don't send work back for that reason."
             elif saved:
                 extra += ("\nThe current folder holds the project with everyone's changes together."
                          + (" Files that several of them changed are in .versions, one folder for each worker. Say which version to use." if any(map(copies.collide, pack["files"])) else ""))
@@ -702,7 +722,7 @@ class Engine:
                 return "needs_you", f"The limit of {rounds} round{'s' if rounds > 1 else ''} was reached before everything passed"
             return self.unsettled(run, state)
         if count:
-            return "needs_you", f"{count} changed file{'s are' if count > 1 else ' is'} ready. Look through them and put them into your project"
+            return "needs_you", self.waiting(count)
         return run.approved(judge) if not work else ("done", None)
 
     # Putting parallel work into the project
@@ -788,6 +808,7 @@ class Run:
         self.stop, self.folder, self.names, self.answers = stop, folder, setup["members"], 0
         self.members, self.cut = engine.ready(), False  # cut: the newest answer was too long to pass on in full
         self.early, self.sequence, self.count_lock = None, {}, threading.Lock()
+        self.work, self.copying = None, threading.Lock()  # Copies of the project, for those who work at the same time
         self.clock, self.givers = pace.Clock(), {}  # givers: who gave the last answer of a step, if someone took over
         self.completed = {m["slot"]:dict(m,info=json.loads(m["info"] or "{}")) for m in self.store.rows(
             "select c.slot,m.* from messages m join calls c using(id) where m.task=? and m.turn=? and m.status='done'",key,turn)}
@@ -810,6 +831,39 @@ class Run:
     def widened(self, rule):
         """The same instructions after the user gave leave to change files."""
         return rule.replace(READ_RULE, self.edit_rule(True)).replace(TEXT_TEAM, COPY_TEAM)
+
+    def leave(self, rule, role):
+        """The instructions for someone who asked and got leave for this message."""
+        rule = rule.replace(READ_RULE, "").replace(self.edit_rule(True), "")
+        if role == "review":
+            return rule + ("\nThe user allowed you to run commands and change files in the current folder for what you asked for. That comes before any rule above against changing files. "
+                           "Do only that, and leave fixes to the one who did the work."
+                           + (" The current folder is a copy made for this review, so nothing you change there is kept." if self.work else ""))
+        return rule + "\n" + ("The current folder is your own copy of the project. The user decides later which changes go into the project. Very large files and files with keys aren't in the copy. "
+                              if self.setup["folder"] and preflight.apart(self.setup, role) else "") + self.edit_rule(True)
+
+    def own(self, name, role, folder):
+        """Where someone with leave works. Several at the same time each get a place of their own."""
+        if not preflight.apart(self.setup, role):
+            return folder
+        if self.setup["folder"]:
+            return str(self.workplace([name]).people[name])
+        return folder or str(files.workspace(self.key, f"{self.setup['mode']}-{name}"))
+
+    def workplace(self, people=()):
+        """The copies of the project for this turn. After a pause they are used again, with the work done so far."""
+        plan = self.setup
+        with self.copying:
+            if not self.work:
+                base = files.directory("tasks", self.key, "parallel", str(self.turn))
+                self.work = copies.Work(self.folder, [], base) if plan.get("baseline") is None else \
+                    copies.Work.again(self.folder, base, plan, plan.get("copies", plan["members"][1:]))
+            for who in people:
+                self.work.add(who)
+            with self.engine.lock:
+                plan.update(baseline=self.work.before, excluded=self.work.left, copies=sorted(self.work.people))
+                self.store.write("update plans set body=? where task=? and turn=?", json.dumps(plan), self.key, self.turn)
+            return self.work
 
     def edit_rule(self, edit=None):
         if not (self.setup["edit"] if edit is None else edit):

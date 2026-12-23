@@ -400,6 +400,11 @@ async function daily() {
   checkCode('A request for leave has its own buttons', "var asked=leaveBox({id:'t1',status:'running',setup:{mode:'solo',folder:'C:/p'}},{id:5,turn:1,who:'one',body:[{question:'write calc.py',options:[],permission:'edit'}]});var askedText=JSON.stringify((function walk(n){return n.children?[n.textContent,...n.children.map(walk)]:String(n)})(asked));[T.leaveNo,T.allowEdit,T.stopHere,'write calc.py','C:/p'].every(x=>askedText.includes(x))");
   checkCode('Common time zones come first and typing finds the rest', "var zonesNow=findZones('');zonesNow.slice(0,6).join()==='America/New_York,America/Los_Angeles,Asia/Shanghai,Asia/Tokyo,Asia/Seoul,UTC' && zonesNow.length>300 && findZones('lond')[0]==='Europe/London' && findZones('beij')[0]==='Asia/Shanghai' && findZones('\u7ebd\u7ea6')[0]==='America/New_York' && findZones('new_y')[0]==='America/New_York' && findZones('zzzz').length===0");
   checkCode('A settled question shows what was asked and said', "var line=askedLine({id:9,who:'a',message:1,body:[{question:'Which color?',options:['red','blue']}],reply:['red']}), flat=JSON.stringify((function walk(n){return n.children?[n.textContent,...n.children.map(walk)]:String(n)})(line)); flat.includes('Which color?') && flat.includes('red') && flat.includes(T.unfold) && !flat.includes(T.youSaid)");
+  run("setMode('custom')"); run("setMode('solo')"); run("tick=async()=>{}"); await run("setLang('ko')");
+  checkCode('Untouched example steps follow the language', "setMode('custom');form().steps[0].task===TEXT.ko.samples[0][1][0]");
+  run("form().steps[0].task='my own'"); await run("setLang('en')");
+  checkCode('My own steps stay as they are', "form().steps[0].task==='my own'"); run("setMode('solo');delete modeChoices[key()]");
+  checkCode('The card says what the button allows', "var cards=['task','team','copy','check','once'].map(scope=>{const n=leaveBox({id:'t',status:'running',setup:{mode:'compare',folder:'demo'}},{id:1,who:'a',body:[{question:'x',options:[],permission:'edit',scope}]});return n.children[2].textContent});new Set(cards).size===5 && cards.every(x=>x.includes('demo')) && cards[2]===T.leaveCopy('demo') && leaveScope({setup:{mode:'parallel'}},{body:[{}]})==='team'");
   checkCode('Several questions share one stop button', "var many=questions({id:'t',setup:{members:['b','a']},status:'running',messages:[{turn:1}],pending:[{id:1,turn:1,who:'a',body:[{question:'x',options:[]}]},{id:2,turn:1,who:'b',body:[{question:'y',options:[]}]}]}), manyText=JSON.stringify((function walk(n){return n.children?[n.textContent,...n.children.map(walk)]:String(n)})(many[0])); many.length===1 && manyText.includes(T.manyAsk(2)) && manyText.indexOf(JSON.stringify('y'))<manyText.indexOf(JSON.stringify('x')) && manyText.split(JSON.stringify(T.stopHere)).length===manyText.split(JSON.stringify(T.manyAsk(2))).length");
   checkCode('A2 filename in link', "answerText('![x](file:///my%20image.png)',[{name:'my image.png'}])==='my image.png'");
   checkCode('B15 cumulative, excluding deposits', "chartPoints({points:[[1,9],[2,7],[3,10],[4,6]]},true).at(-1)[1]===6");
@@ -506,7 +511,7 @@ async function modeSwitches() {
       url.endsWith('/use') ? {...sample,files:[{...sample.files[0],used:'a'}]} : sample;
     run('var parts;openSheet=(title,body)=>{parts=body};tick=async()=>{}');
     await run("reviewChanges('sample')");
-    const checkButton=run('parts[5].lastElementChild'), result=run('parts[6]'), use=run('parts.at(-1).lastElementChild'), view=run('parts[3]');
+    const checkButton=run('parts[6].lastElementChild'), result=run('parts[7]'), use=run('parts.at(-1).lastElementChild'), view=run('parts[4]');
     const press = name => { const find = n => n.textContent===run('T.'+name) && n.onclick ? n : (n.children||[]).map(find).find(Boolean); find(view).onclick(); };
     check('Nothing is approved before the user says so',use.disabled && checkButton.disabled,'ok');
     press('approveIt');

@@ -621,12 +621,152 @@ class Daily(base.EngineCase):
         self.assertEqual(sorted(x.name for x in self.project.iterdir()),before)
 
     def test_nobody_asks_where_it_cannot_be_given(self):
-        locked=base.cli("two")
-        self.connect(self.editor("one"),locked)
-        for more in (dict(members=["two"]),dict(mode="compare",members=["one","two"]),dict(mode="discuss",members=["one","two"])):
+        """Without the file change test there is nothing to give. Leave out of Compare isn't handed on either."""
+        locked=base.cli("one")
+        self.connect(locked,self.editor("two"))
+        for more in (dict(),dict(mode="discuss",members=["one","two"])):
             with self.subTest(more):
                 key,calls=self.leave(True,**more)
-                self.assertFalse(any('"permission":"edit"' in c[2] for c in calls) or self.store.task(key)["setup"]["edit"])
+                self.assertFalse(any('"permission":"edit"' in c[2] for c in calls if c[0]=="one") or self.store.task(key)["setup"]["edit"])
+
+    def asking(self, askers, grants, **more):
+        """Everyone in askers wants leave. grants says what the user presses for whom. Returns the task and all calls (who, access, prompt, folder)."""
+        from core import turns
+        calls=[]
+        def reply(member,prompt,folder,access,*args,**kw):
+            who=member["id"]; calls.append((who,access,prompt,folder))
+            token=re.search(r"<ask-(\w+)>",prompt)[1]
+            if access=="edit":
+                (Path(folder)/"calc.py").write_text(f"by='{who}'\n","utf8"); (Path(folder)/(who+".txt")).write_text(who,"utf8")
+            elif who in askers and '"permission":"edit"' in prompt and "User answered:" not in prompt:
+                return f'<ask-{token}>[{{"question":"write calc.py","permission":"edit"}}]</ask-{token}>'
+            for word in ("COMPLETE","APPROVED","READY"):
+                if f"single word {word}" in prompt: return word
+            return who+(" wrote it" if access=="edit" else " as text")
+        with mock.patch.object(runner,"run",reply), mock.patch.object(activity,"WAIT",more.pop("wait",60)):
+            start=more.pop("start",None) or (lambda: self.engine.create(dict(dict(text="Write calc.py",folder=str(self.project)),**more)))
+            key=start(); turn=self.store.turn(key); left=dict(grants); end=time.time()+20
+            while time.time()<end:
+                rows=self.store.pending(key,turn)
+                if key not in self.engine.running and not rows: break
+                if key not in self.engine.running or len(rows)==len(left):
+                    for q in sorted(rows,key=lambda q:q["who"]):
+                        turns.answer(self.engine,key,dict(id=q["id"],answers=[""],grant=left.pop(q["who"]),confirm=True))
+                time.sleep(.02)
+            self.assertFalse(left)
+        return key,calls
+
+    def test_leave_while_comparing(self):
+        """Each one gets a copy. The project stays as it is until the user picks, and the leave ends with the message."""
+        from core import copies, turns
+        self.connect(self.editor("one"),self.editor("two"),self.editor("three"))
+        before=sorted(x.name for x in self.project.iterdir())
+        for wait in (60,.1):  # While they wait, and after a pause
+            with self.subTest(wait=wait):
+                key,calls=self.asking(["one","two","three"],dict(one=True,two=True,three=False),wait=wait,mode="compare",members=["one","two","three"],summary="three")
+                task,row=self.store.task(key),self.store.changes(key)
+                self.assertEqual((task["status"],task["setup"]["edit"]),("needs_you",False))
+                self.assertEqual(sorted(x.name for x in self.project.iterdir()),before)
+                self.assertEqual({f["name"]:sorted(f["versions"]) for f in row["body"]["files"]},{"calc.py":["one","two"],"one.txt":["one"],"two.txt":["two"]})
+                seen=copies.view(row["body"])
+                self.assertTrue(seen["several"] and all(f["collide"] and not f["conflicts"] for f in seen["files"]))  # Never merged, never taken without a choice
+                edits=[c for c in calls if c[1]=="edit"]
+                self.assertEqual(sorted(c[0] for c in edits),["one","two"])
+                self.assertTrue(all("your own copy of the project" in c[2] and engine.READ_RULE not in c[2] for c in edits))
+                last=calls[-1]  # The conclusion sees both versions and can't ask for more.
+                self.assertTrue(last[1]=="read" and ".versions" in last[2] and '"permission":"edit"' not in last[2])
+                self.assertFalse((files.directory("tasks",key,"parallel","1")/"one").exists())
+                self.assertEqual({q["body"][0]["scope"] for q in turns.asked(self.store,key)},{"copy"})
+        self.engine.use(key,row["id"],{"calc.py":"two","two.txt":"two"},dict(rejected=["one.txt"]))
+        self.assertEqual((self.project/"calc.py").read_text("utf8"),"by='two'\n")
+        self.assertEqual(self.store.task(key)["status"],"done")
+        # The next message starts read-only again.
+        key,calls=self.asking([],{},start=lambda:self.engine.reply(key,dict(text="Go on",mode="compare",members=["one","two"],folder=str(self.project))) or key)
+        self.assertEqual({c[1] for c in calls},{"read"})
+        self.assertFalse(self.store.plan(key,2).get("grants"))
+
+    def test_leave_for_one_while_comparing(self):
+        """One version doesn't clash with anything. Without a folder everyone has a place of their own anyway."""
+        from core import copies
+        self.connect(self.editor("one"),self.editor("two"))
+        key,calls=self.asking(["one"],dict(one=True),mode="compare",members=["one","two"])
+        self.assertFalse(any(f["collide"] for f in copies.view(self.store.changes(key)["body"])["files"]))
+        self.assertFalse((self.project/"calc.py").exists())
+        key,calls=self.asking(["one","two"],dict(one=True,two=True),mode="compare",members=["one","two"],folder="")
+        self.assertEqual((self.store.task(key)["status"],self.store.changes(key)),("done",None))
+        self.assertEqual(len({c[3] for c in calls if c[1]=="edit"}),2)
+        self.assertEqual(sorted(f["name"] for f in files.rows(self.store,key)),["calc.py","calc.py","one.txt","two.txt"])
+
+    def test_leave_in_discussions_reviews_and_quotes(self):
+        """One after the other, so they work in the folder itself. Leave is for one assistant in one role."""
+        from core import actions
+        self.connect(self.editor("one"),self.editor("two"),self.editor("three"))
+        key,calls=self.asking(["one"],dict(one=True),mode="discuss",members=["one","two"],rounds=2)
+        self.assertEqual([c[:2] for c in calls],[("one","read"),("one","edit"),("two","read"),("one","edit"),("two","read")])
+        self.assertTrue((self.project/"calc.py").exists())
+        self.assertFalse(self.store.task(key)["setup"]["edit"])
+        key,calls=self.asking(["two"],dict(two=True),mode="review",members=["one","two"])
+        self.assertEqual([c[:2] for c in calls],[("one","read"),("two","read"),("two","edit")])
+        self.assertIn(activity.ASK_REVIEW,calls[1][2])
+        self.assertIn("leave fixes to the one who did the work",calls[2][2])
+        source=self.store.messages(key)[1]["id"]
+        key,calls=self.asking(["three"],dict(three=True),start=lambda:actions.act(self.engine,key,dict(action="reply",source=source,targets=["three"],text="Save it"))["id"])
+        self.assertEqual([c[:2] for c in calls],[("three","read"),("three","edit")])
+        self.assertFalse(self.store.task(key)["setup"]["edit"])
+        # Two workers of a read-only parallel task: each one asks, only one gets it.
+        for name in ("calc.py","two.txt","three.txt"): (self.project/name).unlink(missing_ok=True)
+        key,calls=self.asking(["two","three"],dict(two=True,three=False),mode="parallel",members=["one","two","three"])
+        self.assertEqual({f["name"] for f in self.store.changes(key)["body"]["files"]},{"calc.py","two.txt"})
+        self.assertFalse((self.project/"calc.py").exists() or self.store.task(key)["setup"]["edit"])
+
+    def test_leave_blocks_other_tasks_and_ends_with_the_assistant(self):
+        """Another task in the folder has to finish first. After a stop, going on needs a yes, and someone else has to ask again."""
+        from core import turns
+        self.connect(self.editor("one"),self.editor("two"),self.editor("three"))
+        def reply(member,prompt,folder,access,*args,**kw):
+            token=re.search(r"<ask-(\w+)>",prompt)[1]
+            if access=="edit": raise runner.RunError("broken")
+            return "text" if member["id"]!="one" else f'<ask-{token}>[{{"question":"write","permission":"edit"}}]</ask-{token}>'
+        with mock.patch.object(runner,"run",reply):
+            key=self.engine.create(dict(text="x",mode="compare",members=["one","two"],folder=str(self.project)))
+            end=time.time()+10
+            while not self.store.pending(key,1) and time.time()<end: time.sleep(.02)
+            q=self.store.pending(key,1)[0]
+            self.engine.running["0"*12]=dict(setup=dict(self.engine.running[key]["setup"]),stop=threading.Event())
+            self.assertRaises(engine.Refused,turns.answer,self.engine,key,dict(id=q["id"],answers=[""],grant=True))
+            self.assertFalse(self.engine.running[key]["setup"].get("grants"))
+            self.engine.running.pop("0"*12)
+            turns.answer(self.engine,key,dict(id=q["id"],answers=[""],grant=True))
+            while key in self.engine.running and time.time()<end: time.sleep(.02)
+        self.assertTrue(turns.details(self.engine,key)["grant"])
+        slot=turns.details(self.engine,key)["unfinished"][0]["slot"]
+        seen=[]
+        with mock.patch.object(runner,"run",lambda member,prompt,folder,access,*a,**k:seen.append((member["id"],access)) or "text"):
+            self.assertRaises(engine.Refused,turns.resume,self.engine,key,dict(replace={slot:"three"}))
+            turns.resume(self.engine,key,dict(replace={slot:"three"},confirm=True))
+            while key in self.engine.running and time.time()<end: time.sleep(.02)
+        self.assertEqual(seen,[("three","read")])
+
+    def test_leave_lasts_through_a_long_step(self):
+        """A step can take several rounds. Leave from the first one still counts in the next."""
+        self.connect(self.editor("one"))
+        seen=[]
+        def reply(member,prompt,folder,access,*args,**kw):
+            seen.append(access); token=re.search(r"<ask-(\w+)>",prompt)[1]
+            if len(seen)==1: return f'<ask-{token}>[{{"question":"write","permission":"edit"}}]</ask-{token}>'
+            return "part one" if len(seen)==2 else "done"
+        from core import pace, turns
+        first=[True]
+        def more(text,token):
+            again=text=="part one" and first and first.pop()
+            return text,bool(again)
+        with mock.patch.object(runner,"run",reply), mock.patch.object(pace,"more",more):
+            key=self.engine.create(dict(text="x",members=["one"],folder=str(self.project)))
+            end=time.time()+10
+            while not self.store.pending(key,1) and time.time()<end: time.sleep(.02)
+            turns.answer(self.engine,key,dict(id=self.store.pending(key,1)[0]["id"],answers=[""],grant=True))
+            while key in self.engine.running and time.time()<end: time.sleep(.02)
+        self.assertEqual(seen,["read","edit","edit"])
 
     def test_access_switched_while_running(self):
         """The choice next to the folder counts from the next step on. Another task in the same folder still blocks it."""

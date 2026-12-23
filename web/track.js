@@ -235,7 +235,7 @@ async function saveCsv() {
 async function track() {
   const [a, b] = span(), data = await api(`quota?from=${a}&to=${b}${accountQuery()}`), set = data.settings, cover = data.coverage, percent = v => num(v * 100), next = data.next;
   const change = name => act(async e => { if(name==='quota_minutes' && (!e.currentTarget.value || !e.currentTarget.checkValidity())) { if(e.currentTarget.value)e.currentTarget.reportValidity();return; } await api('quota/settings', { [name]: name === 'quota_auto' ? e.currentTarget.checked : +e.currentTarget.value }); document.activeElement?.blur(); await reload(); });
-  const pick = (name, values, text) => el('select', { 'aria-label': name, onchange: change(name) }, options([...new Set([...values, set[name]])].sort((x, y) => x - y).map(v => [v, text(v)]), set[name]));
+  const pick = (name, values, text) => el('select', { onchange: change(name) }, options([...new Set([...values, set[name]])].sort((x, y) => x - y).map(v => [v, text(v)]), set[name]));
   const charts = data.members.flatMap(q => q.rows.filter(r => r.points?.some(Boolean) && r.state !== 'gone').map(r => [q, r]));
   const word = next && (next.source === 'reset' ? T.beforeReset(next.who.map(id => member(id).name).join(T.comma)) : next.source === 'retry' ? T.retry : '');
   return el('div', { class: 'page broad track' }, el('div', { class: 'row trackHead' }, rangeBar(),

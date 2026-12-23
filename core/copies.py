@@ -118,6 +118,32 @@ class Work:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
+    @classmethod
+    def again(cls, project, base, plan, people):
+        """The copies of a turn that was paused, with the work done so far."""
+        work = cls.__new__(cls)
+        work.project, work.base, work.root = Path(project), base, plan["root"]
+        work.before, work.left = plan["baseline"], plan["excluded"]
+        work.people = {who: base / who for who in people}
+        places = [base / "0-start", *work.people.values()]
+        if any(not p.is_dir() or linked(p) for p in places) or {name: digest(path.read_bytes()) for name, path in walk(places[0])[0]} != work.before:
+            raise runner.RunError("The project folder isn't there any more")
+        return work
+
+    def add(self, who):
+        """One more copy, made from the same state of the project as the others."""
+        place, temp = self.base / who, self.base / ("0-new-" + who)
+        if who in self.people:
+            return
+        try:
+            if not place.is_dir():
+                shutil.rmtree(temp, ignore_errors=True)
+                shutil.copytree(self.base / "0-start", temp)
+                config.patiently(lambda: os.replace(temp, place))
+        except (OSError, shutil.Error) as exc:
+            raise runner.RunError(f"The folder could not be copied: {getattr(exc, 'strerror', None) or type(exc).__name__}") from None
+        self.people[who] = place
+
     def close(self):
         shutil.rmtree(self.base, ignore_errors=True)
 
@@ -207,7 +233,7 @@ def diff(row, who):
 
 def view(pack):
     """For the page and for a reviewer that can't open files."""
-    return dict(report=pack.get("report"),required=pack.get("required"), folder=pack["folder"], approved=pack["approved"], left=pack["left"], files=[
+    return dict(several=bool(pack.get("several")), report=pack.get("report"),required=pack.get("required"), folder=pack["folder"], approved=pack["approved"], left=pack["left"], files=[
         dict(name=row["name"], conflicts=row.get("conflicts",[]), used=pack["used"].get(row["name"]), collide=collide(row), unseen=row.get("unseen", False),
              rejected=row.get("rejected", False), kept=row.get("kept", False),
              versions=[dict(who=who, failed=who in pack.get("failed", ()), kind="deleted" if data is None else "added" if row["was"] is None else "edited", diff=diff(row, who))

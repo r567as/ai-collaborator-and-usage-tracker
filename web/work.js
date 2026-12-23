@@ -102,7 +102,7 @@ const versionOf = (mine, r) => mine.who[r.name] || (r.versions.find(v => v.kind 
 async function approveAll(t) {
   const pack = await api(`tasks/${t.id}/changes`), mine = reviewOf(pack), files = pack.files.filter(r => canUse(r) && !r.rejected);
   const clash = files.filter(r => r.collide && mine.marks[r.name] !== 'yes'), gone = pack.files.filter(r => !r.used && !canUse(r)).map(r => r.name);
-  if (clash.length) { mine.at = clash[0].name; await reviewChanges(t.id); return toast(T.pickFirst(clash.length)); }
+  if (clash.length) { mine.at = clash[0].name; await reviewChanges(t.id); return toast(pack.several ? T.oneEach : T.pickFirst(clash.length)); }
   const tell = gone.length ? `${gone.join('\n')}\n${T.deleteSelf}` : '';
   if (!files.length) { if (confirm(tell)) { await operation(t.id, 'accept'); await reload(); } return; }
   const picks = Object.create(null), lines = files.map(r => {
@@ -119,7 +119,7 @@ async function approveAll(t) {
 async function reviewChanges(id) {
   let pack = inOrder(await api(`tasks/${id}/changes`)), mine = reviewOf(pack), verified = '', busy = false;
   const { marks, notes, pieces } = mine, locked = open?.id === id && open.status === 'running', people = ready().filter(m => m.can_edit);
-  const go = el('button', { type: 'button', class: 'primary push' }), hint = el('p', { class: 'small' }), tabs = el('div', { class: 'row tight fileTabs' }), view = el('section', { class: 'file' }), diagnostics = el('section');
+  const go = el('button', { type: 'button', class: 'primary push' }), hint = el('p', { class: 'small' }), tabs = el('div', { class: 'row tight fileTabs' }), wholes = el('div', { class: 'row tight' }), view = el('section', { class: 'file' }), diagnostics = el('section');
   const script = el('input', { type: 'text', value: pack.required || '', placeholder: T.testPath, 'aria-label': T.testPath, title: T.testPath }), check = el('button', { type: 'button' }, T.validate), testRow = el('div', { class: 'row testRow' }, script, check);
   const fixer = el('select', { 'aria-label': T.whoFixes }), sending = el('div', { class: 'row' }, el('label', { class: 'row tight' }, el('span', {}, T.whoFixes), fixer), el('small', {}, T.sendBackNote));
   const usable = () => pack.files.filter(canUse), marked = mark => usable().filter(r => marks[r.name] === mark).map(r => r.name);
@@ -174,6 +174,12 @@ async function reviewChanges(id) {
     invalidate(); draw();
     if (mark === 'fix') view.querySelector('.changeNote')?.focus();
   }
+  // Several answers to one question: take everything from one assistant, because parts of two solutions rarely fit.
+  const authors = () => [...new Set(usable().flatMap(r => r.versions.filter(v => v.kind !== 'deleted').map(v => v.who)))].filter(who => !who.startsWith('@'));
+  function takeWhole(who) {
+    for (const r of usable()) { const has = r.versions.some(v => v.who === who && v.kind !== 'deleted'); if (has) mine.who[r.name] = who; marks[r.name] = has ? 'yes' : 'no'; }
+    invalidate(); draw();
+  }
   function passages(r) {
     pieces[r.name] ||= [];
     return r.conflicts.map((part, i) => {
@@ -187,7 +193,7 @@ async function reviewChanges(id) {
     const button = (name, label, title, style = '') => el('button', { type: 'button', class: style, title, 'aria-pressed': String(mark === name), onclick: () => decide(r, name) }, label);
     const yes = button('yes', r.versions.length > 1 ? T.approveBy(versionName(who)) : T.approveIt, '', 'primary push');
     yes.disabled = v?.kind === 'deleted' || !partsReady(r);
-    return [el('div', { class: 'row' }, el('code', {}, r.name), el('span', { class: 'tag' }, kinds[r.versions[0].kind]), r.used ? el('span', { class: 'tag ok' }, T.inProject) : [r.collide && el('span', { class: 'tag warn' }, T.collide), r.unseen && el('span', { class: 'tag warn' }, T.unseen), v?.failed && el('span', { class: 'tag warn' }, T.unfinished)],
+    return [el('div', { class: 'row' }, el('code', {}, r.name), el('span', { class: 'tag' }, kinds[r.versions[0].kind]), r.used ? el('span', { class: 'tag ok' }, T.inProject) : [r.collide && r.versions.length > 1 && el('span', { class: 'tag warn' }, pack.several ? T.oneEach : T.collide), r.unseen && el('span', { class: 'tag warn' }, T.unseen), v?.failed && el('span', { class: 'tag warn' }, T.unfinished)],
         r.versions.length > 1 && !r.used ? el('select', { class: 'push', 'aria-label': r.name, onchange: e => { mine.who[r.name] = e.target.value; if (marks[r.name] === 'yes') delete marks[r.name]; invalidate(); draw(); } },
           options([...(r.conflicts?.length ? [['@parts', T.assemble]] : []), ...r.versions.filter(x => x.who !== '@parts').map(x => [x.who, versionName(x.who)])], who)) : el('small', { class: 'push' }, versionName(who))),
       ...(who === '@parts' && r.conflicts?.length && !r.used ? passages(r) : [v.kind === 'deleted' ? el('p', { class: 'small' }, T.deleteSelf) : diffView(v.diff)]),
@@ -198,7 +204,8 @@ async function reviewChanges(id) {
   function draw() {
     const used = pack.files.filter(r => r.used).length, now = pack.files.find(r => r.name === mine.at) || undecided()[0] || pack.files[0], signs = { yes: '✓ ', no: '✕ ', fix: '✎ ' }, words = { yes: T.approveIt, no: T.rejectIt, fix: T.askChange };
     mine.at = now?.name || '';
-    hint.textContent = used ? T.usedNow(used) : T.changesHint;
+    hint.textContent = used ? T.usedNow(used) : pack.several ? T.severalHint : T.changesHint;
+    wholes.replaceChildren(...(pack.several && !locked && usable().length ? authors().map(who => el('button', { type: 'button', onclick: () => takeWhole(who) }, T.wholeOf(versionName(who)))) : []));
     tabs.replaceChildren(...pack.files.map(r => { const mark = r.used ? 'yes' : marks[r.name];
       return el('button', { type: 'button', class: 'chip ' + (mark || ''), 'aria-pressed': String(r === now), title: r.used ? T.inProject : words[mark] || '', onclick: () => { mine.at = r.name; draw(); } }, (signs[mark] || '') + r.name); }));
     tabs.hidden = pack.files.length < 2;
@@ -225,7 +232,7 @@ async function reviewChanges(id) {
   fixer.replaceChildren(...options(people.map(m => [m.id, m.name]), mine.by || people[0]?.id));
   fixer.onchange = () => { mine.by = fixer.value; };
   draw(); report(pack.report, true);
-  openSheet(T.changesHead, [hint, pack.approved === false && el('p', { class: 'warnline' }, T.notApproved), tabs, view, sending, testRow, diagnostics, pack.left.length > 0 && el('p', { class: 'small' }, T.leftOut(pack.left.slice(0, 12).join(T.comma))), el('div', { class: 'row foot' }, el('small', {}, pack.folder), go)], true, keeps);
+  openSheet(T.changesHead, [hint, wholes, pack.approved === false && el('p', { class: 'warnline' }, T.notApproved), tabs, view, sending, testRow, diagnostics, pack.left.length > 0 && el('p', { class: 'small' }, T.leftOut(pack.left.slice(0, 12).join(T.comma))), el('div', { class: 'row foot' }, el('small', {}, pack.folder), go)], true, keeps);
 }
 
 // The three notes

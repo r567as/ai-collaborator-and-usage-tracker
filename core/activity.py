@@ -48,20 +48,23 @@ def questions(text, token, permission=False):
         return None
 
 
+HOW_TO_ASK = ("Use the block below with exactly one item, "
+              '{"question":"what you want to change or run, where and why, in one or two sentences","permission":"edit"}. '
+              "The user allows or refuses it with a button, and you go on from there. ")
 ASK_EDIT = ("This step is read-only. If the task needs files to be created or changed, or commands that read-only mode blocks, ask for permission first instead of handing in text. "
-            "Do that right away, before the rest of the work. Use the block below with exactly one item, "
-            '{"question":"what you want to change or run, where and why, in one or two sentences","permission":"edit"}. '
-            "The user allows or refuses it with a button, and you go on from there. ")
-NO_EDIT = "This step stays read-only, and an answer can't change that. So don't ask for permission to change files. Put the full result in your reply. "
+            "Do that right away, before the rest of the work. " + HOW_TO_ASK)
+ASK_REVIEW = ("This step is read-only, and that is enough for most reviews. Ask for permission only if you can't judge the work without a command or a file that read-only mode blocks. "
+              + HOW_TO_ASK)
+NO_EDIT = "This step stays read-only, and an answer can't change that. So don't ask for permission to change files. Put the full result in your reply, and say what you couldn't do. "
 
 
 def instruction(token, permission=None):
-    """permission: True if this step may ask for leave to change files, False if it stays read-only, None if it has leave already."""
+    """permission: True or "review" if this step may ask for leave to change files, False if it stays read-only, None if it has leave already."""
     return ("\nIf you need user input, first leave your work in a state that can be picked up later. Then write what is done, what you found and what is left, "
             "because the hub keeps only this text and gives it back to you with the answer. If no answer comes within ten minutes, the task pauses there. "
             "After that, stop with this block on a new line, with JSON in the user's language. "
             "Use [] for free text. The user can pick an option or answer in their own words. For an action outside the grant, describe the action, target and impact and ask for approval or refusal. "
-            + {True: ASK_EDIT, False: NO_EDIT, None: ""}[permission] +
+            + {True: ASK_EDIT, "review": ASK_REVIEW, False: NO_EDIT, None: ""}[permission] +
             "Answers do not expand file access. Do not perform an unauthorized action. "
             f'\n<ask-{token}>[{{"question":"...","options":[]}}]</ask-{token}>')
 

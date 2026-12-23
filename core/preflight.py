@@ -40,6 +40,22 @@ def review(plan, problems):
     return accepted, challenge
 
 
+def seat(slot):
+    """Whose leave a step uses. It counts for everything this assistant does in the same role, in a workflow only for the one step."""
+    who, role, n = slot.split("~")[0].split(":")
+    return f"{who}:{role}:{n}" if role == "step" else f"{who}:{role}"
+
+
+def apart(plan, role):
+    """Whether several do this kind of step at the same time. Then each one changes files in a place of its own."""
+    return role == "answer" and plan["mode"] in ("compare", "parallel") and not plan.get("action")
+
+
+def edits(plan):
+    """Whether anybody may change files in this turn: the ones the user picked, or someone who asked and got leave (grants)."""
+    return bool(plan.get("edit") or plan.get("grants"))
+
+
 def participants(plan):
     """Map actual roles to the access they need. Ignore unused and dropped seats."""
     roles = {}
@@ -63,6 +79,11 @@ def participants(plan):
     for slot, who in plan.get("replacements", {}).items():
         original, role, _ = slot.split(":")
         add(who, roles.get(original, False) and role not in ("review","preflight"))
+    for grant in plan.get("grants", []):
+        original, role = grant.split(":")[:2]
+        if not apart(plan, role):  # A copy lies in local/, so the project itself is only read.
+            for who in [w for slot, w in plan.get("replacements", {}).items() if seat(slot) == grant] or [original]:
+                add(who, True)
     return roles
 
 

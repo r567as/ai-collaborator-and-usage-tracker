@@ -173,29 +173,34 @@ function askedLine(q) {
     el('summary',{},el('span',{class:'askedText'},(leave?T.leaveAsked:T.askedYou)+q.body[0].question),el('span',{class:'askedReply'},answerOf(q)),more),...parts);
 }
 const wantsLeave = q => q.body[0]?.permission==='edit';
+// What the button allows (scope in core/turns.py). task and team stay for the conversation. The others count for one assistant and one message.
+const LEAVE = { task:'leaveWhat', team:'leaveTeam', copy:'leaveCopy', check:'leaveCheck', once:'leaveOnce' };
+const leaveScope = (t,q) => q.body[0].scope || (t.setup.mode==='parallel'?'team':'task');
 // After the user allowed or stopped changes, the setting next to the folder says the same, and so does the next message.
 function showAccess(t,edit) {
   memory.set('access-'+t.id,edit?'1':'0');
   if(t.setup.mode==='custom') delete forms[t.id]; else if(forms[t.id]) forms[t.id].allow=edit;
 }
 async function giveLeave(t,q,grant,words='') {
-  await operation(t.id,'answer',{id:q.id,answers:[words],grant}); answering.delete(q.id);
-  if(grant) showAccess(t,true);
+  const again=t.status!=='running' && t.grant && t.pending.length===1; // The work goes on after a pause, also for those who had leave before.
+  if(again && !confirm([T.grantAgain,names(t.setup),t.setup.folder].filter(Boolean).join('\n'))) return;
+  await operation(t.id,'answer',{id:q.id,answers:[words],grant,confirm:!!again}); answering.delete(q.id);
+  if(grant && ['task','team'].includes(leaveScope(t,q))) showAccess(t,true);
   shown=''; await tick();
 }
 // An assistant asks for leave to change files. Only these buttons give it, never a typed answer.
-function leaveBox(t,q) {
-  const kept=answering.get(q.id)||[{pick:-1,text:''}], team=t.setup.mode==='parallel';
+function leaveBox(t,q,alone=true) {
+  const kept=answering.get(q.id)||[{pick:-1,text:''}];
   const box=el('textarea',{rows:1,maxlength:2000,'aria-label':T.leaveWords,placeholder:T.leaveWords,oninput:e=>{kept[0].text=e.target.value;answering.set(q.id,kept);}});
   box.value=kept[0].text;
   const decide=grant=>()=>giveLeave(t,q,grant,box.value);
   return el('div',{class:'card question'},el('b',{},T.leaveTitle(member(q.who).name)),el('p',{},q.body[0].question),
-    el('small',{},(team?T.leaveTeam:T.leaveWhat)(t.setup.folder||T.space)),box,
-    el('div',{class:'row'},t.status!=='stopped' && stopHere(t),
+    el('small',{},T[LEAVE[leaveScope(t,q)]](t.setup.folder||T.space)),box,
+    el('div',{class:'row'},alone && t.status!=='stopped' && stopHere(t),
       chipBtn(T.leaveNo,decide(false),'push'),chipBtn(T.allowEdit,decide(true),'primary')));
 }
 function questionBox(t,q,alone=true) {
-  if(wantsLeave(q)) return leaveBox(t,q);
+  if(wantsLeave(q)) return leaveBox(t,q,alone);
   // One of the options or the user's own words. The last one touched counts, and the other stays on screen.
   const kept=answering.get(q.id)||q.body.map(()=>({pick:-1,text:''}));
   const value=i=>kept[i].pick>=0 ? q.body[i].options[kept[i].pick] : kept[i].text;
@@ -805,7 +810,7 @@ $('#zoneChoice').onclick=()=>{
   const row=(id,name,note)=>el('button',{type:'button',role:'option','aria-selected':String(id===now),onclick:act(choose(id))},el('span',{},name),el('small',{},note));
   const show=()=>{
     const found=findZones(field.value), some=found.slice(0,60);
-    list.replaceChildren(...[!field.value.trim() && row('',T.system,''),...some.map(id=>row(id,id==='UTC'?id:cityOf(id),id==='UTC'?'':zoneOffset(id)+' · '+id.split('/')[0].replaceAll('_',' '))),
+    list.replaceChildren(...[!field.value.trim() && row('',T.systemZone,''),...some.map(id=>row(id,id==='UTC'?id:cityOf(id),id==='UTC'?'':zoneOffset(id)+' · '+id.split('/')[0].replaceAll('_',' '))),
       !found.length && el('p',{class:'small'},T.noMatch),found.length>some.length && el('p',{class:'small'},T.typeMore(found.length-some.length))].filter(Boolean));
   };
   const field=el('input',{type:'search',maxlength:40,placeholder:T.zoneSearch,'aria-label':T.zoneSearch,oninput:show,onkeydown:e=>{

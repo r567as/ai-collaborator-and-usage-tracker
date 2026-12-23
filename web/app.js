@@ -696,7 +696,10 @@ $('#theme').onclick = e => { const v = document.documentElement.dataset.theme ==
 // The card under the pointer lights up in its assistant's color.
 view.onpointermove = e => { const c = e.target.closest('.beside .msg'); if (!c) return; const r = c.getBoundingClientRect(); c.style.setProperty('--x', e.clientX - r.left + 'px'); c.style.setProperty('--y', e.clientY - r.top + 'px'); };
 async function setLang(choice) {
+  const before = T.samples;
   memory.set('lang', choice); lang = pickLang(); T = TEXT[lang]; words(); clearTimeout(timer);
+  // Example steps that nobody changed come along. The user's own words stay.
+  for (const f of [...Object.values(forms), ...Object.values(modeChoices).map(x => x.custom || {})]) { const i = before.findIndex(x => x[1].length === f.steps?.length && x[1].every((text, n) => text === f.steps[n].task)); if (i >= 0) f.steps.forEach((s, n) => { s.task = T.samples[i][1][n]; }); }
   shown = ''; await tick();
 }
 $('#lang').onclick = e => {
