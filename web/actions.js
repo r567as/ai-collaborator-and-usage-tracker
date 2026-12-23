@@ -229,7 +229,7 @@ function stuckCard(t) {
   if(t.status!=='needs_you' || !long && !all)return null;
   const again=async()=>{
     if((t.grant??t.setup.edit) && !confirm([T.grantAgain,t.setup.folder,names(t.setup)].join('\n')))return;
-    await operation(t.id,'resume',{replace:{},confirm:!!(t.grant??t.setup.edit)}); await tick();
+    await operation(t.id,'resume',{turn:t.messages.at(-1)?.turn,replace:{},confirm:!!(t.grant??t.setup.edit)}); await tick();
   };
   return el('section',{class:'card decide'},el('b',{},long?T.longTitle:stuck.length?T.stuckTitle(all):T.lateTitle(all)),
     stuck.map(s=>el('p',{},T.stuckWhat(s.times),' ',el('code',{},s.what))),el('p',{},long?T.longText:stuck.length?T.stuckText:T.lateText),
@@ -245,7 +245,7 @@ async function recovery(t) {
   openSheet(T.resume,[el('p',{},T.replaceWho),...swaps.map(({r,field})=>el('label',{},el('span',{},slotName(r.slot)),field)),chipBtn(T.resume,async()=>{
     const replace=Object.fromEntries(swaps.filter(x=>x.field.value).map(x=>[x.r.slot,x.field.value]));
     if((t.grant??t.setup.edit) && !confirm([T.grantAgain,t.setup.folder,names(t.setup),...Object.values(replace).map(id=>member(id).name)].join('\n'))) return;
-    await operation(t.id,'resume',{replace,confirm:!!(t.grant??t.setup.edit)});closeSheet(); await tick();
+    await operation(t.id,'resume',{turn:t.messages.at(-1)?.turn,replace,confirm:!!(t.grant??t.setup.edit)});closeSheet(); await tick();
   },'primary')]);
 }
 // The first word of a review is for the hub. People see a label in their own language. Same rules as grade() in core/engine.py.

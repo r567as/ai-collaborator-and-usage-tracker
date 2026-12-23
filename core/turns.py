@@ -77,21 +77,24 @@ def lasting(plan, slot):
     return role == "preflight" or role == "answer" and plan["mode"] in ("solo", "review") or role == "step" and bool(plan["folder"])
 
 
-def allowed(plan, slot):
+def allowed(plan, slot, member):
     """Whether a step may change files by now. The access it was started with can be older, for example in the next round of a long step."""
     if preflight.seat(slot) in plan.get("grants", ()):
-        return True
+        return plan.get("grant_owners", {}).get(preflight.seat(slot), slot.split(":")[0]) == member
     who, role, n = slot.split("~")[0].split(":")
     if role not in ("answer", "step") or not lasting(plan, slot):
         return False
     return bool([s for s in plan["steps"] if s["who"] == who][int(n) - 1]["edit"] if role == "step" else plan["edit"])
 
 
-def give(plan, slot):
+def give(plan, slot, member):
     if lasting(plan, slot):
         widen(plan, slot)
-    elif preflight.seat(slot) not in plan.setdefault("grants", []):
-        plan["grants"].append(preflight.seat(slot))
+    else:
+        seat = preflight.seat(slot)
+        if seat not in plan.setdefault("grants", []):
+            plan["grants"].append(seat)
+        plan.setdefault("grant_owners", {})[seat] = member
 
 
 def may_ask(run, member, role, access, slot):
@@ -153,10 +156,12 @@ def switch(engine, key, data):
     edit = data.get("edit")
     with engine.lock:
         task, active = engine.store.task(key), key in engine.running
+        if "turn" in data and data["turn"] != engine.store.turn(key):
+            raise Refused(409, "This request has changed")
         if type(edit) is not bool or not task or not active and task["status"] not in ("failed", "stopped", "needs_you"):
             raise Refused(409, "Nothing is running here. Send a message with the new access instead")
         plan = engine.running[key]["setup"] if active else engine.store.plan(key, engine.store.turn(key))
-        if plan["mode"] not in ("solo", "review") or plan.get("action"):
+        if plan["mode"] not in ("solo", "review") or plan.get("action") or plan.get("rework"):
             raise Refused(409, "The access of this kind of turn can only change with the next message")
 
         def change(p):
@@ -187,7 +192,7 @@ def answer(engine, key, data):
                 raise Refused(400, "Check your answers")
             if granted and (active or not last):  # After a pause the last answer starts the work again, see resume.
                 plan = store.plan(key, turn)
-                allow(engine, key, lambda p: give(p, q["slot"]), active, lasting(plan, q["slot"]))
+                allow(engine, key, lambda p: give(p, q["slot"], q["who"]), active, lasting(plan, q["slot"]))
             said = (YES_WORKERS if ":preflight:" in q["slot"] else YES) if granted else NO
             note = values[0].strip()
             values = [said + (" The user added: " + note if note else "")]
@@ -206,6 +211,8 @@ def resume(engine, key, data, answering=None, values=None):
     with engine.lock:
         store = engine.store
         task, turn = store.task(key), store.turn(key)
+        if "turn" in data and data["turn"] != turn:
+            raise Refused(409, "This request has changed")
         if not task or key in engine.running or task["status"] not in ("failed","stopped","needs_you"):
             raise Refused(409, "No unfinished step")
         state = details(engine, key)
@@ -222,7 +229,7 @@ def resume(engine, key, data, answering=None, values=None):
         if preflight.edits(plan) and data.get("confirm") is not True:
             raise Refused(409, "Confirm file access again")
         if granted:  # The user has just allowed it with the button.
-            give(plan, answering["slot"])
+            give(plan, answering["slot"], answering["who"])
             engine.check_editors(plan)
         swap = data.get("replace", {})
         failed = {r["slot"]:r["who"] for r in state["unfinished"]}
@@ -250,8 +257,11 @@ def resume(engine, key, data, answering=None, values=None):
                     raise Refused(400, "Choose another assistant")
         plan.pop("unavailable",None)
         plan.setdefault("replacements", {}).update(swap)
-        if plan.get("grants"):  # Leave was for the one who asked. Someone who takes over asks again.
-            plan["grants"] = [g for g in plan["grants"] if g not in map(preflight.seat, swap)]
+        if plan.get("grants"):  # Older plans didn't record who got leave. Don't guess after a swap.
+            changed = set(map(preflight.seat, swap))
+            replaced = set(map(preflight.seat, plan["replacements"]))
+            plan["grants"] = [g for g in plan["grants"] if g not in changed and
+                              (g not in replaced or g in plan.get("grant_owners", {}))]
         text = next(m["text"] for m in store.messages(key) if m["turn"] == turn and m["who"] == "user")
         engine.start(key, plan, text, resume=turn, data={"answer":answering, "values":values})
         if granted and lasting(plan, answering["slot"]):  # It stays for the conversation, like the setting next to the folder.
@@ -342,7 +352,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
     if run.clock.total >= pace.TOTAL:
         raise pace.TooLong
     leave = False
-    if access == "read" and allowed(plan, slot):
+    if access == "read" and allowed(plan, slot, name):
         access, leave, rule = "edit", preflight.seat(slot) in plan.get("grants", ()), run.widened(rule)
     member = run.engine.ready().get(name)
     if not member or access == "edit" and not member["can_edit"]:
@@ -415,6 +425,12 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 f.write(config.redact(run.join(rows, 1 << 40, whole=True)))
             before += "\nFull allowed transcript for reference if needed: " + str(path)
         while True:
+            # A new call after a question, retry or stage report uses the latest setting.
+            if role == "answer" and lasting(plan, slot) and not plan.get("rework"):
+                with run.engine.lock:
+                    access = run.access
+                    run.engine.running[run.key]["writing"] = access == "edit"
+                rule = run.widened(rule) if access == "edit" else rule.replace(run.edit_rule(True), run.edit_rule(False))
             current = run.engine.ready().get(name)
             if not current or config.fingerprint(current)!=config.fingerprint(member):
                 raise runner.NotReady(f"{member['name']} isn't connected any more")
@@ -423,6 +439,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             token = secrets.token_hex(8)
             watch.code, follow = token, ""
             for q in store.rows("select * from questions where task=? and turn=? and slot=? and reply is not null order by id",run.key,run.turn,slot):
+                if json.loads(q["body"])[0].get("granted") and (q["who"] != name or access != "edit" and role != "preflight"):
+                    continue
                 follow += "\nQuestions: " + q["body"] + "\nUser answered: " + q["reply"]
             if follow and saved:
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
@@ -516,5 +534,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
         store.write("update calls set details=? where id=?", json.dumps(dict(tokens=watch.tokens,model=watch.model,waited=watch.waited,**ending)),row)
         with run.engine.lock:
             run.engine.live.pop(row,None)
+            if role == "answer" and lasting(plan, slot):
+                run.engine.running[run.key].pop("writing", None)
         if staged:
             staged.cleanup()

@@ -490,6 +490,7 @@ async function lowUsage() {
   calls.length=0;
   await run("tick=async()=>{};confirm=()=>true;stuckCard("+stuck+").lastElementChild.lastElementChild.onclick({currentTarget:{}})");
   check('Going on continues the paused step',calls.some(c=>c.url.endsWith('/resume')),calls);
+  check('Resume names the turn the user saw',calls.some(c=>c.url.endsWith('/resume') && c.body.turn===2),calls);
   const base="id:'0123456789ab',setup:{members:['a'],folder:''},messages:[{turn:1,who:'user'}]", words=(t)=>run("stuckCard({"+base+","+t+"})?.textContent||''");
   check('A missing report stops the step',words("status:'needs_you',late:[{who:'a'}],unfinished:[{slot:'a:answer:1',who:'a'}]").startsWith(run("T.lateTitle('A')")) && words("status:'needs_you',late:[{who:'a'}],unfinished:[{}]").includes(run('T.swapOther')),words("status:'needs_you',late:[{who:'a'}]"));
   check('Twelve hours ask whether to go on',words("status:'needs_you',long:true,unfinished:[]").startsWith(run('T.longTitle')) && !words("status:'needs_you',long:true,unfinished:[]").includes(run('T.swapOther')) && words("status:'done',long:true")==='',words("status:'needs_you',long:true,unfinished:[]"));

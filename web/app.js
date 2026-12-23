@@ -400,7 +400,7 @@ $('#access').onchange = async e => {
   const edit = f.allow;
   try {
     if (ask && edit) return await giveLeave(t, ask, true);
-    await operation(t.id, 'access', { edit }); showAccess(t, edit); toast(edit ? T.accessOn : T.accessOff); await tick();
+    await operation(t.id, 'access', { edit, turn: t.messages.at(-1)?.turn }); showAccess(t, edit); toast(edit ? T.accessOn : T.accessOff); await tick();
   } catch (error) { f.allow = !edit; memory.set('access-' + t.id, edit ? '0' : '1'); refresh(); reportProblem(error); }
 };
 

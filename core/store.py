@@ -76,7 +76,7 @@ class Store:
             visited.add(key)
             for row in self.rows("select turn,body from plans where task=? and (? is null or turn<=?)", key, limit, limit):
                 plan = json.loads(row["body"])
-                result.setdefault(row["turn"], dict(mode="direct" if plan.get("action") else plan["mode"],
+                result.setdefault(row["turn"], dict(mode="direct" if plan.get("action") or plan.get("rework") else plan["mode"],
                     members=plan["members"], dropped=plan.get("dropped", [])))
             parent = self.rows("""select t.parent, m.turn from tasks t join messages m on m.id=t.fork_at
                                   where t.id=? and m.task=t.id""", key)

@@ -177,7 +177,7 @@ class Engine:
         """Two tasks may read one folder at the same time, but nobody else works in it while files change."""
         folder = setup["folder"]
         for name, other in self.running.items():
-            if name != key and folder and other["setup"]["folder"] and (preflight.edits(setup) or preflight.edits(other["setup"])) \
+            if name != key and folder and other["setup"]["folder"] and (preflight.edits(setup) or preflight.edits(other["setup"]) or other.get("writing")) \
                     and inside(Path(folder), Path(other["setup"]["folder"])):
                 raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
 

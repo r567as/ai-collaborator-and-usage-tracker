@@ -82,8 +82,7 @@ def participants(plan):
     for grant in plan.get("grants", []):
         original, role = grant.split(":")[:2]
         if not apart(plan, role):  # A copy lies in local/, so the project itself is only read.
-            for who in [w for slot, w in plan.get("replacements", {}).items() if seat(slot) == grant] or [original]:
-                add(who, True)
+            add(plan.get("grant_owners", {}).get(grant, original), True)
     return roles
 
 

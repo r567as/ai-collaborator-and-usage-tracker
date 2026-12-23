@@ -792,6 +792,76 @@ class Daily(base.EngineCase):
         self.assertTrue(self.store.task(key)["setup"]["edit"])
         self.assertRaises(engine.Refused,turns.switch,self.engine,key,dict(edit=False))  # Finished. The next message carries it.
 
+    def test_a_substitutes_permission_stays_with_the_substitute(self):
+        from core import turns
+        self.connect(*(self.editor(name) for name in ("one", "two", "three")))
+        def fail_first(member, *args, **kwargs):
+            if member["id"] == "one":
+                raise runner.RunError("interrupted")
+            return "ok"
+        with mock.patch.object(runner, "run", fail_first):
+            task, _ = self.go(mode="discuss", members=["one", "two"], rounds=2, folder=str(self.project))
+        key = task["id"]
+        def take_over():
+            turns.resume(self.engine, key, dict(replace={"one:answer:1": "three"}))
+            return key
+        _, calls = self.asking(["three"], dict(three=True), start=take_over)
+        self.assertEqual([c[:2] for c in calls], [("three","read"), ("three","edit"), ("one","read")])
+
+    def test_an_old_window_cannot_change_access_or_resume_a_later_turn(self):
+        from core import turns
+        self.connect(self.editor("one"), self.editor("two"))
+        with mock.patch.object(runner, "run", return_value="ok"):
+            task, _ = self.go(members=["one"], folder=str(self.project))
+        key = task["id"]
+        with mock.patch.object(runner, "run", side_effect=runner.RunError("interrupted")):
+            self.engine.reply(key, dict(text="next", members=["two"]))
+            self.wait(key)
+            with self.assertRaises(engine.Refused):
+                turns.switch(self.engine, key, dict(turn=1, edit=True))
+            self.assertFalse(self.store.plan(key, 2)["edit"])
+            with self.assertRaises(engine.Refused):
+                turns.resume(self.engine, key, dict(turn=1))
+
+    def test_read_only_applies_to_the_next_call_after_a_question(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        calls = []
+        def ask(member, prompt, folder, access, *args, **kwargs):
+            calls.append((access, prompt))
+            token = re.search(r"<ask-(\w+)>", prompt)[1]
+            return "done" if len(calls) > 1 else f'<ask-{token}>[{{"question":"Which file?"}}]</ask-{token}>'
+        with mock.patch.object(runner, "run", ask):
+            key = self.engine.create(dict(text="edit", members=["one"], edit=True, folder=str(self.project)))
+            end = time.time() + 10
+            while not self.store.pending(key, 1) and time.time() < end:
+                time.sleep(.02)
+            turns.switch(self.engine, key, dict(edit=False))
+            turns.answer(self.engine, key, dict(id=self.store.pending(key, 1)[0]["id"], answers=["yes"]))
+            self.wait(key)
+        self.assertEqual([a for a, _ in calls], ["edit", "read"])
+        self.assertIn(engine.READ_RULE, calls[-1][1])
+
+    def test_revoking_access_keeps_the_folder_busy_until_the_writer_returns(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        writing, finish = threading.Event(), threading.Event()
+        def hold(*args, **kwargs):
+            writing.set()
+            finish.wait(10)
+            return "done"
+        data = dict(text="edit", members=["one"], edit=True, folder=str(self.project))
+        with mock.patch.object(runner, "run", hold):
+            key = self.engine.create(data)
+            try:
+                self.assertTrue(writing.wait(5))
+                turns.switch(self.engine, key, dict(edit=False))
+                with self.assertRaises(engine.Refused):
+                    self.engine.create(dict(data, edit=False))
+            finally:
+                finish.set()
+                self.wait(key)
+
     def test_daily_model_lists(self):
         """Read once a day. What changed waits until the user has seen it."""
         from core import models, server
@@ -920,6 +990,10 @@ class Daily(base.EngineCase):
             integration.rework(self.engine,key,data)
             task,rows=self.wait(key)
         self.assertEqual((task["status"],rows[-2]["text"]),("needs_you","fix.txt: make it shorter"))
+        from core import turns
+        with self.assertRaises(engine.Refused):
+            turns.switch(self.engine, key, dict(edit=True))
+        self.assertFalse(self.store.task(key)["setup"]["edit"])
         self.assertFalse((self.project/"fix.txt").exists())
         found=self.store.changes(key)
         files={r["name"]:r for r in copies.view(found["body"])["files"]}
