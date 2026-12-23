@@ -332,6 +332,7 @@ class PaceTest(base.EngineCase):
         run = mock.Mock(alias=str)
         def row(text, who="one"):
             return dict(who=who, role="answer", text=text)
+        run.store.rows.return_value = []
         text = engine.Run.join(run, [row("a" * 30000)], 40000, True)
         self.assertNotIn("cut off", text)
         text = engine.Run.join(run, [row("a" * 30001)], 40000, True)

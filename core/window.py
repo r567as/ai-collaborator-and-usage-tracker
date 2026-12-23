@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from . import config
+from . import config, copies
 
 
 def browser():
@@ -25,6 +25,17 @@ def browser():
     return next((str(p) for p in places if p.is_file()), None)
 
 
+def forget_history(profile):
+    """The browser's own history holds the titles of tasks, also of those deleted for good. The hub never needs it."""
+    for name in ("History", "History-journal", "Top Sites", "Top Sites-journal", "Visited Links", "Sessions"):
+        path = profile / "Default" / name
+        for file in path.iterdir() if path.is_dir() and not copies.linked(path) else [path]:
+            try:
+                file.unlink()
+            except OSError:
+                pass  # It isn't there, or the browser still uses it.
+
+
 def open_window(address):
     """Open the hub in its own window. False if there is no suitable browser."""
     exe = browser()
@@ -32,6 +43,8 @@ def open_window(address):
         return False
     profile = config.LOCAL / "window"
     profile.mkdir(parents=True, exist_ok=True)
+    if not is_open():
+        forget_history(profile)
     args = [exe, f"--app={address}", f"--user-data-dir={profile}", "--window-size=1360,900", "--no-first-run", "--no-default-browser-check",
             "--disable-sync", "--disable-background-mode", "--disable-extensions", "--disable-features=msEdgeStartupBoost"]
     try:

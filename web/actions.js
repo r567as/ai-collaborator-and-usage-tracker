@@ -151,7 +151,27 @@ function turnStats(t,rows) {
   const tokens = rows.filter(m=>m.who!=='user').map(m=>t.stats?.[m.id]?.tokens?.total_tokens);
   return el('small',{class:'turnTotal'},T.turnTotal+' · '+elapsed(end-first.started)+' · '+(tokens.length && tokens.every(n=>n!=null) ? tokens.reduce((a,b)=>a+b,0).toLocaleString()+' tokens' : T.noTokens));
 }
-const answering = new Map();
+const answering = new Map(), unfolded = new Set();
+const stopHere = t => chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:t.messages.at(-1)?.turn}); shown=''; await tick();},'');
+// Several assistants can ask at the same time. Their questions stand side by side, like their answers, with one button to stop.
+function questions(t) {
+  const seats=t.setup?.members||[], all=[...t.pending||[]].sort((a,b)=>seats.indexOf(a.who)-seats.indexOf(b.who)); // The same order as their answers
+  if(all.length<2) return all.map(q=>questionBox(t,q));
+  return [el('section',{class:'asks'},el('div',{class:'row top'},el('b',{},T.manyAsk(all.length)),t.status!=='stopped' && stopHere(t)),
+    el('p',{class:'small'},T.manyAskNote),el('div',{class:'beside'},all.map(q=>questionBox(t,q,false))))];
+}
+// What an assistant asked and what the user said stays in the conversation as one line that opens.
+const answerOf = q => !q.reply ? T.notAnswered : wantsLeave(q) ? (q.body[0].granted?T.leaveGiven:T.leaveKept) : q.reply.join(T.comma);
+function askedLine(q) {
+  const leave=wantsLeave(q), more=el('span',{class:'askedMore'},unfolded.has(q.id)?T.fold:T.unfold);
+  const parts=q.body.map((f,i)=>{
+    const said=leave?[answerOf(q),q.body[0].note].filter(Boolean).join(' · '):q.reply?.[i], picked=f.options.includes(said);
+    return el('div',{class:'askedItem'},el('p',{},f.question),f.options.map(v=>el('div',{class:'option'+(v===said?' on':'')},v===said?'✓ ':'',v)),
+      !picked && el('div',{class:'option on'},said?(leave?'':T.youSaid)+said:T.notAnswered));
+  });
+  return el('details',{class:'asked',open:unfolded.has(q.id),ontoggle:e=>{const on=e.target.open;unfolded[on?'add':'delete'](q.id);more.textContent=on?T.fold:T.unfold;}},
+    el('summary',{},el('span',{class:'askedText'},(leave?T.leaveAsked:T.askedYou)+q.body[0].question),el('span',{class:'askedReply'},answerOf(q)),more),...parts);
+}
 const wantsLeave = q => q.body[0]?.permission==='edit';
 // After the user allowed or stopped changes, the setting next to the folder says the same, and so does the next message.
 function showAccess(t,edit) {
@@ -171,10 +191,10 @@ function leaveBox(t,q) {
   const decide=grant=>()=>giveLeave(t,q,grant,box.value);
   return el('div',{class:'card question'},el('b',{},T.leaveTitle(member(q.who).name)),el('p',{},q.body[0].question),
     el('small',{},(team?T.leaveTeam:T.leaveWhat)(t.setup.folder||T.space)),box,
-    el('div',{class:'row'},t.status!=='stopped' && chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:q.turn}); shown=''; await tick();},''),
+    el('div',{class:'row'},t.status!=='stopped' && stopHere(t),
       chipBtn(T.leaveNo,decide(false),'push'),chipBtn(T.allowEdit,decide(true),'primary')));
 }
-function questionBox(t,q) {
+function questionBox(t,q,alone=true) {
   if(wantsLeave(q)) return leaveBox(t,q);
   // One of the options or the user's own words. The last one touched counts, and the other stays on screen.
   const kept=answering.get(q.id)||q.body.map(()=>({pick:-1,text:''}));
@@ -189,7 +209,7 @@ function questionBox(t,q) {
   });
   return el('div',{class:'card question'},el('b',{},member(q.who).name+' · '+T.waiting),
     fields.map(f=>f.view),el('small',{},T.noGrant),
-    el('div',{class:'row'},t.status!=='stopped' && chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:q.turn}); shown=''; await tick();},''),chipBtn(T.respond,async()=>{
+    el('div',{class:'row'},alone && t.status!=='stopped' && stopHere(t),chipBtn(alone?T.respond:T.respondOne,async()=>{
       const answers=q.body.map((f,i)=>value(i)), empty=answers.findIndex(v=>!v.trim());
       if(empty>=0) return fields[empty].box.focus();
       const again=t.status!=='running' && (t.grant??t.setup.edit) && t.pending.length===1;
@@ -511,7 +531,8 @@ function taskMarkdown(t) {
     const subjects=m.info?.source?[m.info.source]:m.info?.reviewed||[];
     const subject=subjects.map(n=>' ↩ #'+n).join('');
     const name=m.who==='user'?T.you:member(m.who).name;
-    md.push('## #'+m.id+' · '+name+' · '+(ROLES()[m.role]||T.you)+' · '+new Date(m.started*1000).toISOString()+subject,m.text||m.error||statusName(m.status));
+    md.push('## #'+m.id+' · '+name+' · '+(ROLES()[m.role]||T.you)+' · '+new Date(m.started*1000).toISOString()+subject,m.text||m.error||statusName(m.status),
+      ...(t.asked||[]).filter(q=>q.message===m.id).flatMap(q=>q.body.map((f,i)=>'> '+f.question.replaceAll('\n',' ')+'\n>\n> → '+(wantsLeave(q)?answerOf(q):q.reply?.[i]||T.notAnswered).replaceAll('\n',' '))));
   }
   return md.join('\n\n');
 }
@@ -757,12 +778,42 @@ function linkAssets(card,t,files,labels) {
   }
 }
 
+// The zones people here use most come first. The rest are found by typing a city, a country or its zone name.
+const TOP_ZONES=['America/New_York','America/Los_Angeles','Asia/Shanghai','Asia/Tokyo','Asia/Seoul'];
+const cityOf=id=>T.cities[TOP_ZONES.indexOf(id)] || id.split('/').slice(1).join(' · ').replaceAll('_',' ') || id;
+const zonePart=(id,style,where=LOCALE[lang])=>new Intl.DateTimeFormat(where,{timeZone:id,timeZoneName:style}).formatToParts(new Date()).find(p=>p.type==='timeZoneName')?.value||'';
+const zoneOffset=id=>zonePart(id,'shortOffset','en-US').replace('GMT','UTC').replace('-','−')||'UTC';
+const zoneLabel=id=>id==='UTC'?id:cityOf(id)+' · '+zoneOffset(id);
+let zoneWords=null; // Built once per language: what can be typed to find a zone
+function findZones(text) {
+  if(zoneWords?.lang!==lang) {
+    const all=[...new Set([...TOP_ZONES,'UTC',...Intl.supportedValuesOf?.('timeZone')||[]])];
+    zoneWords={lang,rows:all.map((id,at)=>{
+      const top=TOP_ZONES.indexOf(id), extra=top<0?[]:['en','zh','ko','ja'].map(l=>TEXT[l].cities[top]).concat(['new york nyc est edt niuyue','la pst pdt luoshanji san francisco','beijing peking china cst','tokyo japan jst dongjing riben','seoul korea kst shouer hanguo'][top]);
+      let named=''; try { named=zonePart(id,'long')+' '+zonePart(id,'long','en-US'); } catch { /* An unknown zone is still found by its id. */ }
+      const words=[id.replaceAll('_',' '),...extra,named].join(' ').toLowerCase();
+      return {id,at,words,starts:words.split(/[\s/]+/)};
+    })};
+  }
+  const want=text.trim().toLowerCase().replaceAll('_',' '); if(!want) return zoneWords.rows.map(r=>r.id);
+  const rank=r=>r.words.includes(want) ? (r.starts.some(w=>w.startsWith(want.split(' ')[0]))?0:1) : 2;
+  return zoneWords.rows.map(r=>[rank(r),r.at,r.id]).filter(r=>r[0]<2).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(r=>r[2]);
+}
 $('#zoneChoice').onclick=()=>{
-  const zones=Intl.supportedValuesOf?.('timeZone')||[Intl.DateTimeFormat().resolvedOptions().timeZone];
-  const select=el('select',{},options([['',T.system],['UTC','UTC'],...zones.map(v=>[v,v])],memory.get('zone')||''));
-  openSheet(T.timeZone,[el('p',{},T.zoneNote),select,chipBtn(T.save,async()=>{
-    memory.set('zone',select.value);clock();closeSheet();await draw(true);
-  },'primary')]);
+  const now=memory.get('zone')||'', list=el('div',{class:'zones',role:'listbox','aria-label':T.timeZone});
+  const choose=id=>async()=>{memory.set('zone',id);clock();closeSheet();await draw(true);};
+  const row=(id,name,note)=>el('button',{type:'button',role:'option','aria-selected':String(id===now),onclick:act(choose(id))},el('span',{},name),el('small',{},note));
+  const show=()=>{
+    const found=findZones(field.value), some=found.slice(0,60);
+    list.replaceChildren(...[!field.value.trim() && row('',T.system,''),...some.map(id=>row(id,id==='UTC'?id:cityOf(id),id==='UTC'?'':zoneOffset(id)+' · '+id.split('/')[0].replaceAll('_',' '))),
+      !found.length && el('p',{class:'small'},T.noMatch),found.length>some.length && el('p',{class:'small'},T.typeMore(found.length-some.length))].filter(Boolean));
+  };
+  const field=el('input',{type:'search',maxlength:40,placeholder:T.zoneSearch,'aria-label':T.zoneSearch,oninput:show,onkeydown:e=>{
+    if(e.key==='Enter' && field.value.trim() && !e.isComposing) { e.preventDefault(); list.querySelector('button')?.click(); }
+    if(e.key==='ArrowDown') { e.preventDefault(); list.querySelector('button')?.focus(); }
+  }});
+  list.onkeydown=e=>{ const to=e.key==='ArrowDown'?'nextElementSibling':e.key==='ArrowUp'?'previousElementSibling':''; if(to) { e.preventDefault(); const n=document.activeElement[to]; n?.tagName==='BUTTON'?n.focus():to[0]==='p' && field.focus(); } };
+  openSheet(T.timeZone,[el('p',{class:'small'},T.zoneNote),field,list]); show(); field.focus();
 };
 $('#defaultHere').onclick=()=>{
   if(!form().folder.trim())return $('#folder').focus();

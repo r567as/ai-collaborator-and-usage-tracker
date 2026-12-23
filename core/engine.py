@@ -429,6 +429,7 @@ class Engine:
             if key in self.running or not self.store.purge(key):
                 raise Refused(409, "Only a task in Recently deleted can be deleted for good")
         files.clear(self.store)
+        self.store.compact()
 
     def expire(self, now=None):
         """Empty the trash of everything that has been in it for ten days."""
@@ -437,6 +438,7 @@ class Engine:
                 if row["id"] not in self.running:
                     self.store.purge(row["id"])
         files.clear(self.store)
+        self.store.compact()
 
     # The work
 
@@ -857,12 +859,13 @@ class Run:
 
     def join(self, messages, room, newest=False, whole=False):
         """Newest messages first until the limit, then back in order. One answer passes on up to HANDOFF characters."""
-        parts, cut = [], False
+        parts, cut, asked = [], False, turns.asked(self.store, self.key)
         for m in reversed(messages):
             who, text = "User" if m["who"] == "user" else self.alias(m["who"]), m["text"]
             if m["who"] != "user" and len(text) > pace.HANDOFF and not whole:
                 cut, text = cut or not parts, text[:pace.HANDOFF] + "\n[cut off here. If you got the path of a full transcript, the rest is there]"
-            part = f"[{who}, {m['role']}]\n{text}"
+            said = "".join(turns.told(q) for q in asked if q["message"] == m["id"] and q["reply"])
+            part = f"[{who}, {m['role']}]\n{text}{said}"
             if len(part) > room:
                 cut = cut or not parts
                 parts.append("[Older messages were left out]" if room < 500 else part[:room] + "\n[cut off here]")

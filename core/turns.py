@@ -9,6 +9,26 @@ import time
 from . import activity, config, copies, files, models, notes, pace, runner
 
 
+def asked(store, key):
+    """The questions that are settled, each with the message it belongs to. An open one in the latest turn isn't here."""
+    turn, calls = store.turn(key), store.rows("select c.id,c.turn,c.slot,m.started from calls c join messages m using(id) where c.task=? order by c.id", key)
+    out = []
+    for q in store.rows("select * from questions where task=? order by id", key):
+        if q["reply"] is None and q["turn"] == turn:
+            continue
+        mine = [c for c in calls if (c["turn"], c["slot"]) == (q["turn"], q["slot"])]
+        found = [c for c in mine if c["started"] <= q["at"]][-1:] or mine[:1]
+        out.append(dict(id=q["id"], who=q["who"], at=q["at"], message=found[0]["id"] if found else 0, body=json.loads(q["body"]), reply=json.loads(q["reply"]) if q["reply"] else None))
+    return out
+
+
+def told(q):
+    """A settled question for the next assistant. Leave to change files was for the one who asked, so it isn't passed on as such."""
+    if q["body"][0].get("permission"):
+        return f"\n[Asked the user for leave to change files: {q['body'][0]['question']} The user {'allowed' if q['body'][0].get('granted') else 'refused'} it for that work.]"
+    return "".join(f"\n[Asked the user: {x['question']} The user answered: {reply}]" for x, reply in zip(q["body"], q["reply"]))
+
+
 def details(engine, key):
     store = engine.store
     turn = store.turn(key)
@@ -24,7 +44,7 @@ def details(engine, key):
     denied = plan.get("unavailable",{})
     failed = {r["slot"]:r["who"] for r in latest.values() if r["status"] in ("failed","stopped")}
     failed.update(denied)
-    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),grant=bool(plan.get("edit")),pending=waiting, activity=live, stats={r["id"]:json.loads(r["details"]) for r in rows},
+    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan.get("edit")),pending=waiting, activity=live, stats={r["id"]:json.loads(r["details"]) for r in rows},
                 unfinished=[dict(slot=s,who=w) for s,w in failed.items()])
 
 
@@ -126,8 +146,9 @@ def answer(engine, key, data):
             if granted and active:
                 allow(engine, key, lambda plan: widen(plan, q["slot"]), True)
             said = (YES_WORKERS if ":preflight:" in q["slot"] else YES) if granted else NO
-            values = [said + (" The user added: " + values[0].strip() if values[0].strip() else "")]
-            q["body"][0]["granted"] = granted
+            note = values[0].strip()
+            values = [said + (" The user added: " + note if note else "")]
+            q["body"][0].update(granted=granted, note=note)
         if active and last and not permission:
             engine.check_access(store.plan(key, turn))
         if not active and last:

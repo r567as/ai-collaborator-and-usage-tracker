@@ -342,3 +342,9 @@ dialog{border:0;padding:0;width:min(440px,92vw);border-radius:18px;color:inherit
 .queuedMessage>.error{color:var(--bad)}
 .newsItem{display:grid;gap:4px}.newsItem p{margin:0;color:var(--ink-2)}.newsItem+.newsItem{border-top:1px solid var(--line);padding-top:12px}
 .question{overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}.question>p{margin:0}
+.asked{border:1px solid var(--line);border-radius:10px;background:var(--sunken);font-size:13px;margin:2px 0 8px;min-width:0}.asked summary{display:flex;align-items:center;gap:10px;padding:7px 12px;cursor:pointer;list-style:none;min-width:0}.asked summary::-webkit-details-marker{display:none}
+.askedText,.askedReply{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.askedText{flex:1 1 60%;color:var(--ink-2)}.askedReply{flex:0 1 auto;max-width:38%;color:var(--ok);font-weight:500}.askedMore{flex:none;white-space:nowrap;color:var(--brand)}
+.askedItem{display:grid;gap:5px;padding:9px 12px 11px;border-top:1px solid var(--line);overflow-wrap:anywhere;white-space:pre-wrap}.askedItem p{margin:0 0 2px;color:var(--ink)}.askedItem .option{color:var(--muted);padding-left:18px}.askedItem .option.on{color:var(--ok);font-weight:500;padding-left:0}
+.beside .asked summary{flex-wrap:wrap;gap:2px 10px}.beside .askedText{flex-basis:100%}.beside .askedReply{flex:1;max-width:none}
+.asks{display:grid;gap:10px}.asks>.row>button{border:1px solid var(--line-2);border-radius:9px;padding:6px 14px;min-height:36px}.asks p{margin:0}.asks .question{margin:0;align-content:start}
+.zones{display:grid;max-height:min(330px,46vh);overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px}#sheetBody .zones button{border:0;min-height:36px;padding:6px 10px;justify-content:space-between;text-align:left;width:100%}#sheetBody .zones [aria-selected=true]{background:var(--soft);color:var(--brand);font-weight:600}.zones small{color:var(--muted);white-space:nowrap}.zones p{padding:8px 10px;margin:0}

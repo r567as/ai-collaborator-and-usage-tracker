@@ -413,7 +413,7 @@ function message(m, t=open) {
   const rows = (open.files || []).filter(x => x.message === m.id), labels=new Map(), result = verdict(m);
   const card = el('article', { class: 'msg' + (mine ? ' me' : '') + (m.id > seen ? ' fresh' : '') }, !mine && face(who), el('div', { class: 'body' },
     !mine && el('div', { class: 'meta' }, el('b', {}, who.name), role && el('span', { class: 'tag' }, info.step ? `${m.role === 'step' ? T.step(info.step) : T.round(info.step) + ' · ' + role}` : role), result && el('span', { class: 'tag ' + result.look }, result.label), (info.more || info.part) && el('span', { class: 'tag' }, info.more ? T.stage(info.part || 1) : T.partTag(info.part)), info.retry && el('span', { class: 'tag' }, T.retryTag(info.retry)), used && el('small', {}, used), el('small', {}, when(m.started)), metrics(m), !compared && m.status === 'done' && el('button', { class: 'chip push', onclick: copy(m.text), 'aria-label': T.copyAnswer }, T.copy)),
-    m.status !== 'done' && m.text && [m.status !== 'running' && el('small', {}, T.lastWords), markdown(m.text)],
+    (open.asked || []).filter(q => q.message === m.id).map(askedLine), m.status !== 'done' && m.text && [m.status !== 'running' && el('small', {}, T.lastWords), markdown(m.text)],
     m.status === 'running' && el('div', { class: 'live', 'data-live': m.id }, liveText(open.activity?.[m.id]?.text)),
     m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer' }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result?.rest || m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
   if (who.color) card.style.setProperty('--fg', who.color);
@@ -490,7 +490,7 @@ function thread(t) {
     parts.push(turnStats(t,rows));
   }
   for (const r of t.status === 'running' && t.retry || []) parts.push(el('p', { class: 'small', role: 'status' }, T.retryAt(member(r.who).name, r.n, r.most, new Date(r.at * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }))));
-  for (const q of t.pending || []) parts.push(questionBox(t,q));
+  parts.push(...questions(t));
   const loop = stuckCard(t);
   if (!loop && !t.pending?.length && (['stopped','failed'].includes(t.status) || (t.status==='needs_you' && t.unfinished?.length))) parts.push(chipBtn(T.resume,()=>recovery(t)));
   const decide = loop || decision(t);
@@ -603,7 +603,7 @@ function clock() {
   const chosen=memory.get('zone');
   if(chosen){
     const format=new Intl.DateTimeFormat('sv-SE',{timeZone:chosen,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-    $('#zone').textContent=chosen;$('#now').textContent=format.format(new Date());return;
+    $('#zone').textContent=zoneLabel(chosen);$('#now').textContent=format.format(new Date());return;
   }
   const d = new Date(), two = n => String(n).padStart(2, '0'), off = -d.getTimezoneOffset(), zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(d).find(p => p.type === 'timeZoneName').value;
   const utc = `UTC${off < 0 ? '−' : '+'}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;

@@ -564,6 +564,41 @@ class Daily(base.EngineCase):
         self.assertIn(engine.READ_REVIEW,calls[-1][2])
         self.assertFalse(self.store.task(key)["setup"]["edit"] or (self.project/"calc.py").exists())
 
+    def test_settled_questions_stay_in_the_conversation(self):
+        """One line per question, at the answer it belongs to. Branches keep it, and the next assistant knows what the user said."""
+        from core import actions, turns
+        self.connect(self.editor("one"),self.editor("two"))
+        prompts=[]
+        def reply(member,prompt,*args,**kw):
+            prompts.append((member["id"],prompt))
+            token=re.search(r"<ask-(\w+)>",prompt)[1]
+            return "Take the red one" if "User answered:" in prompt or "RED" in prompt else f'<ask-{token}>[{{"question":"Which color?","options":["RED","blue"]}}]</ask-{token}>'
+        def wait(key,ready):
+            end=time.time()+10
+            while not ready() and time.time()<end: time.sleep(.02)
+        with mock.patch.object(runner,"run",reply):
+            key=self.engine.create(dict(text="Pick",mode="compare",members=["one","two"]))
+            wait(key,lambda:len(self.store.pending(key,1))==2)  # Both ask at the same time.
+            self.assertEqual(turns.asked(self.store,key),[])
+            first,second=self.store.pending(key,1)
+            turns.answer(self.engine,key,dict(id=first["id"],answers=["RED"]))
+            wait(key,lambda:any(m["role"]=="answer" and m["status"]=="done" for m in self.store.messages(key)))
+            self.assertEqual([q["id"] for q in self.store.pending(key,1)],[second["id"]])  # The other one still waits.
+            turns.answer(self.engine,key,dict(id=second["id"],answers=["my own words"]))
+            wait(key,lambda:key not in self.engine.running)
+            rows={m["id"]:m for m in self.store.messages(key)}
+            seen=turns.details(self.engine,key)["asked"]
+            self.assertEqual({rows[q["message"]]["who"]:q["reply"] for q in seen},{first["who"]:["RED"],second["who"]:["my own words"]})
+            branch=actions.act(self.engine,key,dict(action="fork",source=max(rows)))["id"]
+            self.assertEqual(sorted(q["reply"][0] for q in turns.asked(self.store,branch)),["RED","my own words"])
+            self.engine.reply(key,dict(text="Go on",mode="solo",members=["one"]))
+            wait(key,lambda:key not in self.engine.running)
+        self.assertIn("[Asked the user: Which color? The user answered: RED]",prompts[-1][1])
+        # Leave for one assistant isn't handed to the next one as leave.
+        key,calls=self.leave(True,mode="review",members=["one","two"])
+        self.assertNotIn(turns.YES,calls[-1][2])
+        self.assertIn("The user allowed it for that work",calls[-1][2])
+
     def test_leave_in_other_ways_of_working(self):
         """Without a folder the task's own one is used. Step by step goes on with it. In a workflow only the step that asked gets it."""
         self.connect(self.editor("one"),self.editor("two"),self.editor("three"))
@@ -692,6 +727,14 @@ class Daily(base.EngineCase):
         self.assertEqual(left(branch),[])
         for page in config.LOCAL.glob("hub.db*"):
             self.assertNotIn(b"PRIVATE-WORDS",page.read_bytes())
+        # Pieces that an older version left in unused parts of the file are gone as well.
+        self.store.db.execute("pragma secure_delete=off")
+        self.store.write("insert into notes(task,kind,at,who,body,upto) values('x','card',1,'user',?,0)","OLD-REMAINS"*50)
+        self.store.write("delete from notes where task='x'")
+        self.assertIn(b"OLD-REMAINS",(config.LOCAL/"hub.db").read_bytes())
+        self.store.write("pragma user_version=0")
+        self.engine.expire()
+        self.assertNotIn(b"OLD-REMAINS",(config.LOCAL/"hub.db").read_bytes())
         # A folder that can't be removed now is tried again. Nothing outside the two places is ever removed.
         key,_=filled()
         self.engine.delete(key)

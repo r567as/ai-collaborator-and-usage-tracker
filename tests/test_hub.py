@@ -849,6 +849,16 @@ class ScriptsTest(Case):
         (folder / "lockfile").write_bytes(b"")
         self.assertTrue(window.is_open())
 
+    def test_the_window_forgets_task_titles(self):
+        """The browser's history would keep the titles of deleted tasks. Sizes and settings of the window stay."""
+        profile = Path(tempfile.mkdtemp(dir=config.LOCAL))
+        (profile / "Default/Sessions").mkdir(parents=True)
+        for name in ("History", "Sessions/Session_1", "Preferences"):
+            (profile / "Default" / name).write_text("title")
+        window.forget_history(profile)
+        window.forget_history(profile)  # Nothing left to remove is fine.
+        self.assertEqual([p.name for p in (profile / "Default").rglob("*") if p.is_file()], ["Preferences"])
+
 
 class WorkCase(Case):
     def engine(self):

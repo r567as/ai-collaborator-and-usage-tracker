@@ -204,6 +204,10 @@ class Store:
                     (new,m["turn"],m["who"],m["role"],m["text"],m["started"],m["ended"],json.dumps(info))).lastrowid
                 ids[m["id"]] = mid
                 db.execute("insert into calls select ?,?,turn,slot,details from calls where id=?",(mid,new,m["id"]))
+            slots = {r["slot"] for r in db.execute("select slot from calls where task=?",(new,))}
+            for q in db.execute("select * from questions where task=? and reply is not null order by id",(key,)).fetchall():
+                if q["slot"] in slots and q["turn"] <= source["turn"]:
+                    db.execute("insert into questions(task,turn,slot,who,body,reply,at) values(?,?,?,?,?,?,?)",(new,*[q[k] for k in ("turn","slot","who","body","reply","at")]))
             db.execute("update tasks set fork_at=? where id=?",(ids[source["id"]],new))
             for row in files.rows(self,key):
                 if row["message"] in ids:
@@ -260,7 +264,18 @@ class Store:
                 db.execute(f"delete from {table} where task=?", (key,))
             db.execute("update tasks set parent=null where parent=?", (key,))
             db.execute("delete from tasks where id=?", (key,))
+            db.execute("pragma user_version=0")
             return True
+
+    def compact(self):
+        """Write the file anew after something was deleted for good. Older versions left pieces of text in unused parts of it."""
+        with self.lock:
+            if self.db.execute("pragma user_version").fetchone()[0] == 0:
+                try:
+                    self.db.execute("vacuum")
+                    self.db.execute("pragma user_version=1")
+                except sqlite3.Error:
+                    pass  # For example no room on the disk. It is tried again later.
 
     # Notes. The newest one counts, the older ones stay as versions.
 
