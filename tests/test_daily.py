@@ -502,6 +502,62 @@ class Daily(base.EngineCase):
         self.engine.use(key,updated["id"],picks)
         self.assertEqual(src.read_bytes(),b"x=1")
 
+    def test_deleting_for_good(self):
+        """The trash keeps a task for ten days. After that, or when asked, nothing of it is left, and branches keep their files."""
+        import os, stat
+        from core import actions
+        self.connect(base.cli("one"))
+        def filled():
+            t,rows=self.go(members=["one"],folder=str(self.project))
+            key,last=t["id"],rows[-1]["id"]
+            files.record(self.store,"shared.txt","added",io.BytesIO(b"shared"),6,key,last)
+            self.store.write("insert into notes(task,kind,at,who,body,upto) values(?,?,?,?,?,0)",key,"card",1,"user","PRIVATE-WORDS")
+            work=files.workspace(key)
+            (work/"made.txt").write_text("x","utf8")
+            (work/"locked.txt").write_text("x","utf8")
+            os.chmod(work/"locked.txt",stat.S_IREAD)
+            return key,last
+        def left(key):
+            tables=[r["name"] for r in self.store.rows("select name from sqlite_master where type='table'")]
+            return [n for n in tables if any("task"==c["name"] for c in self.store.rows(f"pragma table_info({n})")) and self.store.rows(f"select 1 from {n} where task=?",key)]
+        (self.project/"mine.txt").write_text("mine","utf8")
+        key,last=filled()
+        branch=actions.act(self.engine,key,dict(action="fork",source=last))["id"]
+        asset=self.store.rows("select id from assets where task=?",key)[0]["id"]
+        self.assertRaises(engine.Refused,self.engine.purge,key)  # Not in the trash
+        self.engine.delete(key)
+        self.engine.expire()
+        self.assertTrue(left(key))  # Ten days aren't over.
+        self.engine.purge(key)
+        self.assertEqual((left(key),self.store.rows("select 1 from tasks where id=?",key),self.store.rows("select * from leftovers")),([],[],[]))
+        self.assertFalse((config.LOCAL/"tasks"/key).exists())
+        self.assertEqual((self.project/"mine.txt").read_text("utf8"),"mine")
+        self.assertRaises(engine.Refused,self.engine.purge,key)
+        # The branch still opens its file. When the branch goes too, the file goes with it.
+        row=files.rows(self.store,branch)
+        self.assertEqual([(r["id"],files.location(r).read_bytes()) for r in row],[(asset,b"shared")])
+        self.assertIsNone(self.store.task(branch)["parent"])
+        self.engine.delete(branch)
+        self.engine.expire(time.time()+9.9*86400)
+        self.assertTrue(files.rows(self.store,branch))
+        self.engine.expire(time.time()+10.1*86400)
+        self.assertFalse((config.LOCAL/"files"/asset).exists())
+        self.assertEqual(left(branch),[])
+        for page in config.LOCAL.glob("hub.db*"):
+            self.assertNotIn(b"PRIVATE-WORDS",page.read_bytes())
+        # A folder that can't be removed now is tried again. Nothing outside the two places is ever removed.
+        key,_=filled()
+        self.engine.delete(key)
+        with mock.patch.object(files.shutil,"rmtree"):
+            self.engine.purge(key)
+        self.assertEqual(len(self.store.rows("select * from leftovers")),2)
+        for wrong in ("tasks","files/..","../x","tasks/../../x",str(self.project)):
+            self.store.write("insert into leftovers values(?)",wrong)
+        self.engine.expire()
+        self.assertFalse((config.LOCAL/"tasks"/key).exists())
+        self.assertTrue((config.LOCAL/"files").exists() and (self.project/"mine.txt").exists())
+        self.assertEqual(len(self.store.rows("select * from leftovers")),5)
+
     def test_ask_for_changes(self):
         """Approve one file, turn one down, ask for changes in one. Nothing gets lost and the project waits."""
         from pathlib import Path

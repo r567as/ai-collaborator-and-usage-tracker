@@ -18,7 +18,7 @@ FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 BODY_LIMIT = 512 * 1024
-TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept))?")
+TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|purge|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept))?")
 DAY = 86400
 
 
@@ -28,8 +28,15 @@ class Hub:
         self.store.interrupted()
         copies.tidy()
         self.engine = engine.Engine(self.store, self.task_done)
-        self.tracker = quota.Tracker(self.store, self.quota_low)
+        self.tracker = quota.Tracker(self.store, self.quota_low, self.tidy)
+        self.tidied = 0
+        self.tidy()
         self.checking, self.listing = threading.Lock(), threading.Lock()
+
+    def tidy(self):
+        if time.time() - self.tidied > 3600:
+            self.tidied = time.time()
+            self.engine.expire()
 
     def task_done(self, status, key, setup):
         task = self.store.task(key)
@@ -385,7 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             error = notify.send(row, dict(event="test", title="AI Collaborator", text=words.say("test"), url=f"http://127.0.0.1:{hub.port}/"))
             return 200, dict(sent=not error, error=error)
         if (method,path)==("GET","/api/trash"):
-            return 200,hub.store.rows("select id,title,removed from tasks where removed!=0 order by removed desc")
+            hub.engine.expire()
+            return 200,[dict(r,until=r["removed"]+engine.KEPT_DAYS*DAY) for r in hub.store.rows("select id,title,removed from tasks where removed!=0 order by removed desc")]
         if (method, path) == ("GET", "/api/tasks"):
             return 200, hub.store.tasks(query.get("q", [""])[0][:100].strip(),query.get("favorite")==["1"])
         if (method, path) == ("POST", "/api/tasks"):
@@ -398,6 +406,9 @@ class Handler(BaseHTTPRequestHandler):
             if method=="POST" and action=="rework":
                 with hub.engine.lock:
                     return 200,integration.rework(hub.engine,key,data)
+            if method == "POST" and action=="purge":
+                hub.engine.purge(key)
+                return 200,dict(id=key)
             if method == "POST" and action=="restore":
                 hub.store.write("update tasks set removed=0 where id=?",key)
                 return 200,dict(id=key)

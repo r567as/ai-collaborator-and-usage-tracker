@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -39,6 +40,27 @@ def directory(*parts):
         if copies.linked(root) or not root.is_dir():
             raise Invalid("Unsafe file name")
     return root
+
+
+def clear(store):
+    """Remove the folders of tasks that were deleted for good. What is still in use is tried again later."""
+    for row in store.rows("select path from leftovers"):
+        place, base = config.LOCAL / row["path"], config.LOCAL / row["path"].split("/")[0]
+        if not re.fullmatch(r"files/[0-9a-f]{32}|tasks/[0-9a-f]{12}", row["path"]) or base.exists() and copies.linked(base):
+            continue
+        if os.path.lexists(place):
+            if copies.linked(place):
+                continue
+            for folder, dirs, names in os.walk(place):
+                dirs[:] = [d for d in dirs if not copies.linked(Path(folder) / d)]
+                for name in names:  # Git marks its files as read-only, and Windows then refuses to delete them.
+                    path = Path(folder) / name
+                    with contextlib.suppress(OSError):
+                        if not copies.linked(path) and path.stat().st_nlink == 1:
+                            path.chmod(stat.S_IWRITE | stat.S_IREAD)
+            shutil.rmtree(place, ignore_errors=True)
+        if not os.path.lexists(place):
+            store.write("delete from leftovers where path=?", row["path"])
 
 
 def workspace(task, scope="main"):

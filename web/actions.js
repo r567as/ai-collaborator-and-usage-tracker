@@ -418,11 +418,13 @@ function replyTools(t,m,card,compared=isProposal(t,m)) {
           tools.append(chipBtn(T.reviewNow,()=>choosePeople(t,m,'existing')));
       }
     }
-    if(!mine || m.text.length>500) {
+    if(!mine || m.text.length>90 || m.text.split('\n').length>3) { // foldCheck() hides the button when nothing would be hidden.
       const id='fold-'+t.id+'-'+m.id;
-      card.classList.toggle('folded',memory.get(id)==='1');
-      const fold=chipBtn(card.classList.contains('folded')?T.unfold:T.fold,()=>{
-        const folded=!card.classList.contains('folded');card.classList.toggle('folded',folded); memory.set(id,folded?'1':'0'); fold.textContent=folded?T.unfold:T.fold;
+      const folded=mine ? memory.get(id)!=='0' : memory.get(id)==='1'; // Questions start folded.
+      const set=on=>{card.classList.toggle('folded',on);card.dataset.fold=on?'1':'';};
+      set(folded);
+      const fold=chipBtn(folded?T.unfold:T.fold,()=>{
+        const on=!card.dataset.fold;set(on);memory.set(id,on?'1':'0');fold.textContent=on?T.unfold:T.fold;
       });fold.classList.add('foldControl');
       (mine || compared ? tools : body.querySelector('.meta')).append(fold);
     }
@@ -492,10 +494,17 @@ function exportTask(t) {
   saveBlob(new Blob([taskMarkdown(t)],{type:'text/markdown'}),'task-'+t.id+'.md');
 }
 
-$('#trash').onclick=act(async()=>{
-  const items=await api('trash');
-  openSheet(T.trash,items.length?el('div',{class:'listing'},items.map(t=>chipBtn(T.bringBack+' · '+t.title,async()=>{await operation(t.id,'restore');closeSheet();go(t.id);await tick();}))):el('p',{},T.noMatch));
-});
+async function openTrash() {
+  const items=await api('trash'), left=t=>Math.max(1,Math.ceil((t.until-Date.now()/1000)/86400));
+  openSheet(T.trash,[el('p',{class:'small'},T.trashNote),items.length?el('div',{class:'trashList'},items.map(t=>el('div',{class:'row'},
+    el('div',{},el('b',{title:t.title},t.title),el('small',{},T.trashLeft(left(t)))),
+    el('button',{type:'button',onclick:act(async()=>{await operation(t.id,'restore');closeSheet();go(t.id);await tick();})},T.bringBack),
+    el('button',{type:'button',class:'danger',onclick:act(async()=>{
+      if(!confirm(T.purgeAsk(t.title)))return;
+      await operation(t.id,'purge');memory.forget(t.id);toast(T.purged);await openTrash();
+    })},T.purge)))):el('p',{},T.trashEmpty)]);
+}
+$('#trash').onclick=act(openTrash);
 
 const confirmed = new Map(), requests = new Map(), warned = new Map(); // By conversation
 // What is left, asked for just before something is sent. A slow or failed answer never holds up the task.

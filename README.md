@@ -52,7 +52,7 @@ Each turn keeps its layout when you change modes. The settings button beside a c
 
 For compatible APIs, use **Usage → Defaults → Test Codex tools**. Once it passes, you can choose **Coding API** so the model can use local tools. Each tool call may cost extra. [Setup and switching back](docs/CONNECT.md#codex-tools-for-an-api)
 
-Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. Moving a task to trash keeps the files.
+Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. A deleted task stays in Recently deleted for 10 days. After that, or when you choose **Delete for good**, it is removed with its files. Your project folder isn't touched.
 
 Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. Resume from an unfinished step and confirm file access again.
 
@@ -127,7 +127,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 
 DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 → 默认设置 → 验证编程 API** 中测试。通过后选“编程 API”就能通过本机 Codex 使用工具，随时可以切回“普通 API”。工具调用可能产生多次费用。[接入步骤](docs/CONNECT.md#codex-tools-for-an-api)
 
-点文件夹按钮选项目，也可以直接填路径。临时任务可以让成员在会话自己的文件夹里工作。每次最多附 6 个文件，每个不超过 200 MB。可以点选、拖放或粘贴截图。更多或更大的文件放进项目文件夹，在任务里写上文件名，本机程序会自己去找。本机程序拿到文件路径，普通 API 最多收到 10 万字文本，读不了的文件会注明原因。点回复里的图片可以放大，成品可单独下载或打包。移到回收站后还能恢复。
+点文件夹按钮选项目，也可以直接填路径。临时任务可以让成员在会话自己的文件夹里工作。每次最多附 6 个文件，每个不超过 200 MB。可以点选、拖放或粘贴截图。更多或更大的文件放进项目文件夹，在任务里写上文件名，本机程序会自己去找。本机程序拿到文件路径，普通 API 最多收到 10 万字文本，读不了的文件会注明原因。点回复里的图片可以放大，成品可单独下载或打包。删除的会话在“最近删除”里保留 10 天，期间可以恢复。到期或点“彻底删除”后，会话和保存的文件一起删掉，项目文件夹不会动。
 
 对比时，每位成员只收到自己的旧回答。你可以放弃或恢复方案，选一份另开会话，让成员互审，或挑几段合成一版。想细问某句话，选中它加批注，或点回复上的“复核”请另一位成员检查。讨论可以匿名，也可以允许成员提前结束。
 
@@ -205,7 +205,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 
 호환되는 API는 **사용량 → 기본 설정 → Codex 도구 확인**에서 테스트하세요. 통과하면 코딩 API를 선택할 수 있습니다. 도구 호출로 추가 비용이 들 수 있습니다. [연결 방법](docs/CONNECT.md#codex-tools-for-an-api)
 
-폴더 버튼으로 프로젝트를 고르거나 경로를 입력하세요. 별도 프로젝트가 없으면 작업 전용 폴더에서 일하도록 허용할 수 있습니다. 한 번에 파일을 6개까지 첨부할 수 있습니다. 파일당 최대 200MB이며 끌어 놓기와 스크린샷 붙여넣기도 됩니다. 더 많거나 큰 파일은 프로젝트 폴더에 넣고 작업에 파일 이름을 적으면 로컬 프로그램이 찾아서 읽습니다. 프로그램은 파일 경로를 받습니다. 일반 API는 텍스트를 최대 10만 자까지 받고, 읽을 수 없는 파일은 이유와 함께 표시됩니다. 답변에서 이미지를 크게 보거나 파일을 개별 또는 ZIP으로 내려받으세요. 휴지통에 넣은 작업은 복원할 수 있습니다.
+폴더 버튼으로 프로젝트를 고르거나 경로를 입력하세요. 별도 프로젝트가 없으면 작업 전용 폴더에서 일하도록 허용할 수 있습니다. 한 번에 파일을 6개까지 첨부할 수 있습니다. 파일당 최대 200MB이며 끌어 놓기와 스크린샷 붙여넣기도 됩니다. 더 많거나 큰 파일은 프로젝트 폴더에 넣고 작업에 파일 이름을 적으면 로컬 프로그램이 찾아서 읽습니다. 프로그램은 파일 경로를 받습니다. 일반 API는 텍스트를 최대 10만 자까지 받고, 읽을 수 없는 파일은 이유와 함께 표시됩니다. 답변에서 이미지를 크게 보거나 파일을 개별 또는 ZIP으로 내려받으세요. 삭제한 작업은 최근 삭제에 10일 동안 남아 있어 복원할 수 있습니다. 기간이 지나거나 **완전히 삭제**를 누르면 저장된 파일과 함께 지워지며, 프로젝트 폴더는 그대로입니다.
 
 비교 중에는 각자 자신의 이전 답변만 받습니다. 제안을 제외하거나 복원하고, 하나를 골라 새 작업으로 이어 가거나 서로 검토하게 할 수 있습니다. 문장에 의견을 달고 원하는 단락만 합칠 수도 있습니다. 토론은 익명 진행과 조기 종료를 선택할 수 있습니다. 멤버가 질문하면 카드에서 선택지를 고르거나 직접 답을 쓸 수 있습니다. 멤버는 질문하기 전에 작업을 저장합니다. 10분 동안 답이 없으면 작업이 일시 중지됩니다. 중단된 단계부터 다시 시작할 때 파일 변경 권한을 다시 확인하세요.
 
@@ -281,7 +281,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 
 対応する API は**使用量 → 既定の設定 → Codex 接続をテスト**で確認できます。確認後にコーディング API を選ぶとローカルのツールを使えます。ツールの呼び出しで追加料金がかかる場合があります。[接続手順](docs/CONNECT.md#codex-tools-for-an-api)
 
-フォルダーを選ぶか、パスを入力します。プロジェクトを指定せず、タスク専用フォルダーでの作業を許可することもできます。添付は一度に6件、1件200 MBまでです。ドラッグやスクリーンショットの貼り付けも使えます。それ以上のファイルはプロジェクトのフォルダーに入れ、タスクにファイル名を書けば、ローカルのプログラムが探して読みます。プログラムにはファイルのパスを、通常の API には合計10万文字までのテキストと読めないファイルの理由を渡します。回答の画像を拡大したり、ファイルを個別に、またはZIPで保存したりできます。ごみ箱からタスクを復元できます。
+フォルダーを選ぶか、パスを入力します。プロジェクトを指定せず、タスク専用フォルダーでの作業を許可することもできます。添付は一度に6件、1件200 MBまでです。ドラッグやスクリーンショットの貼り付けも使えます。それ以上のファイルはプロジェクトのフォルダーに入れ、タスクにファイル名を書けば、ローカルのプログラムが探して読みます。プログラムにはファイルのパスを、通常の API には合計10万文字までのテキストと読めないファイルの理由を渡します。回答の画像を拡大したり、ファイルを個別に、またはZIPで保存したりできます。削除したタスクは「最近削除した項目」に10日間残り、その間は復元できます。期限が過ぎるか「完全に削除」を押すと、保存したファイルと一緒に消えます。プロジェクトのフォルダーはそのままです。
 
 比較の続きでは、各メンバーに自分の過去の回答だけを渡します。候補を外す、戻す、1案で新しいタスクを始める、互いに確認させる、選んだ段落をまとめるといった操作ができます。回答の一部にコメントも付けられます。議論は匿名や早期終了を選べます。メンバーからの質問には、カードで選択肢を選ぶか、自分で答えを書きます。メンバーは質問の前に作業を保存します。10分間答えがないと一時停止します。中断したステップから再開する際は、ファイル変更の許可を再確認します。
 

@@ -383,10 +383,12 @@ async function daily() {
   checkCode('B16 no interpolation after a gap', "chartPoints({points:[[1,3],null,[2,1]]},true)[1]===null");
   checkCode('B13 empty source list', "tasks=[{id:'x',title:'one'}];importCard('x',()=>{}).children.length===1");
   checkCode('C3 fold control created for long user message', "var card=el('article'), box=el('div');card.querySelector=()=>box;box.insertBefore=x=>box.append(x);replyTools({id:'test',status:'done'},{who:'user',id:42,status:'done',text:'x'.repeat(501)},card);box.children[0].children.length===2");
+  checkCode('A long question starts folded', "card.classList.contains('folded') && box.children[0].lastElementChild.textContent===T.unfold");
   await run("box.children[0].lastElementChild.onclick()");
-  checkCode('C3 fold preference saved', "card.classList.contains('folded') && memory.get('fold-test-42')==='1'");
+  checkCode('C3 fold preference saved', "!card.classList.contains('folded') && memory.get('fold-test-42')==='0'");
   await run("box.children[0].lastElementChild.onclick()");
-  checkCode('C3 expand clears preference', "!card.classList.contains('folded') && memory.get('fold-test-42')==='0'");
+  checkCode('C3 folding again is saved', "card.classList.contains('folded') && memory.get('fold-test-42')==='1'");
+  checkCode('Forgetting a deleted task removes what the page saved for it', "memory.set('draft-test','x');memory.forget('test');memory.get('fold-test-42')===null && memory.get('draft-test')===null");
   checkCode('C3 no fold for brief user message', "box.replaceChildren();replyTools({id:'test',status:'done'},{who:'user',id:43,status:'done',text:'x'},card);box.children[0].children.length===1");
   checkCode('C6 explicit system default', "commonTheme()==='light'");
   checkCode('C2 secret replaces the prior draft', "rememberDraft('a','keep');rememberDraft('a','token: test');memory.get('draft-a')===''");

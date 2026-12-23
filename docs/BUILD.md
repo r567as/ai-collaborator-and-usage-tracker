@@ -57,7 +57,7 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `POST /api/tasks` | Starts a task, returns its `id` |
 | `POST /api/tasks/<id>/reply` | `{"text": "..."}` continues it |
 | `POST /api/tasks/<id>/queue` | Send a reply body with the current `turn` to enqueue it. For an existing entry send its `item` id, `turn` and `action` (`guide` prioritizes the next turn, `send` interrupts and sends, `cancel` removes). A stale interrupt cannot stop a later turn. Manual stop and server restart pause queued work. |
-| `POST /api/tasks/<id>/stop`, `/delete`, `/restore`, `GET /api/trash` | Stop work, move an idle task to trash, restore a task or list trash |
+| `POST /api/tasks/<id>/stop`, `/delete`, `/restore`, `/purge`, `GET /api/trash` | Stop work, move an idle task to trash, restore a task, delete a task in the trash for good with its files in `local/`, or list trash. The hub purges tasks after 10 days in the trash |
 | `POST /api/tasks/<id>/manage` | Send one of `title`, `pinned`, `favorite` or `{"member":"a","drop":true}`. Use false to restore a proposal |
 | `POST /api/tasks/<id>/act` with `{"action":"fork","source":42}` | Start a read-only branch through a completed message without calling an assistant. The history lists children under `parent`. Add `?favorite=1` to `GET /api/tasks` for saved conversations |
 | `POST /api/tasks/<id>/act` | Send `action`, `text`, `source` (message id) and `targets` (member ids) for `reply`, `review` or `existing`. Compare also accepts `pick` with source and optional reason, `mutual` with text, and `synthesize` with text, one target and optional quotes. Use `turn` for earlier comparisons, including when calling `manage` to drop or restore a seat. `pick` uses the source message’s turn |

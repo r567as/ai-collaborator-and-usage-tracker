@@ -1,6 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s), main = $('#main'), view = $('#view'), pane = $('#scroll'), MODES = ['solo', 'review', 'compare', 'discuss', 'parallel', 'custom'];
-const kept = {}, memory = { get: k => { try { return localStorage.getItem('hub-' + k) ?? kept[k] ?? null; } catch { return kept[k] ?? null; } }, set: (k, v) => { kept[k] = v; try { localStorage.setItem('hub-' + k, v); } catch { /* private window: it lasts until the page closes */ } } };
+const kept = {}, memory = { get: k => { try { return localStorage.getItem('hub-' + k) ?? kept[k] ?? null; } catch { return kept[k] ?? null; } }, set: (k, v) => { kept[k] = v; try { localStorage.setItem('hub-' + k, v); } catch { /* private window: it lasts until the page closes */ } },
+  forget: id => { for (const k of Object.keys(kept)) if (k.includes(id)) delete kept[k]; try { for (const k of Object.keys(localStorage)) if (k.startsWith('hub-') && k.includes(id)) localStorage.removeItem(k); } catch { /* nothing was saved */ } } };
 // The computer's language if the page has it, otherwise English. A choice in the menu wins.
 const systemLang = () => { const l = (navigator.language || '').slice(0, 2).toLowerCase(); return TEXT[l] ? l : 'en'; };
 const pickLang = () => TEXT[memory.get('lang')] ? memory.get('lang') : systemLang();
@@ -569,14 +570,14 @@ function drawHistory() {
 }
 $('#favorites').onclick=act(async()=>{favoritesOnly=!favoritesOnly;await tick();});
 function rowMenu(t, at) {
-  const box = $('#rowMenu'), b = box.firstElementChild, r = at.getBoundingClientRect(); b.textContent = T.remove;
+  const box = $('#rowMenu'), r = at.getBoundingClientRect(), b = el('button', { type: 'button', class: 'danger' }, T.remove);
   b.onclick = act(async () => { box.hidePopover(); if (!confirm(T.removeAsk)) return; await api(`tasks/${t.id}/delete`, {}); delete forms[t.id]; delete modeChoices[t.id]; if (location.hash.slice(1) === t.id) location.hash = ''; await tick(); });
-  box.replaceChildren(b,chipBtn(T.rename,async()=>{
+  box.replaceChildren(chipBtn(T.rename,async()=>{
     box.hidePopover();
     const field=el('input',{value:t.title,maxlength:100});
     openSheet(T.rename,[field,chipBtn(T.save,async()=>{await manageTask(t,{title:field.value}); closeSheet();},'primary')]); field.focus();
   }),chipBtn(t.pinned?T.unpin:T.pin,async()=>{box.hidePopover();await manageTask(t,{pinned:!t.pinned});}),
-  favoriteButton(t,true),chipBtn(T.exportMd,async()=>{box.hidePopover();exportTask(await api('tasks/'+t.id));}));
+  favoriteButton(t,true),chipBtn(T.exportMd,async()=>{box.hidePopover();exportTask(await api('tasks/'+t.id));}),b); // Last, so that a quick click doesn't land on it.
   box.showPopover(); box.style.left = Math.min(r.left, innerWidth - box.offsetWidth - 8) + 'px'; box.style.top = Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8) + 'px';
 }
 function words() { // Everything that changes only with the language
@@ -603,9 +604,17 @@ async function load() { const q = $('#search').hidden ? '' : $('#search').value.
 let drawing = 0, dockFor = null, firstVisit=true;
 // A page that refreshes by itself must not take a menu or a field away while it is in use.
 const busyHere = () => ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && view.contains(document.activeElement);
+// A folded message still shows three lines. One that isn't longer than that needs no button. All sizes are read in one go.
+function foldCheck() {
+  const cards = [...view.querySelectorAll('.msg')].filter(c => c.querySelector('.foldControl'));
+  for (const c of cards) c.classList.add('folded');
+  const more = cards.map(c => { const text = c.querySelector('.md'); return !!c.querySelector('.results') || !!text && text.scrollHeight > text.clientHeight + 1; });
+  cards.forEach((c, i) => { c.classList.toggle('folded', !!c.dataset.fold && more[i]); c.querySelector('.foldControl').hidden = !more[i]; });
+}
+let folding = 0; addEventListener('resize', () => { clearTimeout(folding); folding = setTimeout(foldCheck, 200); });
 async function draw(force) {
   const mine = ++drawing, at = where(), here = location.hash.slice(1);
-  let node, sign, next = null, scrollAfterLayout; if (relayFor !== here) relay();
+  let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
   if (at === 'task') { next = await api('tasks/' + here); if (mine !== drawing) return; sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]); }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
   open = next;
@@ -616,7 +625,7 @@ async function draw(force) {
     if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(next, ROLES()); node = thread(next); }
     else node = at === 'usage' ? await usage() : at === 'track' ? await track() : at ? connections() : welcome();
     if (mine !== drawing) return;
-    const old = shown; shown = sign; view.replaceChildren(node);
+    const old = shown; shown = sign; view.replaceChildren(node); redrawn = true;
     if (old.slice(0, 12) !== sign.slice(0, 12)) {
       const lastTurn = next?.messages.at(-1)?.turn;
       const latest = at==='task' && (next.layouts?.[lastTurn]?.mode || next.setup.mode)==='compare' &&
@@ -627,7 +636,7 @@ async function draw(force) {
   $('#dock').hidden = !['', 'task'].includes(at) || !ready().length;
   if (dockFor !== at + key()) { dockFor = at + key(); $('#text').value = drafts[key()] ?? memory.get('draft-'+key()) ?? ''; mention($('#text').value); $('#folderRow').hidden = true; optionsOpen = false; dockSign = ''; }
   if (!$('#dock').hidden) refresh(); else { drawMembers(); drawTitle(); }
-  drawHistory(); drawNotes(); tasksBar(); scrollAfterLayout?.();
+  drawHistory(); drawNotes(); tasksBar(); if (redrawn) foldCheck(); scrollAfterLayout?.();
   if (jumpPending && key()===jumpPending.task) { const p=jumpPending; jumpPending=null; if(document.getElementById('reply-'+p.id))jumpTo(p.task,p.id); } $('#new').disabled = !state.unlocked; $('#bell').classList.toggle('on', state.channels.length > 0);
   const tab = at === 'task' ? '' : at === 'track' ? 'usage' : at;
   for (const b of document.querySelectorAll('[data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');

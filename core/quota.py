@@ -179,8 +179,8 @@ def group_mood(rows):
 
 class Tracker:
     """Reads usage on a schedule, just before a limit resets, and once more after a failure."""
-    def __init__(self, store, notify=None):
-        self.store, self.notify = store, notify or (lambda *a: None)
+    def __init__(self, store, notify=None, chores=None):
+        self.store, self.notify, self.chores = store, notify or (lambda *a: None), chores or (lambda: None)
         self.latest, self.low, self.lock, self.quit = {}, set(), threading.Lock(), threading.Event()
         self.wake, self.one_at_a_time = threading.Event(), threading.Lock()
         self.last_read, self.again = None, {}  # again: {member: (when, source)}
@@ -270,6 +270,10 @@ class Tracker:
     def loop(self):
         while not self.quit.is_set():
             self.wake.clear()
+            try:
+                self.chores()
+            except Exception:
+                pass  # Tidying up can wait. Tracking goes on.
             try:
                 job, now = self.plan(), time.time()
                 if job and job[0] <= now + 1:

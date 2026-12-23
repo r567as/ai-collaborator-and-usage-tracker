@@ -35,6 +35,7 @@ create view if not exists task_assets as
   select * from assets union all
   select a.id,f.task,f.message,a.name,a.kind,a.size,a.image,a.at from fork_assets f join assets a on a.id=f.asset;
 create table if not exists flows(name text primary key, body text);
+create table if not exists leftovers(path text primary key);
 """
 
 
@@ -45,6 +46,7 @@ class Store:
         self.db = sqlite3.connect(path or config.LOCAL / "hub.db", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma foreign_keys=on")
+        self.db.execute("pragma secure_delete=on")  # What is deleted for good is overwritten in the file, too.
         with self.lock, self.db:
             self.db.executescript(SCHEMA)
             if "info" not in [x[1] for x in self.db.execute("pragma table_info(messages)")]:  # A file from before version 0.1.0
@@ -236,6 +238,29 @@ class Store:
 
     def delete_task(self, key):
         self.write("update tasks set removed=? where id=?", int(time.time()), key)
+
+    def purge(self, key):
+        """Remove a deleted task and everything that belongs to it. Returns False if it isn't in the trash.
+        A branch keeps the files that it shares with this task. Folders are noted first and removed after that."""
+        with self.lock, self.db:
+            db = self.db
+            if not db.execute("select 1 from tasks where id=? and removed!=0", (key,)).fetchone():
+                return False
+            for row in db.execute("select asset, min(rowid) first from fork_assets where task!=? and asset in (select id from assets where task=?) group by asset", (key, key)).fetchall():
+                heir = db.execute("select task,message from fork_assets where rowid=?", (row["first"],)).fetchone()
+                db.execute("update assets set task=?, message=? where id=?", (heir["task"], heir["message"], row["asset"]))
+                db.execute("delete from fork_assets where rowid=?", (row["first"],))
+            folders = [f"files/{x['id']}" for x in db.execute("select id from assets where task=?", (key,))]
+            for row in db.execute("select body from outbox where task=?", (key,)).fetchall():
+                for token in json.loads(row["body"]).get("attachments", []):
+                    if db.execute("delete from assets where id=? and task=''", (token,)).rowcount:
+                        folders.append(f"files/{token}")
+            db.executemany("insert or ignore into leftovers values(?)", [(x,) for x in [*folders, f"tasks/{key}"]])
+            for table in ("messages", "notes", "changes", "questions", "calls", "plans", "outbox", "receipts", "fork_assets", "assets"):
+                db.execute(f"delete from {table} where task=?", (key,))
+            db.execute("update tasks set parent=null where parent=?", (key,))
+            db.execute("delete from tasks where id=?", (key,))
+            return True
 
     # Notes. The newest one counts, the older ones stay as versions.
 

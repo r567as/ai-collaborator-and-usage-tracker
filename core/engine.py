@@ -13,6 +13,7 @@ from . import activity, integration, turns, check, codex_route, config, copies, 
 MODES = {"solo": (1, 1), "review": (2, 2), "compare": (2, 6), "discuss": (2, 6), "parallel": (2, 4), "custom": (1, 10)}
 ALL = "*"  # Notes with this task id belong to every task.
 MAX_RUNNING = 4
+KEPT_DAYS = 10  # How long a deleted task stays in the trash
 MAX_TEXT, MAX_STEP, MAX_STEPS = 60000, 4000, 10
 LOOPED = "A step kept repeating itself, so it was stopped"
 MAX_ROUNDS = 100  # Step by step
@@ -404,6 +405,21 @@ class Engine:
             if key in self.running:
                 raise Refused(409, "Stop this task before deleting it")
             self.store.delete_task(key)
+
+    def purge(self, key):
+        """Delete a task from the trash for good, with its files in local/. The user's project folder isn't touched."""
+        with self.lock:
+            if key in self.running or not self.store.purge(key):
+                raise Refused(409, "Only a task in Recently deleted can be deleted for good")
+        files.clear(self.store)
+
+    def expire(self, now=None):
+        """Empty the trash of everything that has been in it for ten days."""
+        with self.lock:
+            for row in self.store.rows("select id from tasks where removed!=0 and removed<?", (now or time.time()) - KEPT_DAYS * 86400):
+                if row["id"] not in self.running:
+                    self.store.purge(row["id"])
+        files.clear(self.store)
 
     # The work
 
