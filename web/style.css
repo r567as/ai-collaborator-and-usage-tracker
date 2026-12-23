@@ -273,8 +273,8 @@ main>header :is(.icon,#lang).framed:not(.on){border-color:transparent}
 
 /* Small actions in a conversation show their shape only under the pointer. Files keep theirs. */
 #messages .tools:not(.results *){gap:2px 4px;margin-inline:-9px}
-#messages :is(.tools:not(.results *)>.chip,.foldControl):not(.primary,.msg.dropped *,:hover){background:none}
-.meta .foldControl{color:var(--brand)}
+#messages :is(.tools:not(.results *)>.chip,.meta>.chip):not(.primary,.msg.dropped *,:hover){background:none}
+.meta>.chip{color:var(--brand)}
 #messages .beside .body>.tools{gap:2px 0;margin-inline:-5px -12px}#messages .beside .body>.tools>.chip{padding-inline:5px}@media(min-width:1300px){#messages .beside .body>.tools{column-gap:8px}}
 
 .question{display:grid;gap:10px}.question label span{font-size:15px;color:var(--ink)}.question textarea{width:100%;resize:vertical}.question fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:6px}.question legend{padding:0;margin-bottom:8px;font-size:15px;color:var(--ink)}.question .check{padding:7px 10px;border:1px solid var(--line-2);border-radius:9px;color:var(--ink);overflow-wrap:anywhere}.question .check:has(:checked){border-color:var(--brand);background:var(--soft)}.question textarea{margin:4px 0}.question .unused{color:var(--muted)}.turnTotal{display:block;text-align:right;color:var(--muted);margin:6px 0 18px}#jobs{color:var(--brand);white-space:nowrap;border-radius:24px;flex-shrink:0;min-height:33px;padding:0 10px}
