@@ -1,7 +1,48 @@
 'use strict';
 const $ = s => document.querySelector(s), main = $('#main'), view = $('#view'), pane = $('#scroll'), MODES = ['solo', 'review', 'compare', 'discuss', 'parallel', 'custom'];
-const kept = {}, memory = { get: k => { try { return localStorage.getItem('hub-' + k) ?? kept[k] ?? null; } catch { return kept[k] ?? null; } }, set: (k, v) => { kept[k] = v; try { localStorage.setItem('hub-' + k, v); } catch { /* private window: it lasts until the page closes */ } },
-  forget: id => { for (const k of Object.keys(kept)) if (k.includes(id)) delete kept[k]; try { for (const k of Object.keys(localStorage)) if (k.startsWith('hub-') && k.includes(id)) localStorage.removeItem(k); } catch { /* nothing was saved */ } } };
+// What the page remembers: display settings, drafts and choices for a task. The hub keeps it in local/, so a new port or browser changes nothing.
+// The browser has a copy, which lets the page start in the right colors and holds what the hub hasn't got yet.
+const kept = {}, cache = {
+  get: k => { try { return localStorage.getItem('hub-' + k) ?? kept[k] ?? null; } catch { return kept[k] ?? null; } },
+  set: (k, v) => { kept[k] = v; try { localStorage.setItem('hub-' + k, v); } catch { /* private window: it lasts until the page closes */ } },
+  drop: k => { delete kept[k]; try { localStorage.removeItem('hub-' + k); } catch { /* nothing was saved */ } },
+  names: () => { let own = []; try { own = Object.keys(localStorage).filter(k => k.startsWith('hub-')).map(k => k.slice(4)); } catch { /* nothing was saved */ } return [...new Set([...Object.keys(kept), ...own])]; } };
+const HERE = ['key', 'unsent', 'joined']; // Only for this browser. unsent: names the hub hasn't got yet
+const unsent = () => { try { return JSON.parse(cache.get('unsent')) || []; } catch { return []; } };
+const memory = { get: cache.get,
+  set: (k, v) => { if (cache.get(k) === v) return; cache.set(k, v); if (HERE.includes(k)) return; cache.set('unsent', JSON.stringify([...new Set([...unsent(), k])])); sendSoon(); },
+  forget: id => { for (const k of cache.names()) if (k.includes(id)) cache.drop(k); cache.set('unsent', JSON.stringify(unsent().filter(k => !k.includes(id)))); } };
+let sendTimer = 0, handing = false;
+const sendSoon = () => { sendTimer ||= setTimeout(sendSaved, 1000); };
+function parcel() { // Not everything at once, because a request has a size limit.
+  const set = {}; let size = 0;
+  for (const k of unsent()) { const v = cache.get(k) ?? ''; if (size && size + v.length > 100000 || Object.keys(set).length === 200) break; set[k] = v; size += v.length; }
+  return set;
+}
+async function sendSaved() {
+  clearTimeout(sendTimer); sendTimer = 0;
+  if (handing) return sendSoon();
+  const set = parcel(); if (!Object.keys(set).length || !cache.get('key')) return;
+  handing = true;
+  try { await api('page', { set }); } catch { return; } finally { handing = false; } // tick() tries again.
+  cache.set('unsent', JSON.stringify(unsent().filter(k => !(k in set) || (cache.get(k) ?? '') !== set[k])));
+  if (unsent().length) sendSoon();
+}
+addEventListener('pagehide', () => { const set = parcel(); if (Object.keys(set).length && cache.get('key')) fetch('/api/page', { method: 'POST', keepalive: true, headers: { 'X-AI-Hub': cache.get('key'), 'Content-Type': 'application/json' }, body: JSON.stringify({ set }) }).catch(() => {}); });
+let recalled = false;
+async function recall() {
+  let rows; try { rows = (await api('page')).saved; } catch { return; } // tick() explains it.
+  if (!rows) return;
+  recalled = true;
+  const mine = new Set(unsent()), joined = cache.get('joined') === '1';
+  // The first time, this browser hands over what it has. After that the hub decides, and what it no longer has is gone here too.
+  for (const k of cache.names()) if (!HERE.includes(k) && !(k in rows) && !mine.has(k)) { if (joined) cache.drop(k); else mine.add(k); }
+  for (const [k, v] of Object.entries(rows)) if (!mine.has(k)) cache.set(k, v);
+  cache.set('unsent', JSON.stringify([...mine])); cache.set('joined', '1'); if (mine.size) sendSoon();
+  lang = pickLang(); T = TEXT[lang]; words(); clock(); pickRange();
+  const theme = memory.get('theme') || commonTheme(); if (theme !== document.documentElement.dataset.theme) turnTheme(theme);
+  document.body.classList.toggle('collapsed', memory.get('side') === 'off');
+}
 // The computer's language if the page has it, otherwise English. A choice in the menu wins.
 const systemLang = () => { const l = (navigator.language || '').slice(0, 2).toLowerCase(); return TEXT[l] ? l : 'en'; };
 const pickLang = () => TEXT[memory.get('lang')] ? memory.get('lang') : systemLang();
@@ -694,7 +735,8 @@ function noKey() { shown = 'nokey'; $('#dock').hidden = true; view.replaceChildr
 async function enter() {
   const code = /^#open=([\w-]+)$/.exec(location.hash)?.[1]; if (!code) return;
   history.replaceState(null, '', '/');
-  try { memory.set('key', (await api('open', { ticket: code })).key); } catch { /* tick() explains it */ }
+  try { memory.set('key', (await api('open', { ticket: code })).key); } catch { return; /* tick() explains it */ }
+  await recall();
 }
 // What is new in the model lists. It waits until nothing else is open and nobody is typing.
 let newsAt = null, askedOn = '';
@@ -722,6 +764,7 @@ async function tick() {
       const recent=memory.get('last');
       if(!location.hash && !memory.get('draft-') && recent && tasks.some(t=>t.id===recent))location.hash=recent;
     }
+    if (unsent().length) sendSoon();
     await draw(); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
   catch (e) { ok = false; if (e.status === 401) noKey(); else if ($('#local').classList.contains('on')) toast(e.message); }
   if (!document.hidden) { $('#local').textContent = ok ? T.online : T.offlineShort; $('#local').classList.toggle('on', ok); }

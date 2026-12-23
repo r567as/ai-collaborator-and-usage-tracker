@@ -1,5 +1,6 @@
 """One SQLite file in local/. Tasks, messages and usage history."""
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -36,7 +37,12 @@ create view if not exists task_assets as
   select a.id,f.task,f.message,a.name,a.kind,a.size,a.image,a.at from fork_assets f join assets a on a.id=f.asset;
 create table if not exists flows(name text primary key, body text);
 create table if not exists leftovers(path text primary key);
+create table if not exists page(name text primary key, task text, value text);
 """
+
+
+# What the page may keep here. Anything else is ignored, above all the key of a run.
+PAGE = re.compile(r"theme|lang|zone|side|stack|range|guide|last|defaultFolder|draft-|(?:draft|access|collapse|fold)-([0-9a-f]{12})(?:-\d+)?")
 
 
 def follow(body, setup, edit):
@@ -280,6 +286,21 @@ class Store:
     def delete_task(self, key):
         self.write("update tasks set removed=? where id=?", int(time.time()), key)
 
+    def page(self):
+        return {r["name"]: r["value"] for r in self.rows("select name,value from page")}
+
+    def save_page(self, values):
+        """Display settings, drafts and choices from the page. An empty value removes the entry."""
+        with self.lock, self.db:
+            for name, value in values.items():
+                known = PAGE.fullmatch(name)
+                if not known or known[1] and not self.db.execute("select 1 from tasks where id=?", (known[1],)).fetchone():
+                    continue
+                if value and config.redact(value) == value:  # A draft with a key in it isn't kept.
+                    self.db.execute("insert or replace into page values(?,?,?)", (name, known[1] or "", value))
+                else:
+                    self.db.execute("delete from page where name=?", (name,))
+
     def purge(self, key):
         """Remove a deleted task and everything that belongs to it. Returns False if it isn't in the trash.
         A branch keeps the files that it shares with this task. Folders are noted first and removed after that."""
@@ -297,9 +318,10 @@ class Store:
                     if db.execute("delete from assets where id=? and task=''", (token,)).rowcount:
                         folders.append(f"files/{token}")
             db.executemany("insert or ignore into leftovers values(?)", [(x,) for x in [*folders, f"tasks/{key}"]])
-            for table in ("messages", "notes", "changes", "questions", "calls", "plans", "outbox", "receipts", "fork_assets", "assets"):
+            for table in ("messages", "notes", "changes", "questions", "calls", "plans", "outbox", "receipts", "fork_assets", "assets", "page"):
                 db.execute(f"delete from {table} where task=?", (key,))
             db.execute("update tasks set parent=null where parent=?", (key,))
+            db.execute("delete from page where name='last' and value=?", (key,))
             db.execute("delete from tasks where id=?", (key,))
             db.execute("pragma user_version=0")
             return True

@@ -152,7 +152,8 @@ async function usage() {
 // The range on the tracking page
 const DAY = 86400;
 let range = { kind: 'today', days: 14, from: '', to: '' };
-try { const old = JSON.parse(memory.get('range')); if (old && T.ranges[old.kind]) range = { ...range, ...old }; } catch { /* today */ }
+function pickRange() { try { const old = JSON.parse(memory.get('range')); if (old && T.ranges[old.kind]) range = { ...range, ...old }; } catch { /* today */ } }
+pickRange();
 function span() {
   const now = Date.now() / 1000, d = new Date(), day = n => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime() / 1000; // The calendar's own days, also when the clocks change
   if (range.kind === 'today') return [day(0), now + 1];

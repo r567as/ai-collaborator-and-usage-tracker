@@ -437,6 +437,14 @@ class Handler(BaseHTTPRequestHandler):
             return 200, dict(done=True)
         if (method, path) == ("POST", "/api/models/choose"):
             return 200, hub.choose(data)
+        if (method, path) == ("GET", "/api/page"):
+            return 200, dict(saved=hub.store.page())
+        if (method, path) == ("POST", "/api/page"):
+            values = data.get("set")
+            if not isinstance(values, dict) or len(values) > 500 or not all(isinstance(v, str) and len(v) <= 60000 for v in values.values()):
+                raise engine.Refused(400, "Check the task settings")
+            hub.store.save_page(values)
+            return 200, dict(done=True)
         if path == "/api/memory":
             return 200, hub.note(engine.ALL, "memory") if method == "GET" else hub.save_note(engine.ALL, "memory", data)
         if (method, path) == ("GET", "/api/flows"):

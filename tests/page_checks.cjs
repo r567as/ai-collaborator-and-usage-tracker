@@ -69,7 +69,7 @@ function page() {
     addEventListener() {}, ResizeObserver: class { observe() {} },
     fetch: async (url, init) => {
       const body = init.body ? JSON.parse(init.body) : undefined;
-      calls.push({ url, body });
+      if (body || url !== '/api/page') calls.push({ url, body }); // Every page starts by reading what it remembers.
       const data = await transport.reply(url, body);
       return { ok: true, json: async () => data };
     }
@@ -141,6 +141,23 @@ async function controls() {
     await go('');
     check('A deleted task never contributes its draft to a new one',
       run(`!$('#text').value && $('#send').disabled && drafts['${taskId}']==='unsent'`),form());
+  }
+  {
+    const { run, transport, calls } = page();
+    let rows = {theme:'dark',lang:'ko',side:'off'}, down = false;
+    transport.reply = async (url, body) => { if (down) throw Error('down'); if (body?.set) { Object.assign(rows, body.set); return {done:true}; } return {saved:rows}; };
+    run("memory.set('key','k'); memory.set('draft-','typed here'); memory.set('theme','light')");
+    await run('recall()');
+    check('What this window changed last wins, the rest comes from the hub',run("[memory.get('theme'),lang,memory.get('side'),memory.get('draft-')].join()")==='light,ko,off,typed here',run("lang"));
+    await run('sendSaved()');
+    check('The hub gets it, but never the key of a run',rows.theme==='light' && rows['draft-']==='typed here' && !('key' in rows) && run('unsent().length')===0,rows);
+    down = true; run("memory.set('zone','UTC')"); await run('sendSaved()');
+    check('What could not be saved is sent later',run('unsent().join()')==='zone',run('unsent()'));
+    down = false; await run('sendSaved()'); delete rows['draft-'];
+    await run('recall()');
+    check('What the hub no longer has is gone here too',rows.zone==='UTC' && run("memory.get('draft-')")===null,rows);
+    const before = calls.length; run("memory.set('zone','UTC')"); await run('sendSaved()');
+    check('Nothing is sent when nothing changed',calls.length===before,calls.length-before);
   }
   {
     const { run, go, transport } = page();

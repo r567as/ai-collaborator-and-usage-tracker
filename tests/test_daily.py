@@ -1804,6 +1804,31 @@ class LocalAPI(base.Case):
         self.addCleanup(self.server.close)
         self.addCleanup(self.server.shutdown)
 
+    def test_what_the_page_remembers_is_kept_in_local(self):
+        """It must survive another port or browser, never hold the key of a run and go away with its task."""
+        hub = self.server.hub
+        key = hub.engine.create(dict(members=["one"], text="hello"))
+        end = time.time() + 10
+        while key in hub.engine.running and time.time() < end:
+            time.sleep(.02)
+        (config.LOCAL / ".env").write_text("TEST_KEY=value-that-is-a-key", "utf8")
+        def send(values):
+            return self.call("POST", "/api/page", dict(set=values))[0]
+        def saved():
+            return json.loads(self.call("GET", "/api/page")[1])["saved"]
+        mine = {"theme": "dark", "lang": "zh", "draft-": "half a sentence", "draft-" + key: "x" * 50000, "access-" + key: "1", "fold-" + key + "-12": "0", "last": key}
+        self.assertEqual(send({**mine, "key": "secret", "unsent": "[]", "draft-" + "0" * 12: "no such task", "draft-../x": "y"}), 200)
+        self.assertEqual(saved(), mine)
+        self.assertEqual(send({"draft-": "", "zone": "", "defaultFolder": "value-that-is-a-key"}), 200)
+        self.assertEqual(saved(), {k: v for k, v in mine.items() if k != "draft-"})
+        for wrong in ({"theme": 1}, {"draft-": "x" * 60001}, ["theme"], {f"fold-{key}-{n}": "1" for n in range(501)}):
+            self.assertEqual(send(wrong), 400)
+        self.assertEqual(self.call("GET", "/api/page", X_AI_Hub="wrong")[0], 401)
+        hub.engine.delete(key)
+        self.assertIn("draft-" + key, saved())  # It can still be restored.
+        hub.engine.purge(key)
+        self.assertEqual(saved(), {"theme": "dark", "lang": "zh"})
+
     def test_markdown_export_inputs_hide_keys_in_old_messages_and_questions(self):
         secret, token = "test-value-for-export", "sk-" + "x" * 24
         hub = self.server.hub
