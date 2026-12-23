@@ -198,27 +198,46 @@ def validate(pack,picks,pieces,script="",confirm=False,writing=False):
     return report
 
 
+def rejected(pack, names, picks):
+    """The changes that the user turned down. They stay in the list, so the user can still take them later."""
+    rows = {r["name"]:r for r in pack["files"]}
+    if names is None:
+        return []
+    if not isinstance(names,list) or picks and not isinstance(picks,dict) or any(not isinstance(n,str) or n not in rows or n in pack["used"] or n in (picks or {}) for n in names):
+        raise runner.RunError("Pick the files to put into the project")
+    return [rows[n] for n in names]
+
+
 def rework(engine,key,data):
+    """Send changes back: what the check found, or what the user wants changed in some files (notes)."""
     from .engine import Refused
     row = engine.store.changes(key,data.get("id"))
     who = data.get("member")
     if not row or not engine.store.task(key) or data.get("confirm") is not True:
         raise Refused(409,"Confirm file access again")
     pack = row["body"]
-    report = pack.get("report",{})
-    if not report.get("issues") or pack.get("used"):
+    report, notes = pack.get("report") or {}, data.get("notes")
+    if notes is None and (not report.get("issues") or pack.get("used")):
         raise Refused(409,"No unfinished step")
     try:
         candidate = chosen(pack,data.get("picks"),data.get("pieces",{}))
+        refused = [r["name"] for r in rejected(pack,data.get("rejected"),data["picks"])]
     except runner.RunError as exc:
         raise Refused(409,str(exc)) from None
-    if pack.get("selection") != selection_id(candidate):
+    approved = data.get("approved",[])
+    if not isinstance(approved,list) or any(n not in candidate for n in approved):
+        raise Refused(400,"Check the task settings")
+    if notes is not None:
+        if not isinstance(notes,dict) or not notes or any(n not in candidate or n in approved or not isinstance(v,str) or not v.strip() or len(v)>4000 for n,v in notes.items()):
+            raise Refused(400,"Say what should change in each file")
+    elif pack.get("selection") != selection_id(candidate):
         raise Refused(409,"Run the test again for this selection")
     plan = engine.setup(dict(members=[who],folder=pack["folder"],edit=True))
     if copies.same(plan["folder"])!=pack["root"]:
         raise Refused(409,"The project folder isn't there any more")
-    plan.update(rework=row["id"],picks=data.get("picks"),pieces=data.get("pieces",{}))
-    text = "Fix the validation errors in the proposed changes and report the checks you ran.\n" + config.redact(json.dumps(report["issues"],ensure_ascii=False)[:8000])
+    plan.update(rework=row["id"],picks=data.get("picks"),pieces=data.get("pieces",{}),refused=refused,agreed=approved,notes=notes)
+    text = "\n\n".join(f"{n}: {v.strip()}" for n,v in notes.items()) if notes else (
+        "Fix the validation errors in the proposed changes and report the checks you ran.\n" + config.redact(json.dumps(report["issues"],ensure_ascii=False)[:8000]))
     engine.start(key,plan,text,keep=engine.store.task(key)["setup"])
     return dict(id=key)
 
@@ -229,14 +248,34 @@ def revise(run):
     data = chosen(pack,run.setup["picks"],run.setup["pieces"])
     work = copies.Work(run.folder,[who])
     try:
-        if pack.get("baseline") != work.before or pack["root"]!=work.root:
+        if pack["root"]!=work.root:
             raise runner.RunError("The project folder isn't there any more")
+        rows = {r["name"]:r for r in pack["files"]}
         for name,raw in data.items():
+            if work.before.get(name) != rows[name]["was"]:
+                raise runner.RunError(f"{name} changed in the project since the work began. Nothing was written")
             copies.Work.put(work.people[who],name,raw)
-        run.ask(who,"answer",run.edit_rule(),access="edit",folder=str(work.people[who]))
+        refused, agreed = run.setup.get("refused",[]), run.setup.get("agreed",[])
+        rule = ""
+        if run.setup.get("notes"):
+            rule = ("The user looked through the proposed changes and wants some files changed. The message names each file and says what to change. "
+                    "The current folder is a copy of the project with the proposed changes in it. Change only what the user asks for, and other files only if they need it to keep working. ")
+            if refused:
+                rule += "The user turned down the changes to these files, so they aren't in the copy. Leave the files as they are: " + ", ".join(refused) + ". "
+        run.ask(who,"answer",rule+run.edit_rule(),access="edit",folder=str(work.people[who]))
         updated = work.changes(run.turn)
+        for r in updated["files"]:  # What came back as it was keeps its author, and the user's yes.
+            if r["name"] in data and r["versions"].get(who) == base64.b64encode(data[r["name"]]).decode():
+                r["versions"] = {run.setup["picks"][r["name"]]:r["versions"][who]}
+                r["kept"] = r["name"] in agreed
+        # Nothing gets lost: files that the user turned down, or where a version has to be picked first, stay in the list.
+        there = {r["name"] for r in updated["files"]}
+        updated["files"] += [dict(r,rejected=r["name"] in refused or r.get("rejected",False)) for n,r in rows.items()
+                             if n not in there and n not in data and n not in pack["used"]]
+        updated["approved"] = None  # The user checks this round, not a reviewer.
         updated["required"] = pack.get("required")
-        revised = {r["name"]:base64.b64decode(r["versions"][who]) for r in updated["files"] if r["versions"][who] is not None}
+        revised = {r["name"]:base64.b64decode(next(iter(r["versions"].values()))) for r in updated["files"]
+                   if r["name"] in there and next(iter(r["versions"].values())) is not None}
         updated["selection"] = selection_id(revised)
         updated["report"] = syntax(revised)
         run.store.save_changes(run.key,run.turn,updated)

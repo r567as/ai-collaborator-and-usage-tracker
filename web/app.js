@@ -485,8 +485,7 @@ function thread(t) {
   if (!loop && !t.pending?.length && (['stopped','failed'].includes(t.status) || (t.status==='needs_you' && t.unfinished?.length))) parts.push(chipBtn(T.resume,()=>recovery(t)));
   const decide = loop || decision(t);
   seen = Math.max(seen, ...t.messages.map(m => m.id));
-  const pack = t.changes;
-  return el('div', { id: 'messages', class: broad ? 'broad' : '' }, parts, pack && el('div', { class: 'card row' }, el('b', {}, T.changesHead), pack.used > 0 && el('span', { class: 'tag ok' }, T.usedNow(pack.used)), closeFiles(t), el('button', { class: 'primary push', onclick: act(() => reviewChanges(t.id)) }, T.changesOpen(pack.files))), decide, t.note && !decide && !t.messages.some(m => m.error?.startsWith(t.note)) && el('p', { class: t.status === 'failed' ? 'error' : 'small' }, say(t.note)));
+  return el('div', { id: 'messages', class: broad ? 'broad' : '' }, parts, changesCard(t), decide, t.note && !decide && !(t.changes?.waiting && /^(\d+ changed files? (is|are) ready|Check the revised files)/.test(t.note)) && !t.messages.some(m => m.error?.startsWith(t.note)) && el('p', { class: t.status === 'failed' ? 'error' : 'small' }, say(t.note)));
 }
 
 // Page

@@ -83,7 +83,7 @@ function drawOutbox(task) {
         onclick:change(row.id,guide?'guide':'send')},icon('guide'),
         row.sending ? T.queueStopping : guide ? (row.priority ? T.queueNext : T.queueGuide) : running ? T.queueNow : T.send),
       el('button', {type:'button',class:'icon queueDelete',disabled:stopping,title:T.queueCancel,
-        'aria-label':T.queueCancel,onclick:change(row.id,'cancel')},icon('bin')),
+        'aria-label':T.queueCancel,onclick:e=>confirm(T.dropAsk(label)) && change(row.id,'cancel')(e)},icon('bin')),
       more, menu, tip,
       row.issue && el('small',{class:row.issue==='paused'?'':'error'},row.issue==='paused'?T.queuePaused:say(row.issue)));
   }));
@@ -225,13 +225,13 @@ function decision(t) {
         field.oninput({ target: field }); return submit();
       }, 'primary')), el('small', {}, T.decideSwap));
 }
-// Files the user doesn't want, or deletions, must not keep a task waiting forever.
-function closeFiles(t) {
-  if (t.status !== 'needs_you' || t.pending?.length || stuckCard(t) || t.changes?.turn !== t.messages.at(-1)?.turn || t.outcome && !t.changes.waiting) return null;
-  return chipBtn(T.filesDone, async () => {
-    if (t.changes.waiting && !confirm(T.filesDoneAsk(t.changes.waiting))) return;
-    await operation(t.id, 'accept', { leave: true }); await tick();
-  });
+// What the round changed. The files can be approved one by one or all at once, and nothing here throws work away.
+function changesCard(t) {
+  const pack = t.changes; if (!pack) return null;
+  const only = t.status === 'needs_you' && !pack.waiting && !pack.rejected && pack.used < pack.files && !t.outcome && !t.pending?.length && !stuckCard(t) && pack.turn === t.messages.at(-1)?.turn; // Only deletions are left.
+  const todo = t.status !== 'running' && (pack.waiting > 0 || only);
+  return el('div', { class: 'card row' }, el('b', {}, T.changesHead), pack.waiting > 0 && el('span', { class: 'tag warn' }, T.toReview(pack.waiting)), pack.used > 0 && el('span', { class: 'tag ok' }, T.usedNow(pack.used)), pack.rejected > 0 && el('span', { class: 'tag' }, T.turnedDown(pack.rejected)),
+    el('div', { class: 'row push' }, todo && el('button', { type: 'button', class: 'approveAll', onclick: act(() => approveAll(t)) }, T.approveAll), el('button', { type: 'button', class: todo ? 'primary' : '', onclick: act(() => reviewChanges(t.id)) }, todo ? T.changesOpen : T.changesSeen)));
 }
 function tasksBar() {
   const others = (state.jobs || []).filter(t=>t.id!==key());
@@ -269,7 +269,7 @@ function markText(m,card,text=selectedQuote(card)) {
 }
 function drawComments() {
   const list=commentsHere();
-  $('#comments').replaceChildren(...list.map((c,i)=>chipBtn(c.text.slice(0,35)+' · '+c.note.slice(0,50)+' ×',()=>{list.splice(i,1);drawComments();})));
+  $('#comments').replaceChildren(...list.map((c,i)=>chipBtn(c.text.slice(0,35)+' · '+c.note.slice(0,50)+' ×',()=>{if(!confirm(T.dropAsk(c.note)))return;list.splice(i,1);drawComments();})));
 }
 function jumpTo(task,id) {
   const target=document.getElementById('reply-'+id);

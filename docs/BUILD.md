@@ -67,9 +67,9 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `POST /api/tasks/<id>/file` | Look up a saved file by `id`. Add `show:true` to reveal the saved copy in the file manager |
 | `POST /api/folder` | Opens a local folder picker if Tk is available. An empty result means the user cancelled |
 | `GET /api/performance`, `POST /api/enable` | Last 30 days of results. Set `member` and boolean `enabled` to pause or resume new work and readings |
-| `POST /api/tasks/<id>/accept` | Ends a task that waits for the user's decision after its last review, or for changed files. Add `leave:true` if files that weren't picked should stay out of the project |
-| `POST /api/tasks/<id>/validate`, `/rework` | Validate a selection. To run an existing test, add a relative `script` and fresh `confirm:true`. For rework, send the failed selection with `member` and fresh `confirm:true` |
-| `GET /api/tasks/<id>/changes`, `POST /api/tasks/<id>/use` | What parallel work changed. `use` takes the `id` of the changes and `{"picks": {"file": "member"}}` and writes those files into the project |
+| `POST /api/tasks/<id>/accept` | Ends a task that waits for the user's decision after its last review, or for changed files. |
+| `POST /api/tasks/<id>/validate`, `/rework` | Validate a selection. To run an existing test, add a relative `script` and fresh `confirm:true`. For rework, send the failed selection with `member` and fresh `confirm:true`. To ask for changes instead, add `notes` (`{"file": "what to change"}`), and list the files already `approved` and `rejected`. The member works on a copy, and everything comes back as a new set of changes |
+| `GET /api/tasks/<id>/changes`, `POST /api/tasks/<id>/use` | What parallel work changed. `use` takes the `id` of the changes and `{"picks": {"file": "member"}}` and writes those files into the project. Files listed in `rejected` stay out and can still be picked later |
 | `GET`, `POST /api/tasks/<id>/notes` | Key facts and handoff card with older versions. To save, send `kind` (`facts` or `card`), `value` and `after`, the id of the version you saw. To bring back an older version, add its id as `from` |
 | `GET`, `POST /api/memory` | The memory for all tasks |
 | `GET`, `POST /api/flows`, `POST /api/flows/delete` | Saved workflows |

@@ -209,17 +209,18 @@ def view(pack):
     """For the page and for a reviewer that can't open files."""
     return dict(report=pack.get("report"),required=pack.get("required"), folder=pack["folder"], approved=pack["approved"], left=pack["left"], files=[
         dict(name=row["name"], conflicts=row.get("conflicts",[]), used=pack["used"].get(row["name"]), collide=collide(row), unseen=row.get("unseen", False),
+             rejected=row.get("rejected", False), kept=row.get("kept", False),
              versions=[dict(who=who, failed=who in pack.get("failed", ()), kind="deleted" if data is None else "added" if row["was"] is None else "edited", diff=diff(row, who))
                        for who, data in row["versions"].items()]) for row in pack["files"]])
 
 
 def waiting(pack):
-    """How many files can still go into the project. The hub never deletes files there, so a deletion isn't one of them."""
-    return sum(x["name"] not in pack["used"] and any(v is not None for v in x["versions"].values()) for x in pack["files"])
+    """How many files the user hasn't decided on. The hub never deletes files in the project, so a deletion isn't one of them."""
+    return sum(x["name"] not in pack["used"] and not x.get("rejected") and any(v is not None for v in x["versions"].values()) for x in pack["files"])
 
 
 def summary(pack):
-    return dict(files=len(pack["files"]), used=len(pack["used"]), waiting=waiting(pack), collide=sum(map(collide, pack["files"])), approved=pack["approved"])
+    return dict(files=len(pack["files"]), used=len(pack["used"]), waiting=waiting(pack), rejected=sum(bool(x.get("rejected")) for x in pack["files"]), collide=sum(map(collide, pack["files"])), approved=pack["approved"])
 
 
 def target(root, name):
@@ -289,4 +290,5 @@ def use(pack, picks):
         finally:
             temp.unlink(missing_ok=True)
         pack["used"][name] = who
+        rows[name].pop("rejected", None)
     return pack

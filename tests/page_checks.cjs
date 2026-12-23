@@ -301,12 +301,15 @@ async function newer() {
     const v = (who, more) => ({ who, kind: 'added', diff: '@@ -0,0 +1 @@\n+x', failed: false, ...more }), file = (name, more, ...versions) => ({ name, used: null, collide: false, unseen: false, versions, ...more });
     const pack = approved => ({ id: 3, folder: 'p', approved, left: [], files: [file('constructor', {}, v('a')), file('ok.txt', {}, v('a')), file('half.txt', {}, v('a', { failed: true })), file('long.txt', { unseen: true }, v('a'))] });
     transport.reply = async () => pack(true);
-    run('openSheet = (title, body) => { sheetBody = body; }; var sheetBody');
-    await run(`reviewChanges('${taskId}')`);
-    const go = () => run('sheetBody.at(-1).lastElementChild'), button = { disabled: false };
-    await go().onclick({ currentTarget: button });
-    check('Only finished and reviewed files are picked beforehand', Object.keys(calls.find(c => c.url.endsWith('/use')).body.picks).join() === 'constructor,ok.txt', calls);
-    check('The change keeps its number', calls.find(c => c.url.endsWith('/use')).body.id === 3, 'ok');
+    // One click takes the whole round, says what is odd about it, and asks once.
+    let asked = ''; run('var yes = false; confirm = text => { said = text; return yes; }; var said');
+    const t = `{id:'${taskId}',status:'needs_you',messages:[{turn:1}],changes:{turn:1,files:4,used:0,rejected:0,waiting:4}}`, uses = () => calls.filter(c => c.url.endsWith('/use'));
+    await run(`approveAll(${t})`); asked = run('said');
+    check('Approving everything names the files and asks first', !uses().length && ['constructor', 'ok.txt', 'half.txt', run('T.unfinished'), run('T.unseen'), 'p'].every(x => asked.includes(x)), asked);
+    await run(`yes = true; approveAll(${t})`);
+    check('Approving everything takes every file of the round', Object.keys(uses()[0].body.picks).join() === 'constructor,ok.txt,half.txt,long.txt' && uses()[0].body.id === 3, uses());
+    const card = run(`changesCard(${t})`).textContent;
+    check('The card has both ways and no button that ends the task without the files', card.includes(run('T.approveAll')) && card.includes(run('T.changesOpen')) && run('T.filesDone') === undefined, card);
     check('A changed line that looks like a header is shown', run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new\\n\\\\ Line endings').children.length") === 4 , run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new').textContent"));
   }
   {
@@ -496,13 +499,18 @@ async function modeSwitches() {
       url.endsWith('/use') ? {...sample,files:[{...sample.files[0],used:'a'}]} : sample;
     run('var parts;openSheet=(title,body)=>{parts=body};tick=async()=>{}');
     await run("reviewChanges('sample')");
-    const checkButton=run('parts[4]'), result=run('parts[5]'), use=run('parts.at(-1).lastElementChild');
+    const checkButton=run('parts[5].lastElementChild'), result=run('parts[6]'), use=run('parts.at(-1).lastElementChild'), view=run('parts[3]');
+    const press = name => { const find = n => n.textContent===run('T.'+name) && n.onclick ? n : (n.children||[]).map(find).find(Boolean); find(view).onclick(); };
+    check('Nothing is approved before the user says so',use.disabled && checkButton.disabled,'ok');
+    press('approveIt');
     await checkButton.onclick({currentTarget:checkButton});
     check('The selection report is visible after a check',result.textContent.includes('1'),result.textContent);
-    const pick=run("parts[2].firstElementChild.firstElementChild.lastElementChild.firstElementChild");
-    pick.onchange({target:{value:''}});
-    check('Changing the selection clears stale results and disables applying',!result.textContent && use.disabled,result.textContent);
-    pick.onchange({target:{value:'a'}});
+    press('rejectIt');
+    check('Changing the selection clears stale results',!result.textContent && checkButton.disabled && !use.disabled && use.textContent===run('T.endReview'),use.textContent);
+    press('askChange');
+    check('A file can be sent back',use.textContent===run('T.sendBack(1)'),use.textContent);
+    run("confirm=()=>true; reviewing.get(5).notes['ok.py']='shorter'");
+    press('approveIt');
     await use.onclick({currentTarget:use});
     check('Applied changes replace the initial unchanged-project hint',run('parts[0].textContent===T.usedNow(1)') && use.disabled && use.hidden,run('parts[0].textContent'));
   }

@@ -445,7 +445,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and action == "stop":
                 return 200, dict(stopping=hub.engine.stop(key, data.get("turn")))
             if method == "POST" and action == "accept":
-                hub.engine.accept(key, data)
+                hub.engine.accept(key)
                 return 200, dict(id=key)
             if method == "POST" and action == "delete":
                 hub.engine.delete(key)

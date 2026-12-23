@@ -511,8 +511,8 @@ class Engine:
         """Whether a step waits for an answer or for the user to go on. Then the work isn't finished, whatever files there are."""
         return bool(self.store.pending(key, self.store.turn(key)) or task["note"] in (LOOPED, pace.OVERDUE, pace.LONG))
 
-    def accept(self, key, data=None):
-        """The user takes the result as it is, with the open points. leave means that the remaining files stay out of the project."""
+    def accept(self, key):
+        """The user takes the result as it is, with the open points."""
         with self.lock:
             task, turn = self.store.task(key), self.store.turn(key)
             plan = self.store.plan(key, turn) if task else {}
@@ -522,7 +522,7 @@ class Engine:
                 raise Refused(409, "There is nothing to decide here")
             if self.paused(key, task):
                 raise Refused(409, "Answer the open question first, or stop there" if self.store.pending(key, turn) else "There is nothing to decide here")
-            if kept and copies.waiting(kept["body"]) and (data or {}).get("leave") is not True:
+            if kept and copies.waiting(kept["body"]):
                 raise Refused(409, "Pick the files to put into the project")
             self.store.set_task(key, "done", None)
 
@@ -683,10 +683,14 @@ class Engine:
                     raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
             pack = row["body"]
             try:
-                report = integration.validate(pack,picks,data.get("pieces",{}),data.get("script",""),data.get("confirm"),not inspect)
-                if inspect:
-                    return report
-                copies.use(pack, picks)
+                refused = integration.rejected(pack, data.get("rejected"), picks)
+                if picks or inspect or not refused:
+                    report = integration.validate(pack,picks,data.get("pieces",{}),data.get("script",""),data.get("confirm"),not inspect)
+                    if inspect:
+                        return report
+                    copies.use(pack, picks)
+                for change in refused:
+                    change["rejected"] = True
             except runner.RunError as exc:
                 raise Refused(409, str(exc)) from None
             finally:

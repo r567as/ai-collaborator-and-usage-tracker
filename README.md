@@ -33,7 +33,7 @@ After that, `python hub.py` opens the hub in its own window. On Windows you can 
 - **Do + review:** one does the work, another checks it. It goes back for fixes at most twice, or three times for a serious problem. After that you get a short report and decide. For longer work, they can go step by step, up to a number of rounds you set. Each round gets one fix, and small problems that are still open move to the next round.
 - **Compare:** several answer the same question alone, side by side.
 - **Discuss:** they take turns and respond to each other. One can write the conclusion.
-- **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You look through the changes and pick what goes into the project.
+- **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You approve all changes at once, or go file by file and approve, turn down or ask for changes. Only approved files go into the project.
 - **Custom:** build your own order of up to ten steps, each with its assistant, model and task, and save it.
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
 - **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. In Compare or Discuss, click its name above the message box and choose below. The × removes it. What you choose is saved for new tasks.
@@ -110,7 +110,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 - **执行＋复核**：一人执行，另一人检查，最多退回去改两次，严重问题可以改三次。还没改好就给你一份简短报告，由你决定。任务比较长时可以逐步验收，做一步查一步，轮次上限由你定。每轮只退回一次，没改完的小问题留到下一轮。
 - **对比**：几个成员互不影响，各答一份，并排看。
 - **讨论**：轮流发言、互相回应，可以指定一人写结论。
-- **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动由你看过、选好，才会放进项目。
+- **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动可以一次全部批准，也可以逐个文件批准、打回或要求修改。批准的才会放进项目。
 - **自定义**：自己排流程，最多十步，每步指定成员、型号和任务，可以存下来反复用。
 - **插话**：运行中按 Enter 或点发送，消息会排在输入框上方。本轮正常完成后按顺序发送。点“引导”让这条消息排在下一轮，点“… → 打断并立即发送”则先停止当前回复。垃圾桶可取消排队，方形停止键会暂停队列。
 - **型号和强度**：可以给每个成员设默认型号和思考强度，也可以只为某个任务换。对比和讨论时，先点输入框上方的成员名，再在下面选。改动会自动存成新会话的默认值。型号列表从你的客户端和 API 读取。
@@ -188,7 +188,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 - **실행 + 검토:** 한 명이 실행하고 다른 한 명이 확인합니다. 최대 두 번, 심각한 문제는 세 번까지 돌려보냅니다. 그래도 남으면 짧은 보고서를 받고 직접 결정합니다. 긴 작업은 한 단계씩 확인하며 진행할 수 있고, 최대 횟수는 직접 정합니다. 단계별 작업에서는 라운드마다 한 번만 돌려보내고, 남은 작은 문제는 다음 라운드에서 고칩니다.
 - **비교:** 여러 멤버가 같은 질문에 따로 답하고, 나란히 볼 수 있습니다.
 - **토론:** 차례로 말하며 서로에게 답합니다. 한 명이 결론을 쓸 수도 있습니다.
-- **병렬 작업:** 한 명이 계획을 먼저 점검하고, 최대 세 명이 각자 프로젝트 복사본에서 동시에 작업합니다. 끝나면 처음 점검한 멤버가 전체를 검토합니다. 바뀐 내용은 직접 보고 고른 것만 프로젝트에 들어갑니다.
+- **병렬 작업:** 한 명이 계획을 먼저 점검하고, 최대 세 명이 각자 프로젝트 복사본에서 동시에 작업합니다. 끝나면 처음 점검한 멤버가 전체를 검토합니다. 변경은 한꺼번에 승인하거나 파일마다 승인, 반려, 수정 요청을 고를 수 있습니다. 승인한 파일만 프로젝트에 들어갑니다.
 - **직접 구성:** 멤버, 모델, 할 일을 정한 단계를 최대 열 개까지 이어 붙이고 저장할 수 있습니다.
 - **이어서 보내기:** 답하는 중에 Enter를 누르면 메시지가 입력창 위에 줄을 섭니다. **우선 전송**을 누르면 그 메시지가 바로 다음 차례가 됩니다. 지금 답을 먼저 멈추려면 **… → 중단하고 지금 보내기**를 누르세요. 정지 버튼을 누르면 대기 중인 메시지도 멈춥니다.
 - **모델과 강도:** 멤버마다 기본 모델과 추론 강도를 정하거나 작업 하나에만 바꿀 수 있습니다. 비교와 토론에서는 입력창 위의 멤버 이름을 누르고 아래에서 고르세요. 바꾼 값은 새 작업의 기본값으로 저장됩니다. 목록은 사용 중인 프로그램과 API에서 읽습니다.
@@ -264,7 +264,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 - **実行＋確認：** 1人が実行し、もう1人が確認します。差し戻しは2回まで、重大な問題は3回までです。それでも残れば短い報告が届き、あなたが決めます。長い作業では、1ステップずつ確認しながら進められます。回数の上限は自分で決めます。各回の差し戻しは1度だけで、残った小さな問題は次の回で直します。
 - **比較：** 数人が同じ質問に別々に答え、並べて見られます。
 - **議論：** 順番に発言し、互いに答えます。1人が結論を書くこともできます。
-- **並行作業：** 1人が先に計画を確かめ、最大3人がそれぞれプロジェクトのコピーで同時に作業します。最後に、計画を確かめたメンバーが全体を確認します。変更は自分で見て、選んだものだけがプロジェクトに入ります。
+- **並行作業：** 1人が先に計画を確かめ、最大3人がそれぞれプロジェクトのコピーで同時に作業します。最後に、計画を確かめたメンバーが全体を確認します。変更はまとめて承認するか、ファイルごとに承認、却下、修正依頼を選べます。承認したものだけがプロジェクトに入ります。
 - **カスタム：** メンバー、モデル、内容を決めたステップを最大10個並べ、保存して使い回せます。
 - **続けて送る：** 回答中に Enter を押すと、メッセージが入力欄の上に並びます。**優先送信**を押すと、そのメッセージが次の番になります。今の回答を先に止めるときは **… → 中断して今すぐ送信** を使います。停止ボタンを押すと、待っているメッセージも止まります。
 - **モデルと強度：** メンバーごとに既定のモデルと思考の強度を決められます。タスクごとに変えることもできます。比較と議論では、入力欄の上のメンバー名を押してから下で選びます。変更は新しいタスクの既定として保存されます。一覧はお使いのプログラムとAPIから読み取ります。

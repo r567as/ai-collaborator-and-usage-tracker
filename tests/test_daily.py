@@ -502,6 +502,59 @@ class Daily(base.EngineCase):
         self.engine.use(key,updated["id"],picks)
         self.assertEqual(src.read_bytes(),b"x=1")
 
+    def test_ask_for_changes(self):
+        """Approve one file, turn one down, ask for changes in one. Nothing gets lost and the project waits."""
+        from pathlib import Path
+        from core import integration, copies
+        self.connect(base.cli("one",access={"read":["ok"],"edit":["worker"]}),base.cli("two",access={"read":["ok"],"edit":["worker"]}))
+        t,_=self.go(members=["one"])
+        key=t["id"]
+        for name in ("good","bad","both"):
+            (self.project/f"{name}.txt").write_bytes(b"old")
+        work=copies.Work(self.project,["one","two"])
+        self.addCleanup(work.close)
+        for who,name in (("two","good"),("one","bad"),("one","fix"),("one","open"),("one","both"),("two","both")):
+            (work.people[who]/f"{name}.txt").write_text(f"{name} by {who}","utf8")
+        pack=integration.prepare(work.changes(1))
+        change=self.store.save_changes(key,1,pack)
+        data=dict(id=change,member="one",confirm=True,picks={"good.txt":"two","fix.txt":"one","open.txt":"one"},
+                  notes={"fix.txt":"make it shorter"},approved=["good.txt"],rejected=["bad.txt"])
+        for wrong in (dict(notes={}),dict(notes={"fix.txt":" "}),dict(notes={"bad.txt":"x"}),dict(notes={"good.txt":"x"}),dict(approved=["bad.txt"]),dict(rejected=["fix.txt"]),dict(rejected=["none"]),dict(confirm=False)):
+            self.assertRaises(engine.Refused,integration.rework,self.engine,key,dict(data,**wrong))
+        (self.project/"unrelated.txt").write_bytes(b"the user goes on working")
+        def fix(member,prompt,folder,access,*a,**kw):
+            place=Path(folder)
+            self.assertNotEqual(place,self.project)
+            self.assertIn("fix.txt: make it shorter",prompt)
+            self.assertIn("Leave the files as they are: bad.txt",prompt)
+            self.assertEqual([(place/f"{x}.txt").read_text("utf8") for x in ("good","bad","both","fix","open")],["good by two","old","old","fix by one","open by one"])
+            (place/"fix.txt").write_text("short","utf8")
+            return "done"
+        with mock.patch.object(runner,"run",fix):
+            integration.rework(self.engine,key,data)
+            task,rows=self.wait(key)
+        self.assertEqual((task["status"],rows[-2]["text"]),("needs_you","fix.txt: make it shorter"))
+        self.assertFalse((self.project/"fix.txt").exists())
+        found=self.store.changes(key)
+        files={r["name"]:r for r in copies.view(found["body"])["files"]}
+        self.assertEqual({n:(r["kept"],r["rejected"],r["collide"],[v["who"] for v in r["versions"]]) for n,r in files.items()},{
+            "good.txt":(True,False,False,["two"]),"fix.txt":(False,False,False,["one"]),"open.txt":(False,False,False,["one"]),
+            "bad.txt":(False,True,False,["one"]),"both.txt":(False,False,True,["one","two"])})
+        self.assertIsNone(found["body"]["approved"])
+        self.assertEqual(copies.waiting(found["body"]),4)
+        self.engine.use(key,found["id"],{"good.txt":"two","fix.txt":"one"},dict(rejected=["bad.txt"]))
+        self.assertEqual([(self.project/f"{x}.txt").read_text("utf8") for x in ("good","fix","bad")],["good by two","short","old"])
+        # Some files are in the project already. The others can still be sent back, and a file turned down before can be taken.
+        data=dict(id=found["id"],member="one",confirm=True,picks={"open.txt":"one"},notes={"open.txt":"again"},rejected=["bad.txt"])
+        with mock.patch.object(runner,"run",lambda m,p,folder,*a,**k: (Path(folder)/"open.txt").write_text("new","utf8") and "ok"):
+            integration.rework(self.engine,key,data)
+            self.wait(key)
+        found=self.store.changes(key)
+        self.assertEqual(sorted(r["name"] for r in found["body"]["files"]),["bad.txt","both.txt","open.txt"])
+        self.engine.use(key,found["id"],{"open.txt":"one","bad.txt":"one","both.txt":"two"})
+        self.assertEqual([(self.project/f"{x}.txt").read_text("utf8") for x in ("open","bad","both")],["new","bad by one","both by two"])
+        self.assertEqual(self.store.task(key)["status"],"done")
+
     def test_A8_rounds(self):
         self.connect(base.cli("one"),base.cli("two"))
         t,rows=self.go(mode="parallel",members=["one","two"],milestones=True,rounds=2)
@@ -632,18 +685,27 @@ class Daily(base.EngineCase):
         pack = dict(files=[dict(name="a", versions=dict(two="eA==")), dict(name="b", versions=dict(two=None))], used=[])
         self.store.save_changes(key, 1, pack)
         self.assertRaises(engine.Refused, self.engine.accept, key)
-        self.assertRaises(engine.Refused, self.engine.accept, key, dict(leave="yes"))
         self.assertEqual(copies.waiting(pack), 1)
         self.assertEqual(copies.waiting(dict(pack, used=["a"])), 0)  # A deletion never waits for the user.
-        self.engine.accept(key, dict(leave=True))
+        # Turning a file down is a decision too. The change stays in the list.
+        saved = self.store.save_changes(key, 1, dict(pack, folder=str(self.project), approved=True, left=[]))
+        for wrong in (["none"], "a", [1]):
+            self.assertRaises(engine.Refused, self.engine.use, key, saved, {}, dict(rejected=wrong))
+        self.assertRaises(engine.Refused, self.engine.use, key, saved, {}, {})
+        with mock.patch.object(copies, "view", return_value={}):
+            self.engine.use(key, saved, {}, dict(rejected=["a"]))
+        kept = self.store.changes(key)["body"]
+        self.assertEqual((copies.waiting(kept), kept["files"][0]["versions"], kept["used"]), (0, dict(two="eA=="), []))
         self.assertEqual(self.store.task(key)["status"], "done")
+        self.store.write("update tasks set status='needs_you' where id=?", key)
+        self.engine.accept(key)  # Only a deletion is left.
         # Files alone don't end a task in which someone still waits for an answer, or a step was stopped.
         self.store.write("update tasks set status='needs_you' where id=?", key)
         self.store.write("insert into questions(task,turn,slot,who,body) values(?,?,?,?,?)", key, 1, "two:answer:2", "two", '[{"question":"a","options":[]}]')
-        self.assertRaisesRegex(engine.Refused, "open question", self.engine.accept, key, dict(leave=True))
+        self.assertRaisesRegex(engine.Refused, "open question", self.engine.accept, key)
         self.store.write("delete from questions where task=?", key)
         self.store.set_task(key, "needs_you", engine.LOOPED)
-        self.assertRaises(engine.Refused, self.engine.accept, key, dict(leave=True))
+        self.assertRaises(engine.Refused, self.engine.accept, key)
         # Putting the last file into the project doesn't end it either.
         saved = self.store.changes(key)
         with mock.patch.object(engine.integration, "validate"), mock.patch.object(copies, "use", lambda p, x: p.update(used=dict.fromkeys(["a", "b"], "two"))), \
