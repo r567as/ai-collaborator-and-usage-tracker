@@ -382,6 +382,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
     # An earlier try at this step that went in circles. The user chose to go on, so the next one gets more room.
     loops = [r["details"]["loop"] for r in old if "loop" in r["details"]]
     watch = activity.Watch(activity.REPEATS * (1 + len(loops)))
+    usage_reports = []
     hand_in = bool(plan.get("milestones") and role == "answer")
     staged, ending, saved, again = None, {}, "", False
     with run.engine.lock:
@@ -468,12 +469,15 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             snapshot = files.inventory(here) if track else None
             box = history / (secrets.token_hex(12)+".txt") if cli else None
             watch.pace = pace.Pace(run.clock, token, hand_in, box, member["timeout"])
+            # A question starts a new invocation on the same message. Protocol resets within it do not.
+            watch.tokens = {}
             try:
                 active = dict(member, _watch=watch)
                 if staged:
                     active["_attachment_dir"] = staged.name
                 text = runner.run(active, config.redact(prompt), here, access, model, run.stop, effort=effort)
             finally:
+                usage_reports.append(watch.tokens)
                 if snapshot is not None:
                     files.collect(store,run.key,row,here,snapshot)
             if cli and watch.session:
@@ -533,7 +537,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
         store.end_message(row,"failed",text=saved or left_behind(watch),error=config.redact(error))
         raise
     finally:
-        store.write("update calls set details=? where id=?", json.dumps(dict(tokens=watch.tokens,model=watch.model,waited=watch.waited,**ending)),row)
+        details = dict(tokens=activity.token_totals(usage_reports), model=watch.model, waited=watch.waited, **ending)
+        store.write("update calls set details=? where id=?", json.dumps(details), row)
         with run.engine.lock:
             run.engine.live.pop(row,None)
             if role == "answer" and lasting(plan, slot):

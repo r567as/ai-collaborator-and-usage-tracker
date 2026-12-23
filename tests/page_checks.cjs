@@ -394,6 +394,16 @@ async function daily() {
   }
   const {run, form, select, calls, restore} = page();
   const checkCode=(name,expr)=>check(name,!!run(expr),expr);
+  checkCode('A missing invocation leaves a lower bound on the message and turn', `(()=>{
+    const saved=open, row={id:1,who:'a',started:1,ended:2,status:'done'};
+    try {
+      open={stats:{1:{tokens:{reported_tokens:100}},2:{tokens:{total_tokens:20}}}};
+      return metrics(row).textContent.includes('≥100 tokens') &&
+        turnStats(open,[row,{...row,id:2}]).textContent.includes('≥120 tokens') &&
+        turnStats(open,[{...row,id:2}]).textContent.endsWith(' · 20 tokens') &&
+        turnStats(open,[{...row,id:3}]).textContent.endsWith(T.noTokens);
+    } finally {open=saved}
+  })()`);
   run("var q={id:20,body:[{question:'one',options:['a','b']},{question:'two',options:[]}]}, part=(box,i)=>box.children[i].children, box=n=>questionBox({id:'t',status:'running'},n||q)");
   run("var first=box(); part(first,1)[2].children[0].onchange(); part(first,2)[1].value='text'; part(first,2)[1].oninput(); var again=box()");
   checkCode('A3 selection survives refresh',"part(again,1)[2].children[0].checked && !part(again,1)[1].children[0].checked && part(again,2)[1].value==='text'");

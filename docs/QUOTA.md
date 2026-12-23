@@ -79,6 +79,10 @@ The overview groups subscription limits by period and balances by currency. "Cum
 
 ## What the tracking page counts
 
+Token counts come from the assistants. The hub keeps the latest cumulative reading for each invocation. If an assistant asks a question or requests permission, the next invocation adds to the same reply. A `≥` means some usage was missing. The fraction on the member card counts completed replies with full token data out of all completed replies in active conversations.
+
+Hover over the token count beside a reply to see the reported fields. Cached input may already be included in the input count. The hub uses the reported total when available. It reads the remaining plan allowance separately and never infers it from tokens. Older replies may be missing usage from before a question. Those readings cannot be recovered from a saved total.
+
 - **Used** is the sum of all drops between two readings. After a reset it starts again, so seven days can add up to more than 100%. Use between the last reading and a reset, or while the hub was closed, may be missing. The page says so when it is.
 - **The forecast** goes on at the pace of the readings so far and compares the end with the next reset. Running out more than 24 hours early is shown as "Running out early", more than 72 hours as "Critical".
 - **A balance** that goes up is listed separately, because it may be a top-up or a refund.

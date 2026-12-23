@@ -139,17 +139,23 @@ function elapsed(seconds) {
   const n = Math.max(0,Math.floor(seconds));
   return [Math.floor(n/60),n%60].map(x => String(x).padStart(2,'0')).join(':');
 }
+function tokenLabel(reports) {
+  const known = reports.map(r => r?.total_tokens ?? r?.reported_tokens).filter(n => n != null);
+  if (!known.length) return T.noTokens;
+  const prefix = reports.every(r => r?.total_tokens != null) ? '' : '≥';
+  return prefix + known.reduce((sum, n) => sum + n, 0).toLocaleString() + ' tokens';
+}
 function metrics(m) {
   const a = open.activity?.[m.id], stats = open.stats?.[m.id] || {}, tokens = stats.tokens || {};
   const seconds = (m.ended || Date.now()/1000) - m.started - (stats.waited || 0);
   return el('small', {title:Object.entries(tokens).map(([k,v])=>k+' '+v).join('\n')},
-    [elapsed(seconds), m.status !== 'running' && (tokens.total_tokens != null ? tokens.total_tokens.toLocaleString() + ' tokens' : T.noTokens),
+    [elapsed(seconds), m.status !== 'running' && tokenLabel([tokens]),
      a && T[a.state], a?.state==='tool' && a.tool, a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone].filter(Boolean).join(' · '));
 }
 function turnStats(t,rows) {
   const first = rows[0], end = rows.some(m=>!m.ended) ? Date.now()/1000 : Math.max(...rows.map(m=>m.ended));
-  const tokens = rows.filter(m=>m.who!=='user').map(m=>t.stats?.[m.id]?.tokens?.total_tokens);
-  return el('small',{class:'turnTotal'},T.turnTotal+' · '+elapsed(end-first.started)+' · '+(tokens.length && tokens.every(n=>n!=null) ? tokens.reduce((a,b)=>a+b,0).toLocaleString()+' tokens' : T.noTokens));
+  const reports = rows.filter(m=>m.who!=='user').map(m=>t.stats?.[m.id]?.tokens);
+  return el('small',{class:'turnTotal'},T.turnTotal+' · '+elapsed(end-first.started)+' · '+tokenLabel(reports));
 }
 const answering = new Map(), unfolded = new Set();
 const stopHere = t => chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:t.messages.at(-1)?.turn}); shown=''; await tick();},'');

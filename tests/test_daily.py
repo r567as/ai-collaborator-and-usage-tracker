@@ -582,6 +582,65 @@ class Daily(base.EngineCase):
         self.assertIn(engine.READ_REVIEW,calls[-1][2])
         self.assertFalse(self.store.task(key)["setup"]["edit"] or (self.project/"calc.py").exists())
 
+    def metered_answers(self, reports, grant=None):
+        """One message, one fresh model invocation per answer to a question."""
+        from core import turns
+        self.connect(self.editor("one"))
+        calls = []
+        def reply(member, prompt, folder, access, *args, **kwargs):
+            watch = member["_watch"]
+            events = reports[len(calls)]
+            calls.append(access)
+            watch.reset(tool="codex")
+            for usage in events:
+                watch.take("codex", {"usage": usage})
+            if len(calls) == len(reports):
+                return "done"
+            question = dict(question="Next?")
+            if grant is not None:
+                question["permission"] = "edit"
+            return f'<ask-{watch.code}>{json.dumps([question])}</ask-{watch.code}>'
+        with mock.patch.object(runner, "run", reply):
+            key = self.engine.create(dict(text="test", members=["one"], folder=str(self.project)))
+            for _ in reports[1:]:
+                end = time.monotonic() + 5
+                while not self.store.pending(key, 1) and time.monotonic() < end:
+                    time.sleep(.01)
+                question, = self.store.pending(key, 1)
+                turns.answer(self.engine, key, dict(id=question["id"], answers=["yes"], grant=grant))
+            task, _ = self.wait(key)
+        self.assertEqual(task["status"], "done")
+        self.assertEqual(len(calls), len(reports))
+        stats, = turns.details(self.engine, key)["stats"].values()
+        return stats["tokens"]
+
+    def test_permission_answers_count_each_invocation_once(self):
+        from core import quota
+        for grant in (True, False):
+            with self.subTest(grant=grant):
+                tokens = self.metered_answers([
+                    [dict(total_tokens=40), dict(input_tokens=90, cached_input_tokens=60, output_tokens=10, total_tokens=100)],
+                    [dict(input_tokens=180, cached_input_tokens=120, output_tokens=20, total_tokens=200)]], grant)
+                self.assertEqual(tokens, dict(input_tokens=270, cached_input_tokens=180, output_tokens=30, total_tokens=300))
+        totals = quota.Tracker(self.store).view()["members"][0]["totals"]
+        self.assertEqual((totals["replies"], totals["measured"], totals["tokens"]), (2, 2, 600))
+
+    def test_follow_up_questions_sum_independent_reports(self):
+        tokens = self.metered_answers([[dict(prompt_tokens=n, completion_tokens=2)] for n in (7, 10, 14)])
+        self.assertEqual(tokens, dict(prompt_tokens=31, completion_tokens=6, total_tokens=37))
+
+    def test_missing_usage_never_looks_like_a_complete_total(self):
+        from core import quota
+        for reports in (([dict(total_tokens=100)], []), ([], [dict(total_tokens=100)])):
+            with self.subTest(reports=reports):
+                tokens = self.metered_answers(reports)
+                self.assertNotIn("total_tokens", tokens)
+                self.assertEqual(tokens.get("reported_tokens"), 100)
+        totals = quota.Tracker(self.store).view()["members"][0]["totals"]
+        self.assertEqual((totals["replies"], totals["measured"], totals["tokens"]), (2, 0, 200))
+        self.assertEqual(activity.token_totals([{}, {}]), {})
+        self.assertEqual(activity.token_totals([{"total_tokens": 0}, {}]), {"reported_tokens": 0})
+
     def test_settled_questions_stay_in_the_conversation(self):
         """One line per question, at the answer it belongs to. Branches keep it, and the next assistant knows what the user said."""
         from core import actions, turns

@@ -89,6 +89,20 @@ def visible(text, code, writing=False):
     return config.redact(text).strip()
 
 
+def token_totals(reports):
+    """Each report is the last usage snapshot of one invocation, including calls before questions."""
+    if not reports:
+        return {}
+    # Only add fields with the same meaning and full coverage. A missing count isn't a zero.
+    totals = {key: sum(row[key] for row in reports) for key in reports[0]
+              if all(key in row for row in reports)}
+    if "total_tokens" not in totals:
+        known = [row["total_tokens"] for row in reports if "total_tokens" in row]
+        if known:
+            totals["reported_tokens"] = sum(known)
+    return totals
+
+
 class Watch:
     def __init__(self, limit=REPEATS):
         self.state, self.last, self.loop = "working", time.time(), False

@@ -314,7 +314,8 @@ class Tracker:
             # Copied history in a branch must not inflate the count.
             totals = {r["who"]:r for r in self.store.rows("""
                 select m.who,count(*) replies,count(json_extract(c.details,'$.tokens.total_tokens')) measured,
-                       sum(json_extract(c.details,'$.tokens.total_tokens')) tokens
+                       sum(coalesce(json_extract(c.details,'$.tokens.total_tokens'),
+                                    json_extract(c.details,'$.tokens.reported_tokens'))) tokens
                 from messages m join tasks t on m.task=t.id join calls c on m.id=c.id
                 where m.who!='user' and m.status='done' and t.removed=0 and m.id>t.fork_at group by m.who""")}
         for m in config.members()[0]:

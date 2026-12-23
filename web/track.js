@@ -123,7 +123,7 @@ function modelCard(m,q,extra=false) {
   const title=q?.family ? m.name+' · '+q.family : m.name;
   const totals=q?.totals;
   const counts=totals && [num(totals.replies)+' '+(lang==='en' && totals.replies===1?'reply':T.replyTotals),
-    totals.measured>0 && (totals.measured===totals.replies?'':num(totals.measured)+'/'+num(totals.replies)+' · ')+num(totals.tokens)+' tokens'].filter(Boolean).join(' · ');
+    totals.tokens!=null && (totals.measured===totals.replies?'':num(totals.measured)+'/'+num(totals.replies)+' · ≥')+num(totals.tokens)+' tokens'].filter(Boolean).join(' · ');
   const active=q?.rows.filter(r=>r.state!=='gone'||r.kind==='percent')||[];
   const summary=extra?T.planPart:[m.route?.active&&'Codex',modelName(id,c.default[0]),c.default[1]&&effortName(c.default[1]),counts].filter(Boolean).join(' · ');
   return el('section',{class:'card edge modelCard'+(m.connected?'':' off'),'data-member':id},
