@@ -211,9 +211,9 @@ def rejected(pack, names, picks):
 def rework(engine,key,data):
     """Send changes back: what the check found, or what the user wants changed in some files (notes)."""
     from .engine import Refused
-    row = engine.store.changes(key,data.get("id"))
+    row = engine.store.changes(key)
     who = data.get("member")
-    if not row or not engine.store.task(key) or data.get("confirm") is not True:
+    if not row or row["id"] != data.get("id") or not engine.store.task(key) or data.get("confirm") is not True:
         raise Refused(409,"Confirm file access again")
     pack = row["body"]
     report, notes = pack.get("report") or {}, data.get("notes")

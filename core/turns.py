@@ -120,7 +120,7 @@ def refused(run, slot):
     return False
 
 
-def scope(run, role, slot, folder):
+def scope(run, role, slot):
     """What the user allows with the button, for the text on the card."""
     if role == "preflight":
         return "team"
@@ -128,7 +128,7 @@ def scope(run, role, slot, folder):
         return "task"
     if run.setup["folder"] and preflight.apart(run.setup, role):
         return "copy"
-    return "check" if role == "review" and folder and run.work else "once"
+    return "check" if role == "review" and run.setup["mode"] == "parallel" and run.setup["folder"] else "once"
 
 
 def allow(engine, key, change, active, keep=True):
@@ -493,7 +493,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             saved = config.redact(text[:text.rindex(f"<ask-{token}>")].strip())
             store.write("update messages set text=? where id=?", saved, row)
             if q[0].get("permission"):
-                q[0]["scope"] = scope(run, role, slot, folder)
+                q[0]["scope"] = scope(run, role, slot)
             if ask_user(run, slot, name, watch, q):
                 if preflight.seat(slot) in plan.get("grants", ()):
                     access, rule, folder = "edit", run.leave(rule, role), run.own(original, role, folder)

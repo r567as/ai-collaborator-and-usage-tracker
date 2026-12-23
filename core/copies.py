@@ -89,6 +89,8 @@ def tidy():
 
 
 class Work:
+    review = None
+
     def __init__(self, project, people, base=None):
         self.project, self.base = Path(project), base or config.scratch(PREFIX)
         try:
@@ -147,6 +149,11 @@ class Work:
     def close(self):
         shutil.rmtree(self.base, ignore_errors=True)
 
+    def discard_review(self):
+        if self.review is not None:
+            shutil.rmtree(self.review, ignore_errors=True)
+            self.review = None
+
     def changes(self, stamp, failed=()):
         """Every changed file with everyone's version of it. failed: who didn't finish."""
         rows, size = {}, 0
@@ -176,6 +183,7 @@ class Work:
         """A folder for the reviewer: the project with all changes that don't collide, and the versions that do."""
         place = self.base / f"0-review-{uuid.uuid4().hex[:8]}"
         shutil.copytree(self.base / "0-start", place)
+        self.review = place
         rows = pack["files"] if pack else ()
         for row in rows:  # Deleted files first, because a new file may need the name of an old folder.
             if not collide(row) and None in row["versions"].values():

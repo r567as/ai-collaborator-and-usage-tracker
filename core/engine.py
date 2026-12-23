@@ -701,9 +701,14 @@ class Engine:
             verdict_rule += (LAST if number else "") + (REPORT if iteration+1 == rounds else (REPORT_SERIOUS if serious >= SERIOUS else "") + (REPORT_LAST if late >= FIXES else ""))
             if pack and pack.get("report"):
                 extra += "\nSyntax checks: " + json.dumps(pack["report"])[:4000]
-            verdict = run.ask(judge, "review", (
-                "Everyone has finished. Review all parts together against the user's task. Check that each one kept to their part and that the parts fit. "
-                + verdict_rule + "Do not change any files." + extra), step=number, folder=str(work.together(pack)) if work and saved and not blind else None, write=True)
+            try:
+                verdict = run.ask(judge, "review", (
+                    "Everyone has finished. Review all parts together against the user's task. Check that each one kept to their part and that the parts fit. "
+                    + verdict_rule + "Do not change any files." + extra), step=number, folder=str(work.together(pack)) if work and saved and not blind else None, write=True)
+            finally:
+                work = run.work  # A reviewer may have asked for a copy even if no worker changed files.
+                if work:
+                    work.discard_review()
             state = grade(verdict, "COMPLETE" if number else "APPROVED")
             good = state == "done"
             if saved:
@@ -730,8 +735,8 @@ class Engine:
     def use(self, key, change, picks, data=None, inspect=False):
         with self.lock:
             data = data or {}
-            row = self.store.changes(key, change)
-            if not row:
+            row = self.store.changes(key)
+            if not row or row["id"] != change or not self.store.task(key):
                 raise Refused(404, "No such changes")
             for other in self.running.values():
                 if other["setup"]["folder"] and inside(Path(row["body"]["folder"]), Path(other["setup"]["folder"])):
@@ -838,12 +843,14 @@ class Run:
         if role == "review":
             return rule + ("\nThe user allowed you to run commands and change files in the current folder for what you asked for. That comes before any rule above against changing files. "
                            "Do only that, and leave fixes to the one who did the work."
-                           + (" The current folder is a copy made for this review, so nothing you change there is kept." if self.work else ""))
+                           + (" The current folder is a copy made for this review, so nothing you change there is kept." if self.setup["mode"] == "parallel" and self.setup["folder"] else ""))
         return rule + "\n" + ("The current folder is your own copy of the project. The user decides later which changes go into the project. Very large files and files with keys aren't in the copy. "
                               if self.setup["folder"] and preflight.apart(self.setup, role) else "") + self.edit_rule(True)
 
     def own(self, name, role, folder):
         """Where someone with leave works. Several at the same time each get a place of their own."""
+        if role == "review" and self.setup["mode"] == "parallel" and self.setup["folder"] and not folder:
+            return str(self.workplace().together())
         if not preflight.apart(self.setup, role):
             return folder
         if self.setup["folder"]:

@@ -1015,6 +1015,71 @@ class Daily(base.EngineCase):
         self.assertEqual([(self.project/f"{x}.txt").read_text("utf8") for x in ("open","bad","both")],["new","bad by one","both by two"])
         self.assertEqual(self.store.task(key)["status"],"done")
 
+    def test_an_old_review_cannot_apply_or_resubmit_superseded_changes(self):
+        from core import copies, integration
+        self.connect(self.editor("one"))
+        task, _ = self.go(members=["one"], folder=str(self.project))
+        key = task["id"]
+        work = copies.Work(self.project, ["one"])
+        self.addCleanup(work.close)
+        target = work.people["one"] / "change.txt"
+        target.write_text("old", "utf8")
+        old = self.store.save_changes(key, 1, work.changes(1))
+        target.write_text("new", "utf8")
+        latest = self.store.save_changes(key, 2, work.changes(2))
+        picks = {"change.txt": "one"}
+        with self.assertRaises(engine.Refused):
+            self.engine.use(key, old, picks)
+        self.assertFalse((self.project / target.name).exists())
+        with self.assertRaises(engine.Refused):
+            integration.rework(self.engine, key, dict(id=old, member="one", confirm=True,
+                               picks=picks, notes={"change.txt": "fix"}))
+        self.engine.use(key, latest, picks)
+        self.assertEqual((self.project / target.name).read_text("utf8"), "new")
+
+    def test_parallel_reviewer_keeps_a_copy_even_when_workers_changed_nothing(self):
+        from core import turns
+        self.connect(self.editor("one"), self.editor("two"))
+        def answer(member, prompt, folder, access, *args, **kwargs):
+            if "single word READY" in prompt:
+                return "READY"
+            if member["id"] == "two":
+                return "nothing to change"
+            if access == "read":
+                token = re.search(r"<ask-(\w+)>", prompt)[1]
+                return f'<ask-{token}>[{{"question":"run checks","permission":"edit"}}]</ask-{token}>'
+            (Path(folder) / "review.txt").write_text("test", "utf8")
+            return "APPROVED"
+        with mock.patch.object(runner, "run", answer):
+            key = self.engine.create(dict(text="check", mode="parallel", members=["one","two"],
+                                          folder=str(self.project), edit=True))
+            end = time.time() + 10
+            while not self.store.pending(key, 1) and time.time() < end:
+                time.sleep(.02)
+            q = self.store.pending(key, 1)[0]
+            turns.answer(self.engine, key, dict(id=q["id"], answers=[""], grant=True))
+            task, _ = self.wait(key)
+        self.assertEqual(task["status"], "done")
+        self.assertFalse((self.project / "review.txt").exists())
+        self.assertEqual(q["body"][0]["scope"], "check")
+
+    def test_parallel_review_copies_do_not_pile_up(self):
+        self.connect(self.editor("one"), self.editor("two"))
+        counts = []
+        def answer(member, prompt, folder, access, *args, **kwargs):
+            if "single word READY" in prompt:
+                return "READY"
+            if member["id"] == "two":
+                (Path(folder) / "new.txt").write_text("new", "utf8")
+                return "ready for review"
+            counts.append(len(list(Path(folder).parent.glob("0-review-*"))))
+            return "COMPLETE" if len(counts) == 3 else "CONTINUE"
+        with mock.patch.object(runner, "run", answer):
+            task, _ = self.go(mode="parallel", members=["one","two"], edit=True,
+                              folder=str(self.project), milestones=True, rounds=3)
+        self.assertEqual(task["status"], "needs_you")
+        self.assertEqual(counts, [1, 1, 1])
+
     def test_A8_rounds(self):
         self.connect(base.cli("one"),base.cli("two"))
         t,rows=self.go(mode="parallel",members=["one","two"],milestones=True,rounds=2)
