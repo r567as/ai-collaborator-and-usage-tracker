@@ -427,7 +427,7 @@ function replyTools(t,m,card,compared=isProposal(t,m)) {
       (mine || compared ? tools : body.querySelector('.meta')).append(fold);
     }
   }
-  body.insertBefore(tools,body.querySelector('.md')||body.querySelector('.results'));
+  body.insertBefore(tools,body.querySelector(':scope>:is(.md,.live)')||body.querySelector(':scope>.results'));
 }
 // Parts to pick from. A code block stays whole and a heading goes with what follows it.
 function paragraphs(text) {

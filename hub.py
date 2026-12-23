@@ -283,8 +283,8 @@ def main():
             sys.exit(f"Check the direct API first with python hub.py check --yes {args.id}")
         chosen = [codex_route.build(chosen[0])]
         if not args.yes:
-            print(f"{args.id} via Codex CLI, model {chosen[0]['models'][0]}. Requires Responses API and tool calling.")
-            print("No message sent. With approval, add --yes for the paid check. Choose the route in Usage > Defaults.")
+            print(f"{args.id} via Codex CLI, model {chosen[0]['models'][0]}. It needs a Responses API with tool calling.")
+            print("Nothing was sent. With the user's yes, add --yes for the paid check. Pick the route on the page under Usage > Defaults.")
             return
     if args.edit and not args.id:
         sys.exit("Name one assistant, for example: python hub.py check --yes --edit codex")
@@ -305,7 +305,7 @@ def main():
         failed |= not passed
         print(f"{'PASS' if passed else 'FAIL'}  {m['name']}: {message}")
     if args.codex and not failed:
-        print("Select Coding API in Usage > Defaults when ready. The direct API remains available.")
+        print("The user can now pick Coding API under Usage > Defaults. The standard API stays available.")
     print("The hub is unlocked. Start it with: python hub.py" if status()["unlocked"] else "The hub is still locked")
     sys.exit(1 if failed else 0)
 

@@ -27,6 +27,13 @@ def details(engine, key):
                 unfinished=[dict(slot=s,who=w) for s,w in failed.items()])
 
 
+def live(engine, key):
+    """What the assistants in this task are writing right now. The page asks for it several times a second."""
+    ids = {r["id"] for r in engine.store.rows("select id from calls where task=?", key)}
+    with engine.lock:
+        return {k: v.snapshot() for k, v in engine.live.items() if k in ids}
+
+
 def answer(engine, key, data):
     from .engine import Refused
     store = engine.store
@@ -137,7 +144,7 @@ def visible(run, name, role, slot):
 
 def left_behind(watch):
     """The last thing an assistant said before its step ended early. The user and the next try can go on from there."""
-    return config.redact(watch.said.strip()[:4000])
+    return watch.left()[:pace.HANDOFF]
 
 
 def tries(store, key, turn, slot):
@@ -255,7 +262,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             if not current.get("can_edit", False) and access == "edit":
                 raise runner.NotReady(f"{member['name']} hasn't passed the file change check")
             token = secrets.token_hex(8)
-            follow = ""
+            watch.code, follow = token, ""
             for q in store.rows("select * from questions where task=? and turn=? and slot=? and reply is not null order by id",run.key,run.turn,slot):
                 follow += "\nQuestions: " + q["body"] + "\nUser answered: " + q["reply"]
             if follow and saved:

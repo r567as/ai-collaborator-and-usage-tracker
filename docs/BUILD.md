@@ -52,6 +52,7 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `POST /api/ticket`, `POST /api/open` | Create a one-time ticket, then redeem it with `{"ticket":"..."}` |
 | `GET /api/state` | Assistants, problems, channels |
 | `POST /api/check` | `{"member": "codex", "edit": false}`. Sends a test message. For an existing API, add `"codex": true` to test its tool route independently |
+| `GET /api/tasks/<id>/live` | State and text so far of the calls that are running, by message id. The page asks for it several times a second |
 | `GET /api/tasks`, `GET /api/tasks/<id>` | Pinned and recent tasks. `?q=` searches titles and messages and returns the matching message id in `hit`. Task detail includes `messages`, `files`, `pending`, `queue`, `activity`, `stats`, `unfinished` and `layouts`. Each stored turn has its own mode, member order and dropped seats |
 | `POST /api/tasks` | Starts a task, returns its `id` |
 | `POST /api/tasks/<id>/reply` | `{"text": "..."}` continues it |
@@ -131,6 +132,8 @@ The reviewer starts with one word. `grade` in `core/engine.py` reads it, and any
 | `BLOCKED` | A serious problem | Up to three fixes, then the work stops |
 
 `LAST` after `CHANGES` or `BLOCKED` says that no steps are left, so the final review begins before the round limit. When the fixes are used up, the reviewer is told that its next reply is the report. The task ends as `needs_you` with `outcome` set to `changes` or `blocked`. The limits are `FIXES` and `SERIOUS` at the top of `core/engine.py`. In `parallel`, a fix is the next round, so the limits count rounds there. Finished answers are replayed when a task is resumed, so any new rule must depend only on their text.
+
+`core/activity.py` keeps the text of a running call too. `write()` takes the next few words and `settle()` the finished piece. `visible()` cuts the marks for the hub, hides keys and holds back the last unfinished word. The page gets the last `SHOWN` characters. Nothing is saved until the call ends.
 
 `core/activity.py` also counts actions that repeat with the same result. After `HINT` times the page mentions it. After `REPEATS` times the step stops and the task becomes `needs_you`. Commands that wait or poll are left out, and so are file changes. `POST /resume` tries the step again and tells the assistant to find another way. `POST /stop` leaves it there.
 

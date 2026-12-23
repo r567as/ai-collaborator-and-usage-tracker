@@ -124,7 +124,7 @@ The standard API receives text, including readable attachment excerpts. To let a
 
 ## Codex tools for an API
 
-With [DeepSeek's Codex integration](https://api-docs.deepseek.com/quick_start/agent_integrations/codex/) or another compatible provider, the hub can run a model through the local Codex CLI. Verify that the selected model supports streaming Responses requests and tool calls. A Chat Completions endpoint alone is insufficient. See [Codex provider settings](https://developers.openai.com/codex/config-reference/). Each tool step can send more content to the provider and incur more charges.
+With [DeepSeek's Codex integration](https://api-docs.deepseek.com/quick_start/agent_integrations/codex/) or another compatible provider, the hub can run a model through the local Codex CLI. Check first that the model supports streaming Responses requests and tool calls. A Chat Completions endpoint isn't enough. See [Codex provider settings](https://developers.openai.com/codex/config-reference/). Each tool step can send more content to the provider and incur more charges.
 
 1. Connect the ordinary API first. Keep its existing member ID, base address, model list and key variable. For DeepSeek the hub uses `https://api.deepseek.com` for Responses. Other providers must support `/responses` under their configured base URL. Check `python hub.py options codex exec` if you are unsure which CLI is installed.
 2. Under **Usage → Defaults → Text connection**, choose **Test Codex tools**. After you approve the charge, Codex must read a temporary challenge file, return the correct code and leave the requested output file absent. The check uses the first configured model. Check compatibility separately before choosing another model.
@@ -138,7 +138,7 @@ python hub.py check --codex --yes deepseek
 python hub.py check --codex --yes --edit deepseek
 ```
 
-The commands leave the selected route unchanged. Codex receives provider settings for that invocation and the key through its named environment variable. The hub keeps one member, one balance and one conversation history. It stores the route choice under `local/models.json` and verifies each path separately. No global Codex setup script or change to `members.json` is needed. If the tool check fails, keep using **Standard API** and verify model support, the endpoint and the installed CLI.
+The commands don't switch the member to the other route. Codex gets the provider settings for that one run, and the key through its named environment variable. It stays one member with one balance and one history. The chosen route is saved in `local/models.json`, and each route has its own test. You don't need a global Codex setup script or a change to `members.json`. If the tool check fails, keep using **Standard API** and verify model support, the endpoint and the installed CLI.
 
 ## What the providers allow
 

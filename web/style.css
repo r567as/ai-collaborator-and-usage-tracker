@@ -272,6 +272,7 @@ dialog{border:0;padding:0;width:min(440px,92vw);border-radius:18px;color:inherit
 
 .beside.fixed{grid-template-columns:repeat(var(--columns),minmax(285px,1fr));overflow:auto;padding:1px 0 8px}.beside.fixed>.column{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px}.column>.msg{display:block}.column>.msg>.face{float:left;margin-right:8px}.column>.msg .body{width:100%}.column>.msg .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .msg.folded :is(.md,.results){display:none}
+.live:not(:empty){margin-bottom:10px}
 .folderReview{width:min(620px,94vw);max-height:86dvh;box-shadow:var(--float)}
 .folderReview[open]{display:flex;flex-direction:column}
 .folderReview>div{min-height:0;overflow:auto;padding-bottom:6px}

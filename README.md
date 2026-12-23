@@ -2,9 +2,15 @@
 
 [English](#english) · [简体中文](#简体中文) · [한국어](#한국어) · [日本語](#日本語)
 
+![Three assistants answer the same question side by side](docs/images/compare.png)
+
+![What is left of each plan, when it resets and whether it will last](docs/images/usage.png)
+
+<sub>The answers and numbers in these pictures are made up.</sub>
+
 ## English
 
-**Give tasks to the AI assistants you already have, let them check each other's work, and see how much usage each one has left. All on one local page.**
+**Give tasks to the AI assistants you already have, let them check each other's work, and see how much usage each one has left, all on one local page.**
 
 It runs the AI programs and APIs you already use, on your own computer. You don't need another account, and it comes with no keys. Your own assistant does the setup.
 
@@ -30,8 +36,9 @@ After that, `python hub.py` opens the hub in its own window. On Windows you can 
 - **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You look through the changes and pick what goes into the project.
 - **Custom:** build your own order of up to ten steps, each with its assistant, model and task, and save it.
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
-- **Models:** in Compare or Discuss, click an assistant’s name above the message box to choose its model and effort level below. The × removes that assistant. Open **Models and usage** and click **Defaults** on the assistant’s card. Changes to the model and effort are saved automatically for new chats.
+- **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. In Compare or Discuss, click its name above the message box and choose below. The × removes it. What you choose is saved for new tasks.
 - **Usage tracking:** see what is left, how much you used today or in any period, when it resets, and whether it will last until then. If a provider doesn't allow this to be read, the hub says so. When an assistant is running low, you are told before you send and can pick another.
+- **Live text:** you see the answer while Claude Code, Codex or Antigravity is writing it. Other programs and normal APIs show it when it is finished.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
 - **Errors:** in step-by-step work, a step that fails is tried again up to three times.
 - **Repeats:** if an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
@@ -43,13 +50,13 @@ Assistants are read-only by default. When you name a folder and allow it, an ass
 
 Each turn keeps its layout when you change modes. The settings button beside a completed answer lets you annotate a passage, reply, ask for a review, branch or download the answer.
 
-For compatible APIs, use **Usage → Defaults → Test Codex tools**. After the test, choose **Coding API** to use local tools. Tool calls may add charges. [Setup and switching back](docs/CONNECT.md#codex-tools-for-an-api)
+For compatible APIs, use **Usage → Defaults → Test Codex tools**. Once it passes, you can choose **Coding API** so the model can use local tools. Each tool call may cost extra. [Setup and switching back](docs/CONNECT.md#codex-tools-for-an-api)
 
 Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. Moving a task to trash keeps the files.
 
 Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. Resume from an unfinished step and confirm file access again.
 
-Parallel and step-by-step work can run for up to 100 rounds. Review merged files and choose between conflicting edits. Run only test scripts you trust. They run with your computer account's permissions. The usage page compares plans and balances, separates account histories and asks about unusual changes.
+Parallel and step-by-step work can run for up to 100 rounds. Edits that don't conflict are merged for you, and you choose between the ones that do. Test scripts run with your computer account's permissions, so run only the ones you trust. The usage page compares plans and balances, keeps a separate history for each account and asks you about unusual changes.
 
 ### How the next assistant picks up the task
 
@@ -105,9 +112,10 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 - **讨论**：轮流发言、互相回应，可以指定一人写结论。
 - **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动由你看过、选好，才会放进项目。
 - **自定义**：自己排流程，最多十步，每步指定成员、型号和任务，可以存下来反复用。
-- **插话**　运行中按 Enter 或点发送，消息会排在输入框上方。本轮正常完成后按顺序发送。点「引导」让这条消息排在下一轮，点「… → 打断并立即发送」则先停止当前回复。垃圾桶可取消排队，方形停止键会暂停队列。
+- **插话**：运行中按 Enter 或点发送，消息会排在输入框上方。本轮正常完成后按顺序发送。点“引导”让这条消息排在下一轮，点“… → 打断并立即发送”则先停止当前回复。垃圾桶可取消排队，方形停止键会暂停队列。
 - **型号和强度**：可以给每个成员设默认型号和思考强度，也可以只为某个任务换。对比和讨论时，先点输入框上方的成员名，再在下面选。改动会自动存成新会话的默认值。型号列表从你的客户端和 API 读取。
 - **额度追踪**：看还剩多少、今天或任意时间段用了多少、什么时候重置、能不能撑到重置。有的服务商不允许读取，协作台会直接说明。成员额度不多时，发送前会提醒你，可以当场换人。
+- **边写边显示**：Claude Code、Codex 和 Antigravity 写到哪，页面就显示到哪。其他程序和普通接口写完才显示。
 - **长任务**：没有很短的时间限制。做满两小时，协作台会让成员写一份阶段汇报，要不要再开一轮由成员自己决定，不会提醒你。再过半小时还没交，这一步就停下并通知你。逐步验收则是先存好、交去复核。累计做满 12 小时，会先存好进度，再问你要不要继续。每一轮都会用掉额度或余额。
 - **出错重试**：逐步验收时，某一步出错会自动重试，最多三次。
 - **重复时暂停**：成员连续十次做同一件事、结果也一样，这一步就会暂停，由你决定继续、换人还是停下。
@@ -117,7 +125,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 
 ### 附件、成品和续聊
 
-DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 → 默认设置 → 验证编程 API** 中测试。通过后选「编程 API」就能通过本机 Codex 使用工具，随时可以切回「普通 API」。工具调用可能产生多次费用。[接入步骤](docs/CONNECT.md#codex-tools-for-an-api)
+DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 → 默认设置 → 验证编程 API** 中测试。通过后选“编程 API”就能通过本机 Codex 使用工具，随时可以切回“普通 API”。工具调用可能产生多次费用。[接入步骤](docs/CONNECT.md#codex-tools-for-an-api)
 
 点文件夹按钮选项目，也可以直接填路径。临时任务可以让成员在会话自己的文件夹里工作。每次最多附 6 个文件，每个不超过 200 MB。可以点选、拖放或粘贴截图。更多或更大的文件放进项目文件夹，在任务里写上文件名，本机程序会自己去找。本机程序拿到文件路径，普通 API 最多收到 10 万字文本，读不了的文件会注明原因。点回复里的图片可以放大，成品可单独下载或打包。移到回收站后还能恢复。
 
@@ -185,6 +193,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 - **이어서 보내기:** 답하는 중에 Enter를 누르면 메시지가 입력창 위에 줄을 섭니다. **우선 전송**을 누르면 그 메시지가 바로 다음 차례가 됩니다. 지금 답을 먼저 멈추려면 **… → 중단하고 지금 보내기**를 누르세요. 정지 버튼을 누르면 대기 중인 메시지도 멈춥니다.
 - **모델과 강도:** 멤버마다 기본 모델과 추론 강도를 정하거나 작업 하나에만 바꿀 수 있습니다. 비교와 토론에서는 입력창 위의 멤버 이름을 누르고 아래에서 고르세요. 바꾼 값은 새 작업의 기본값으로 저장됩니다. 목록은 사용 중인 프로그램과 API에서 읽습니다.
 - **사용량 추적:** 남은 양, 오늘이나 원하는 기간에 쓴 양, 초기화 시각, 그때까지 충분한지를 보여 줍니다. 읽기를 허용하지 않는 서비스라면 읽을 수 없다고 알려 줍니다. 남은 양이 적으면 보내기 전에 알려 주고, 그 자리에서 다른 멤버로 바꿀 수 있습니다.
+- **실시간 표시:** Claude Code, Codex, Antigravity의 답은 쓰는 동안 바로 보입니다. 다른 프로그램과 일반 API의 답은 다 쓴 뒤에 나옵니다.
 - **긴 작업:** 짧은 시간 제한은 없습니다. 두 시간이 지나면 멤버에게 중간 보고를 요청하고, 새 라운드로 이어 갈지는 멤버가 직접 정합니다. 이때는 알림을 보내지 않습니다. 30분이 더 지나도 보고가 없으면 그 단계를 멈추고 알려 줍니다. 단계별 작업에서는 저장한 뒤 검토로 넘깁니다. 작업 시간이 12시간이 되면 진행 상황을 저장하고 계속할지 묻습니다. 라운드마다 사용량이나 잔액이 듭니다.
 - **오류가 나면:** 단계별 작업에서 실패한 단계는 최대 세 번 자동으로 다시 시도합니다.
 - **반복되면 일시 중지:** 멤버가 같은 일을 열 번 연속으로 하고 결과도 같으면 그 단계가 멈춥니다. 계속할지, 멤버를 바꿀지, 끝낼지 직접 정합니다.
@@ -260,6 +269,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 - **続けて送る：** 回答中に Enter を押すと、メッセージが入力欄の上に並びます。**優先送信**を押すと、そのメッセージが次の番になります。今の回答を先に止めるときは **… → 中断して今すぐ送信** を使います。停止ボタンを押すと、待っているメッセージも止まります。
 - **モデルと強度：** メンバーごとに既定のモデルと思考の強度を決められます。タスクごとに変えることもできます。比較と議論では、入力欄の上のメンバー名を押してから下で選びます。変更は新しいタスクの既定として保存されます。一覧はお使いのプログラムとAPIから読み取ります。
 - **使用量の追跡：** 残り、今日や好きな期間に使った量、リセットの時刻、それまで足りるかどうかがわかります。読み取りを許可していないサービスでは、読み取れないと表示します。残りが少ないメンバーがいると送信前に知らせ、その場で別のメンバーに替えられます。
+- **書きながら表示：** Claude Code、Codex、Antigravity の回答は、書いている途中から表示されます。ほかのプログラムと通常の API は、書き終わってから表示されます。
 - **長い作業：** 短い時間制限はありません。2時間たつとメンバーに途中報告を求め、次の回に進むかどうかはメンバーが自分で決めます。このとき通知は送りません。さらに30分たっても報告がなければ、その手順を止めて知らせます。1ステップずつ進める作業では、保存してから確認に回します。作業時間が12時間になると、進み具合を保存し、続けるかどうかを尋ねます。どの回も使用量や残高を消費します。
 - **エラーのとき：** 1ステップずつ進める作業では、失敗したステップを最大3回まで自動で再試行します。
 - **繰り返しの一時停止：** メンバーが同じことを10回続けて行い、結果も同じなら、その手順は止まります。続けるか、担当を替えるか、やめるかを選べます。

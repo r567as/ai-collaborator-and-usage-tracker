@@ -18,7 +18,7 @@ FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 BODY_LIMIT = 512 * 1024
-TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|answer|resume|reply|queue|stop|delete|notes|changes|validate|use|accept))?")
+TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept))?")
 DAY = 86400
 
 
@@ -414,6 +414,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, dict(task, **turns.details(hub.engine,key), queue=hub.engine.queued(key), messages=messages, files=files.rows(hub.store, key), changes=dict(id=kept["id"], turn=kept["turn"], **copies.summary(kept["body"])) if kept else None,
                                  notes={k: bool(row) and bool(notes.load(row, k) if k == "card" else notes.show_facts(notes.load(row, k)))
                                         for k in ("card", "facts") for row in [hub.store.note(key, k)]})
+            if method == "GET" and action == "live":
+                return 200, turns.live(hub.engine, key)
             if action in ("notes", "changes", "validate", "use") and not hub.store.task(key):
                 raise engine.Refused(404, "No such task")
             if method == "GET" and action == "notes":

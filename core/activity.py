@@ -10,6 +10,7 @@ import time
 from . import config, models, runner
 
 WAIT = 600  # Seconds the hub waits for an answer before it pauses the task
+SHOWN = 12000  # Characters of the text in progress that the page gets. The whole answer replaces it at the end.
 LINE = 64 * 1024 * 1024  # No event is longer than this.
 HINT, REPEATS = 5, 10  # The page says so after 5 repeats. After 10 the step stops and the user decides.
 WAITING = re.compile(r"\b(start-)?sleep\b|\bwait|\bwatch\b|\bpoll|\bmonitor|BashOutput|TaskOutput", re.I)
@@ -63,6 +64,15 @@ def repeated(rows, times):
     return 0
 
 
+def visible(text, code, writing=False):
+    """Text in progress without the marks for the hub. writing: its last word may still be half a key or half a mark, so it is held back."""
+    if writing:
+        text = re.sub(r"[!-~]+$", "", text)
+    if code:
+        text = re.split(rf"<(?:handoff|facts|ask|more|end)-{code}\b", text)[0]
+    return config.redact(text).strip()
+
+
 class Watch:
     def __init__(self, limit=REPEATS):
         self.state, self.last, self.loop = "working", time.time(), False
@@ -73,12 +83,14 @@ class Watch:
         self.sources = []
         self.waited = 0
         self.pace, self.said = None, ""
+        self.code = ""  # The random part of this call's marks
         self.reset()
 
     def reset(self, line=None, tool=""):
         """Before each start of the program. line: the open line to it, if it has one. tool: whose events it prints."""
         self.line_open, self.stream_of, self.answer, self.failure = line, line.tool if line else tool, "", None
         self.outbox, self.buffer, self.too_long = queue.Queue(), bytearray(), False
+        self.draft, self.part, self.shown = ((), ""), None, (None, "")  # draft: finished pieces of text, and the one being written
         self.last = time.time()
 
     @property
@@ -102,7 +114,43 @@ class Watch:
 
     def snapshot(self):
         return dict(state=self.state, loop=self.loop, idle=self.state != "waiting" and time.time()-self.last >= 300,
-                    last=self.last, tool=self.tool)
+                    last=self.last, tool=self.tool, text=self.preview())
+
+    def write(self, part, text):
+        """The next few words, while they are written. part tells one piece of text from the next."""
+        if not isinstance(text, str) or not text:
+            return
+        if part != self.part:
+            self.settle(self.draft[1])
+            self.part = part
+        self.state, self.last = "working", time.time()
+        self.draft = self.draft[0], self.draft[1] + text
+
+    def settle(self, text):
+        """A finished piece of text. It replaces what came in word by word."""
+        done, text = self.draft[0], visible(text, self.code)
+        if text and done[-1:] != (text,):
+            done = (*done, text)
+            while len(done) > 1 and sum(map(len, done)) > SHOWN * 2:
+                done = done[1:]
+        self.draft, self.part = (done, ""), None  # In one go, because the page may ask at any moment.
+
+    def preview(self):
+        """What the assistant has written so far, or the end of it."""
+        done, writing = draft = self.draft
+        if self.shown[0] != draft:
+            text = "\n\n".join(filter(None, [*done, visible(writing, self.code, True)]))
+            if len(text) > SHOWN:
+                start = text.find("\n", len(text) - SHOWN) + 1 or len(text) - SHOWN
+                inside = len(re.findall(r"^\s*```", text[:start], re.M)) % 2  # The cut must not turn code into text.
+                text = "…\n\n" + "```\n" * inside + text[start:]
+            self.shown = draft, text
+            return text
+        return self.shown[1]
+
+    def left(self):
+        """The last thing it said, with a sentence it was still writing."""
+        return "\n\n".join(filter(None, [visible(self.said, self.code), visible(self.draft[1], self.code, True)]))
 
     def note(self, rows, row, what):
         rows.append(row)
@@ -126,8 +174,12 @@ class Watch:
         result = TIMING.sub("", json.dumps(result, sort_keys=True, ensure_ascii=False))
         self.note(self.actions, hashlib.sha256("\0".join((name, asked, result)).encode("utf8", "replace")).digest(), what)
 
-    def say(self, text):
-        self.state, self.last, self.said = "working", time.time(), text
+    def say(self, text, own=True):
+        """own: not from a helper that the assistant started. Its text isn't part of the answer."""
+        self.state, self.last = "working", time.time()
+        if own:
+            self.said = text
+            self.settle(text)
         if key := re.sub(r"[\W_]+", "", text.lower())[:600]:
             self.note(self.texts, key, " ".join(text.split()))
 
@@ -233,7 +285,13 @@ class Watch:
 
     def event(self, e):
         kind, item, step, message = e.get("type") or e.get("event"), e.get("item"), e.get("step_update"), e.get("message")
-        if isinstance(item, dict):  # Codex
+        if kind == "text.delta":  # Codex, word by word
+            self.write(e.get("key"), e.get("text"))
+        elif kind == "stream_event":  # Claude Code, word by word. A helper it started has a parent, and its text isn't the answer.
+            piece = e.get("event") if isinstance(e.get("event"), dict) else {}
+            if piece.get("type") == "content_block_delta" and isinstance(piece.get("delta"), dict) and not e.get("parent_tool_use_id"):
+                self.write(piece.get("index"), piece["delta"].get("text"))
+        elif isinstance(item, dict):  # Codex
             what = str(item.get("type") or "")
             if what == "agent_message":
                 if item.get("text"):
@@ -255,6 +313,8 @@ class Watch:
                     self.begin(name)
             else:
                 self.state = "working"
+                if step.get("step_type") == "agent_response" and (step.get("state") != "DONE" or step.get("text_delta") != self.draft[1]):
+                    self.write(step.get("step_index"), step.get("text_delta"))
         elif isinstance(message, dict) and isinstance(message.get("content"), list):  # Claude Code
             for block in message["content"]:
                 if not isinstance(block, dict):
@@ -267,7 +327,7 @@ class Watch:
                     self.end(*self.open.pop(block["tool_use_id"]), block.get("content"))
                     self.state = "working"
                 elif block.get("type") == "text" and kind == "assistant":
-                    self.say(str(block.get("text") or ""))
+                    self.say(str(block.get("text") or ""), not e.get("parent_tool_use_id"))
         elif kind in ("tool_call", "tool_use"):
             self.begin(str(e.get("name") or "tool"))
 

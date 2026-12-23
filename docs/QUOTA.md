@@ -71,11 +71,11 @@ The user can change these settings on the tracking page. They are saved in `loca
 
 ## Separate account histories
 
-Disabling an assistant pauses its readings. The hub keeps existing history. It holds unexpected readings separately until you identify a reset, a plan change, a different account or an ordinary fluctuation. It checks for large changes in percentage or balance, a change in units or a new set of limits. This is a prompt to check, not proof of a new account.
+Disabling an assistant pauses its readings and keeps its history. The hub puts unexpected readings on hold until you say whether it was a reset, a plan change, a different account or an ordinary fluctuation. It looks for large changes in percentage or balance, a change of units and a new set of limits. None of these proves that the account changed.
 
 For a different account, choose an existing label or a short new one. Leave out names, email addresses and credentials. Choosing a history in the chart only changes the view and CSV export. Sign in to the provider's program yourself to change the actual account.
 
-The overview groups subscription limits by period and balances by currency. Cumulative decline sums decreases and ignores deposits. Toggle series using the legend. Switch to the daily view to compare observed consumption by local calendar day. Select a point to locate its reading. Markers distinguish confirmed and suspected resets, failed checks and gaps. A long unsampled interval is an inference from timing. The hub cannot tell exactly when a computer was asleep.
+The overview groups subscription limits by period and balances by currency. "Cumulative decreases" adds up what a balance lost and ignores deposits. Click a name in the legend to hide or show its line, and a point to find its reading in the table. The daily view compares the use that was recorded on each local calendar day. Confirmed resets, possible resets, failed readings and gaps have their own markers. A gap is worked out from the time between readings, so the hub can't tell exactly when the computer was asleep.
 
 ## What the tracking page counts
 

@@ -21,7 +21,7 @@ def open_line(member, args, prompt):
     if tool == "claude" and "-p" in args and "--input-format" not in args and "--output-format" in args:
         n = args.index("--output-format") + 1
         if args[n:n + 1] == ["text"]:
-            return Claude(prompt), [*args[:n], "stream-json", "--verbose", "--input-format", "stream-json", *args[n + 1:]]
+            return Claude(prompt), [*args[:n], "stream-json", "--verbose", "--include-partial-messages", "--input-format", "stream-json", *args[n + 1:]]
     if tool == "codex" and args[1:2] == ["exec"] and (found := codex_options(args[2:])):
         config, thread = found
         return Codex(prompt, thread), [args[0], "app-server", *config]
@@ -109,6 +109,8 @@ class Codex:
             row = {k: item[k] for k in ("text", "command", "tool", "arguments", "query", "result", "error") if k in item}
             row.update(type=self.KINDS.get(item.get("type"), ""), aggregated_output=item.get("aggregatedOutput"), exit_code=item.get("exitCode"))
             return [dict(type=kind.replace("/", "."), item=row)], []
+        if kind == "item/agentMessage/delta":
+            return [dict(type="text.delta", key=data.get("itemId"), text=data.get("delta"))], []
         if kind == "turn/started":
             self.started, self.turn = True, (data.get("turn") or {}).get("id") or self.turn
         elif kind == "thread/tokenUsage/updated":

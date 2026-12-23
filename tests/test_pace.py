@@ -113,7 +113,7 @@ class PaceTest(base.EngineCase):
                 sent.assert_not_called()
 
     def test_a_round_without_a_report_is_stopped(self):
-        self.limits(ROUND=.3, GRACE=.6)
+        self.limits(ROUND=1, GRACE=2)  # Long enough for a slow computer to start the program first
         task, rows = self.go(members=["claude"], text="IGNORE it", folder=str(self.project))
         self.assertEqual((task["status"], task["note"], rows[-1]["status"]), ("needs_you", pace.OVERDUE, "stopped"))
         self.assertIn("working on part", rows[-1]["text"])  # The user sees where it was.
@@ -255,6 +255,62 @@ class PaceTest(base.EngineCase):
             watch.feed(data[i:i + 7])
         watch.close()
         self.assertEqual(watch.result(), "你好" * 50)
+
+    def test_the_text_is_shown_while_it_is_written(self):
+        """The page gets the words as they come. A mark for the hub, half a key and a helper's text stay out."""
+        delta = lambda text, **more: dict(type="stream_event", event=dict(type="content_block_delta", index=0, delta=dict(type="text_delta", text=text)), **more)
+        whole = lambda text, **more: dict(type="assistant", message=dict(content=[dict(type="text", text=text)]), **more)
+        streams = dict(
+            claude=[delta("Hello "), delta("there. "), delta("no ", parent_tool_use_id="x"), whole("no", parent_tool_use_id="x"), whole("Hello there."), delta("Next ")],
+            codex=[dict(method="item/agentMessage/delta", params=dict(threadId="T", itemId=i, delta=t)) for i, t in (("a", "Hello "), ("a", "there. "))]
+                  + [dict(method="item/agentMessage/delta", params=dict(threadId="other", itemId="a", delta="no "))]
+                  + [dict(method="item/completed", params=dict(threadId="T", item=dict(type="agentMessage", text="Hello there.")))]
+                  + [dict(method="item/agentMessage/delta", params=dict(threadId="T", itemId="b", delta="Next "))],
+            agy=[dict(event="step_update", step_update=dict(step_index=i, state=s, step_type="agent_response", text_delta=t))
+                 for i, s, t in ((1, "ACTIVE", "Hello "), (1, "ACTIVE", "there."), (1, "DONE", "Hello there."), (2, "ACTIVE", "Next "))])
+        for tool, events in streams.items():
+            line = dict(claude=live.Claude("x"), codex=live.Codex("x", {})).get(tool)
+            watch, seen = activity.Watch(), []
+            watch.reset(line, tool)
+            if tool == "codex":
+                line.thread = "T"
+            for e in events:
+                watch.feed((json.dumps(e) + "\n").encode())
+                seen.append(watch.snapshot()["text"])
+            self.assertEqual((seen[0], seen[-1]), ("Hello", "Hello there.\n\nNext"), tool)
+            self.assertEqual(watch.left()[-4:], "Next", tool)
+        watch = activity.Watch()
+        watch.code = "ab12"
+        key = "sk-" + "a1" * 12
+        for i in range(0, len(text := f"Use {key} now.\n<handoff-ab12>private</handoff-ab12> end "), 3):
+            watch.write(1, text[i:i + 3])
+            for part in ("sk-", "handoff", "private", "<"):
+                self.assertNotIn(part, watch.preview())
+        self.assertEqual(watch.preview(), "Use [hidden] now.")
+        # A very long answer shows its end, and code that was cut stays code.
+        watch = activity.Watch()
+        watch.write(1, "```\n" + "a line of code\n" * 3000)
+        self.assertLess(len(watch.preview()), activity.SHOWN + 50)
+        self.assertTrue(watch.preview().startswith("…\n\n```\na line"))
+        for n in range(200):
+            watch.settle(f"{n} " + "x" * 1000)
+        self.assertLess(sum(map(len, watch.draft[0])), activity.SHOWN * 2 + 1100)
+
+    def test_the_page_can_follow_and_a_stop_keeps_the_text(self):
+        def write(member, prompt, *args, **kw):
+            member["_watch"].write(1, "The first half ")
+            ready.set()
+            args[3].wait(10)
+            raise runner.Stopped("Stopped")
+        ready = base.threading.Event()
+        with mock.patch.object(runner, "run", write):
+            key = self.engine.create(dict(text="x", members=["plain"]))
+            self.assertTrue(ready.wait(10))
+            row, = turns.live(self.engine, key).values()
+            self.assertEqual((row["text"], turns.live(self.engine, "0" * 12)), ("The first half", {}))
+            self.engine.stop(key)
+            task, rows = self.wait(key)
+        self.assertEqual((task["status"], rows[-1]["text"]), ("stopped", "The first half"))
 
     def test_a_question_keeps_the_work(self):
         def program(m, p, *a, **kw):

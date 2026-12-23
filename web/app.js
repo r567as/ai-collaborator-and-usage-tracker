@@ -404,6 +404,7 @@ function message(m, t=open) {
   const card = el('article', { class: 'msg' + (mine ? ' me' : '') + (m.id > seen ? ' fresh' : '') }, !mine && face(who), el('div', { class: 'body' },
     !mine && el('div', { class: 'meta' }, el('b', {}, who.name), role && el('span', { class: 'tag' }, info.step ? `${m.role === 'step' ? T.step(info.step) : T.round(info.step) + ' · ' + role}` : role), result && el('span', { class: 'tag ' + result.look }, result.label), (info.more || info.part) && el('span', { class: 'tag' }, info.more ? T.stage(info.part || 1) : T.partTag(info.part)), info.retry && el('span', { class: 'tag' }, T.retryTag(info.retry)), used && el('small', {}, used), el('small', {}, when(m.started)), metrics(m), !compared && m.status === 'done' && el('button', { class: 'chip push', onclick: copy(m.text), 'aria-label': T.copyAnswer }, T.copy)),
     m.status !== 'done' && m.text && [m.status !== 'running' && el('small', {}, T.lastWords), markdown(m.text)],
+    m.status === 'running' && el('div', { class: 'live', 'data-live': m.id }, liveText(open.activity?.[m.id]?.text)),
     m.status === 'running' ? el('div', { class: 'row' }, el('span', { class: 'dot running' }), el('span', { class: 'shimmer' }, T[open.activity?.[m.id]?.state] || T.working)) : m.status === 'done' ? markdown(answerText(result?.rest || m.text,rows,labels)) : el('p', { class: 'error' }, say(m.error) || T[m.status]), fileList(open.id, m.id, rows)));
   if (who.color) card.style.setProperty('--fg', who.color);
   replyTools(t,m,card,compared); linkAssets(card,open,rows,labels);
@@ -412,6 +413,22 @@ function message(m, t=open) {
       'aria-label':T.forkHere,onclick:act(()=>forkHere(t,m))},icon('fork')));
   }
   return card;
+}
+const liveText = text => text ? markdown(text) : '';
+// Between two full updates, only the text that is being written changes. A selection in it is left alone.
+const picking = () => { const s = getSelection(); return !!s && !s.isCollapsed && s.rangeCount > 0 && view.contains(s.anchorNode); };
+async function writing() {
+  const id = open?.id;
+  if (document.hidden || where() !== 'task' || open?.status !== 'running') return;
+  const now = await api('tasks/' + id + '/live');
+  if (open?.id !== id || where() !== 'task' || picking()) return;
+  const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+  for (const box of view.querySelectorAll('[data-live]')) {
+    const row = now[box.dataset.live];
+    if (!row?.text || row.text === open.activity?.[box.dataset.live]?.text) continue;
+    (open.activity ||= {})[box.dataset.live] = row; box.replaceChildren(liveText(row.text));
+  }
+  if (low) pane.scrollTop = pane.scrollHeight;
 }
 function thread(t) {
   const flat=memory.get('stack')==='1';
@@ -594,7 +611,7 @@ async function draw(force) {
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
   open = next;
   if(at==='task'||at==='')memory.set('last',open?.id||'');
-  if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && busyHere() && !force)) {
+  if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && picking()) && !force)) {
     // Measure before the activity bar appears. Scroll after the composer has its new height.
     const low = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
     if (at === 'task') { if (!shown.startsWith(here)) seen = Math.max(0, ...next.messages.map(m => m.id)); relay(next, ROLES()); node = thread(next); }
@@ -637,6 +654,7 @@ async function tick() {
   if (!document.hidden) { $('#local').textContent = ok ? T.online : T.offlineShort; $('#local').classList.toggle('on', ok); }
   clearTimeout(timer); timer = setTimeout(tick, wait);
 }
+(function keepWriting() { writing().catch(() => {}).finally(() => setTimeout(keepWriting, 400)); })();
 for (const n of document.querySelectorAll('[data-i]')) n.append(icon(n.dataset.i));
 turnTheme(memory.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 $('#theme').onclick = e => { const v = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; memory.set('theme', v); turnTheme(v, e); const auto = $('#followTheme'); if (auto) auto.checked = false; };
