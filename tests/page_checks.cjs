@@ -394,6 +394,15 @@ async function daily() {
   }
   const {run, form, select, calls, restore} = page();
   const checkCode=(name,expr)=>check(name,!!run(expr),expr);
+  checkCode('Hovering over a token count shows input, cache and output', `(()=>{
+    const rows=(...r)=>tokenRows(r).map(x=>x[1]).join('|'), codex={input_tokens:44543,cached_input_tokens:33559,output_tokens:147,total_tokens:44690};
+    return rows(codex)==='44,543|33,559 (75%)|147' &&
+      rows({input_tokens:4,cache_creation_input_tokens:14877,cache_read_input_tokens:44839,output_tokens:672,total_tokens:60392})==='59,720|44,839 (75%)|672' &&
+      rows({input_tokens:200,cache_read_tokens:600,output_tokens:20,total_tokens:820})==='800|600 (75%)|20' &&
+      rows({prompt_tokens:90,completion_tokens:10,total_tokens:100,prompt_cache_hit_tokens:0})==='90|0 (0%)|10' &&
+      rows(codex,{input_tokens:7,output_tokens:3,total_tokens:10})==='44,550|150' && // One didn't report its cache.
+      rows({reported_tokens:5})==='' && rows({})==='' && rows()==='';
+  })()`);
   checkCode('A missing invocation leaves a lower bound on the message and turn', `(()=>{
     const saved=open, row={id:1,who:'a',started:1,ended:2,status:'done'};
     try {

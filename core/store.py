@@ -93,6 +93,11 @@ class Store:
             for col in ("pinned", "removed", "favorite", "fork_at"):
                 if col not in [x[1] for x in self.db.execute("pragma table_info(tasks)")]:
                     self.db.execute(f"alter table tasks add column {col} integer default 0")
+            # Totals saved before the hub added the cached input that Antigravity reports apart, see activity.usage. A corrected one no longer matches.
+            self.db.execute("""update calls set details=json_set(details,'$.tokens.total_tokens',
+                json_extract(details,'$.tokens.total_tokens')+json_extract(details,'$.tokens.cache_read_tokens'))
+                where json_extract(details,'$.tokens.cache_read_tokens')>0 and json_extract(details,'$.tokens.total_tokens')=
+                json_extract(details,'$.tokens.input_tokens')+json_extract(details,'$.tokens.output_tokens')""")
 
     def plan(self, task, turn):
         result = self.rows("select * from plans where task=? and turn=?", task, turn)

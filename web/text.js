@@ -207,6 +207,9 @@ for (const [k, list] of Object.entries({
  "replaceWho": ["Keep or replace the assistant", "继续用原成员，或换人", "같은 멤버로 계속하거나 변경", "担当者を継続または変更"],
  "otherJobs": ["Other tasks", "其他任务", "다른 작업", "ほかのタスク"],
  "noTokens": ["No token data", "无 token 数据", "토큰 정보 없음", "トークン情報なし"],
+ "tokensIn": ["Input", "输入", "입력", "入力"],
+ "tokensCached": ["From cache", "其中缓存", "이 중 캐시", "うちキャッシュ"],
+ "tokensOut": ["Output", "输出", "출력", "出力"],
  "turnTotal": ["This turn", "本轮合计", "이번 차례 합계", "今回の合計"],
  "earlyDone": ["Discussion ended early", "讨论已提前结束", "토론이 일찍 끝났습니다", "議論を早めに終了しました"],
  "noGrant": ["Your answer doesn't change file permissions.", "回答问题不会改变文件权限。", "답변해도 파일 권한은 바뀌지 않습니다.", "回答してもファイルの権限は変わりません。"]

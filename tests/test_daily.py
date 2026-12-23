@@ -638,6 +638,30 @@ class Daily(base.EngineCase):
         totals = quota.Tracker(self.store).view()["members"][0]["totals"]
         self.assertEqual((totals["replies"], totals["measured"], totals["tokens"]), (2, 2, 600))
 
+    def test_totals_include_cached_input_whoever_reports_it(self):
+        from core import store
+        apart = dict(input_tokens=200, output_tokens=20, thinking_tokens=9, cache_read_tokens=600, total_tokens=220)
+        for usage, total in ((apart, 820), ({k: v for k, v in apart.items() if k != "total_tokens"}, 820), (dict(apart, cache_read_tokens=0), 220),
+                             (dict(apart, total_tokens=820), 820),
+                             (dict(input_tokens=90, cached_input_tokens=60, output_tokens=10), 100),
+                             (dict(input_tokens=4, cache_creation_input_tokens=30, cache_read_input_tokens=60, output_tokens=6), 100),
+                             (dict(prompt_tokens=90, completion_tokens=10, total_tokens=100, prompt_cache_hit_tokens=60), 100)):
+            watch = activity.Watch()
+            for _ in range(2):  # The last report counts, not the sum.
+                watch.usage(dict(usage=usage))
+            self.assertEqual(watch.tokens["total_tokens"], total, usage)
+        watch.usage(dict(usage=dict(prompt_tokens=90, completion_tokens=10, prompt_tokens_details=dict(cached_tokens=60))))
+        self.assertEqual((watch.tokens["cached_input_tokens"], watch.tokens["total_tokens"]), (60, 100))
+        # Replies from before are corrected once, and nobody else's.
+        rows = {1: apart, 2: dict(input_tokens=90, cached_input_tokens=60, output_tokens=10, total_tokens=100), 3: {}}
+        for key, tokens in rows.items():
+            self.store.write("insert into calls(id,task,turn,slot,details) values(?,?,?,?,?)", key, "t", 1, "a", json.dumps(dict(tokens=tokens)))
+        for _ in range(2):
+            again = store.Store()
+            saved = {r["id"]: json.loads(r["details"])["tokens"] for r in again.rows("select id,details from calls")}
+            again.close()
+            self.assertEqual(saved, {**rows, 1: dict(apart, total_tokens=820)})
+
     def test_follow_up_questions_sum_independent_reports(self):
         tokens = self.metered_answers([[dict(prompt_tokens=n, completion_tokens=2)] for n in (7, 10, 14)])
         self.assertEqual(tokens, dict(prompt_tokens=31, completion_tokens=6, total_tokens=37))

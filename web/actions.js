@@ -145,17 +145,48 @@ function tokenLabel(reports) {
   const prefix = reports.every(r => r?.total_tokens != null) ? '' : '≥';
   return prefix + known.reduce((sum, n) => sum + n, 0).toLocaleString() + ' tokens';
 }
+// Input, its cached part and output, summed over the replies. A count that one of them didn't report is left out.
+function tokenRows(reports) {
+  const sum = (...names) => { const all = reports.map(r => names.map(n => r?.[n]).find(n => n != null)); return all.length && all.every(n => n != null) ? all.reduce((a, b) => a + b, 0) : null; };
+  const total = sum('total_tokens'), output = sum('output_tokens', 'completion_tokens'), input = total - output;
+  const cached = sum('cached_input_tokens', 'cache_read_input_tokens', 'cache_read_tokens', 'prompt_cache_hit_tokens');
+  if (total === null || output === null || input < 0) return [];
+  return [[T.tokensIn, input.toLocaleString()],
+    cached !== null && cached <= input && [T.tokensCached, cached.toLocaleString() + (input ? ` (${Math.round(cached / input * 100)}%)` : '')],
+    [T.tokensOut, output.toLocaleString()]].filter(Boolean);
+}
+let tokenTip = null, tokenAt = null;
+function hideTokens() { tokenAt?.removeAttribute('aria-describedby'); tokenAt = null; if (tokenTip?.matches?.(':popover-open')) tokenTip.hidePopover(); }
+function showTokens(node, rows) {
+  if (!tokenTip) {
+    tokenTip = el('div', { id: 'tokenTip', popover: 'manual', role: 'tooltip' }); document.body.append(tokenTip);
+    addEventListener('scroll', hideTokens, true); addEventListener('keydown', e => { if (e.key === 'Escape') hideTokens(); });
+    addEventListener('pointermove', () => { if (tokenAt && !tokenAt.isConnected) hideTokens(); }); // The page was drawn again.
+  }
+  hideTokens(); tokenAt = node; node.setAttribute('aria-describedby', 'tokenTip');
+  tokenTip.replaceChildren(...rows.flatMap(([name, value]) => [el('span', {}, name), el('b', {}, value)]));
+  tokenTip.showPopover?.();
+  const r = node.getBoundingClientRect(), high = tokenTip.offsetHeight + 6;
+  tokenTip.style.left = Math.max(8, Math.min(innerWidth - tokenTip.offsetWidth - 8, r.left + (r.width - tokenTip.offsetWidth) / 2)) + 'px';
+  tokenTip.style.top = (r.top > high + 8 ? r.top - high : r.bottom + 6) + 'px';
+}
+function tokenText(reports) {
+  const rows = tokenRows(reports); if (!rows.length) return tokenLabel(reports);
+  const node = el('span', { class: 'tokens', tabindex: 0, onpointermove: () => tokenAt === node || showTokens(node, rows), onpointerleave: hideTokens, onfocus: () => showTokens(node, rows), onblur: hideTokens }, tokenLabel(reports));
+  return node;
+}
+const dotted = parts => parts.filter(Boolean).flatMap((x, n) => n ? [' · ', x] : [x]);
 function metrics(m) {
   const a = open.activity?.[m.id], stats = open.stats?.[m.id] || {}, tokens = stats.tokens || {};
   const seconds = (m.ended || Date.now()/1000) - m.started - (stats.waited || 0);
-  return el('small', {title:Object.entries(tokens).map(([k,v])=>k+' '+v).join('\n')},
-    [elapsed(seconds), m.status !== 'running' && tokenLabel([tokens]),
-     a && T[a.state], a?.state==='tool' && a.tool, a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone].filter(Boolean).join(' · '));
+  return el('small', {},
+    dotted([elapsed(seconds), m.status !== 'running' && tokenText([tokens]),
+     a && T[a.state], a?.state==='tool' && a.tool, a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone]));
 }
 function turnStats(t,rows) {
   const first = rows[0], end = rows.some(m=>!m.ended) ? Date.now()/1000 : Math.max(...rows.map(m=>m.ended));
   const reports = rows.filter(m=>m.who!=='user').map(m=>t.stats?.[m.id]?.tokens);
-  return el('small',{class:'turnTotal'},T.turnTotal+' · '+elapsed(end-first.started)+' · '+tokenLabel(reports));
+  return el('small',{class:'turnTotal'},dotted([T.turnTotal,elapsed(end-first.started),tokenText(reports)]));
 }
 const answering = new Map(), unfolded = new Set();
 const stopHere = t => chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:t.messages.at(-1)?.turn}); shown=''; await tick();},'');

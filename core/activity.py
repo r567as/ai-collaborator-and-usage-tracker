@@ -234,11 +234,17 @@ class Watch:
         if not isinstance(u, dict):
             return
         vals = {k:v for k,v in u.items() if isinstance(k,str) and k.endswith("tokens") and type(v) is int and v >= 0}
+        for part in ("input_tokens_details", "prompt_tokens_details"):  # Where OpenAI's APIs put the cached part of the input
+            cached = u[part].get("cached_tokens") if isinstance(u.get(part), dict) else None
+            if type(cached) is int and cached >= 0:
+                vals.setdefault("cached_input_tokens", cached)
         if vals:
+            if vals.get("cache_read_tokens") and vals.get("total_tokens") == vals.get("input_tokens", 0) + vals.get("output_tokens", 0):
+                vals["total_tokens"] += vals["cache_read_tokens"]  # Antigravity counts them apart. The other totals include them.
             if "total_tokens" not in vals:
                 if "input_tokens" in vals and "output_tokens" in vals:
                     vals["total_tokens"] = sum(vals.get(k,0) for k in ("input_tokens","output_tokens",
-                                                                      "cache_creation_input_tokens","cache_read_input_tokens"))
+                                                                      "cache_creation_input_tokens","cache_read_input_tokens","cache_read_tokens"))
                 elif "prompt_tokens" in vals and "completion_tokens" in vals:
                     vals["total_tokens"] = vals["prompt_tokens"] + vals["completion_tokens"]
             self.tokens = vals
