@@ -150,7 +150,7 @@ const forms = {}, drafts = {};
 const blank = (...members) => ({ mode: 'solo', members, models: {}, efforts: {}, folder: memory.get('defaultFolder') || '', edit: false, rounds: 0, summary: '', milestones: false, steps: [] });
 const editors = f => f.mode === 'parallel' ? f.members.slice(1) : f.members.slice(0, 1); // Who may change files if the user allows it
 const key = () => open?.id || '';
-const form = () => forms[key()] ||= open ? { ...open.setup, members: [...open.setup.members], models: { ...open.setup.models }, efforts: { ...open.setup.efforts }, steps: (open.setup.steps || []).map(s => ({ ...s })), allow: memory.get('access-' + open.id) ? memory.get('access-' + open.id) === '1' : open.setup.mode !== 'custom' && !!open.setup.edit, editFolder: open.setup.folder } : blank();
+const form = () => forms[key()] ||= open ? { ...open.setup, baseEdit: !!open.setup.edit, members: [...open.setup.members], models: { ...open.setup.models }, efforts: { ...open.setup.efforts }, steps: (open.setup.steps || []).map(s => ({ ...s })), allow: memory.get('access-' + open.id) ? memory.get('access-' + open.id) === '1' : open.setup.mode !== 'custom' && !!open.setup.edit, editFolder: open.setup.folder } : blank();
 const several = f => f.mode === 'compare' || f.mode === 'discuss';
 const rounds = f => f.mode === 'review' && !f.milestones ? Math.min(3, f.rounds || 3) : f.rounds || (f.milestones ? 5 : 1), seats = { compare: 6, discuss: 6, parallel: 4 };
 const short = f => f.mode === 'custom' ? !f.steps.length : f.mode !== 'solo' && f.members.length < 2;
@@ -348,6 +348,7 @@ async function sendNow() {
   const body = { text, anonymous:f.mode==='discuss' && !!f.anonymous,early:f.mode==='discuss' && !!f.early,draft_only:draftFirst(f), workspace:!!f.workspace, mode: f.mode, members: everyone(f).filter(id => !writer(f).includes(id)), models, efforts, edit: f.edit, rounds: rounds(f), summary: several(f) ? f.summary : '', milestones: ['review','parallel'].includes(f.mode) && f.milestones,
     ...(f.mode === 'custom' ? { steps: f.steps.map(s => { const [model, effort] = pair(s.who, s.model, s.effort); return { who: s.who, task: s.task, previous:s.previous!==false, edit: !!s.edit, model, effort }; }) } : {}) };
   const items = basket().slice(), folder=f.folder.trim();
+  if (at) Object.assign(body, { turn, base_edit: !!open.setup.edit });
   if (commentsHere().length) body.quotes=commentsHere();
   if (!await authorize(f,body,items,at) || key()!==at || !settled())return;
   if (items.length) {
@@ -355,7 +356,7 @@ async function sendNow() {
     if(key()!==at || !settled() || f.folder.trim()!==folder || items.length!==basket().length || items.some((item,i)=>item!==basket()[i]))return;
   }
   const path = at ? 'tasks/'+at+(queue ? '/queue' : '/reply') : 'tasks';
-  const r = await dispatch(path, queue ? {...body, turn} : at ? body : {...body, folder});
+  const r = await dispatch(path, at ? body : {...body, folder});
   delete baskets[at]; delete comments[at]; drawFiles(); drawComments();
   if (drafts[at] === undefined || drafts[at] === text) { delete drafts[at]; rememberDraft(at,""); } // Keep what was typed since.
   memory.set('access-' + (at || r.id), !f.allow === !f.edit ? '' : f.allow ? '1' : '0'); // The task itself keeps only what applied to this turn.
@@ -635,6 +636,14 @@ async function draw(force) {
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
   if (at === 'task') { next = await api('tasks/' + here); if (mine !== drawing) return; sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]); }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
+  if (next && forms[here]) {
+    const f = forms[here];
+    if (f.baseEdit && !next.setup.edit && ['solo','review'].includes(next.setup.mode)) {
+      confirmed.delete(here);
+      showAccess(next, false);
+    }
+    f.baseEdit = !!next.setup.edit;
+  }
   open = next && { ...next, activity: { ...next.activity } };
   if(at==='task'||at==='')memory.set('last',open?.id||'');
   if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && picking()) && !force)) {

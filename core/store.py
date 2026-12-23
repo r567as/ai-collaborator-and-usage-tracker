@@ -110,6 +110,21 @@ class Store:
         with self.lock, self.db:
             return self.db.execute(sql, values).lastrowid
 
+    def save_access(self, key, turn, setup, plan, revoke):
+        """A queued message must not restore access that the user just turned off."""
+        with self.lock, self.db:
+            self.db.execute("update tasks set setup=? where id=?", (json.dumps(setup), key))
+            self.db.execute("update plans set body=? where task=? and turn=?", (json.dumps(plan), key, turn))
+            if revoke:
+                for ident, raw in self.db.execute("select id,body from outbox where task=?", (key,)).fetchall():
+                    body = json.loads(raw)
+                    body["edit"] = False
+                    if isinstance(body.get("steps"), list):
+                        for step in body["steps"]:
+                            if isinstance(step, dict):
+                                step["edit"] = False
+                    self.db.execute("update outbox set body=? where task=? and id=?", (json.dumps(body), key, ident))
+
     def interrupted(self):
         """After a restart nothing is running any more. Say so instead of showing it as active."""
         note = "The hub closed while this was running"

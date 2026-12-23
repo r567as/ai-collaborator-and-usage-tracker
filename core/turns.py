@@ -131,7 +131,7 @@ def scope(run, role, slot):
     return "check" if role == "review" and run.setup["mode"] == "parallel" and run.setup["folder"] else "once"
 
 
-def allow(engine, key, change, active, keep=True):
+def allow(engine, key, change, active, keep=True, revoke=False):
     """Change the access of the latest turn and, with keep, of the conversation. change(plan) edits a plan. Everything is checked on a copy first."""
     store = engine.store
     turn, task = store.turn(key), store.task(key)
@@ -145,8 +145,7 @@ def allow(engine, key, change, active, keep=True):
     change(plan)  # The running turn reads this very plan before each of its steps.
     if keep and not plan.get("action"):
         change(saved)
-    store.write("update tasks set setup=? where id=?", json.dumps(saved), key)
-    store.write("update plans set body=? where task=? and turn=?", json.dumps(plan), key, turn)
+    store.save_access(key, turn, saved, plan, revoke)
     return plan
 
 
@@ -169,7 +168,7 @@ def switch(engine, key, data):
                 widen(p)
             else:
                 p["edit"] = False
-        allow(engine, key, change, active)
+        allow(engine, key, change, active, revoke=not edit)
 
 
 def answer(engine, key, data):

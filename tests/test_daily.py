@@ -842,6 +842,44 @@ class Daily(base.EngineCase):
         self.assertEqual([a for a, _ in calls], ["edit", "read"])
         self.assertIn(engine.READ_RULE, calls[-1][1])
 
+    def test_read_only_reaches_queued_work_and_rejects_stale_edit_requests(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        started, finish, calls = threading.Event(), threading.Event(), []
+        def hold(member, prompt, folder, access, *args, **kwargs):
+            calls.append(access)
+            started.set()
+            finish.wait(10)
+            return "done"
+        with mock.patch.object(runner, "run", hold):
+            key = self.engine.create(dict(text="edit", members=["one"], edit=True, folder=str(self.project)))
+            body = dict(turn=1, text="next", edit=True, base_edit=True)
+            try:
+                self.assertTrue(started.wait(5))
+                self.engine.queue(key, body)
+                turns.switch(self.engine, key, dict(turn=1, edit=False))
+                with self.subTest("second window"):
+                    with self.assertRaises(engine.Refused):
+                        self.engine.queue(key, dict(body, text="late"))
+            finally:
+                finish.set()
+                end = time.monotonic() + 10
+                while time.monotonic() < end:
+                    with self.engine.lock:
+                        if key not in self.engine.running:
+                            break
+                    time.sleep(.02)
+            self.assertEqual(calls, ["edit", "read"])
+            self.assertFalse(self.store.task(key)["setup"]["edit"])
+            self.assertEqual(self.engine.queued(key), [])
+            with self.assertRaises(engine.Refused):
+                self.engine.reply(key, dict(body, turn=2))
+            with self.assertRaises(engine.Refused):
+                self.engine.reply(key, dict(body, base_edit=False))
+            self.engine.reply(key, dict(body, turn=2, base_edit=False))
+            self.wait(key)
+            self.assertEqual(calls[-1], "edit")
+
     def test_revoking_access_keeps_the_folder_busy_until_the_writer_returns(self):
         from core import turns
         self.connect(self.editor("one"))

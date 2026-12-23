@@ -253,7 +253,7 @@ class Engine:
             if action == "add":
                 self.text(data)
                 files.attach(self.store, data.get("attachments", []))
-                if data.get("turn") != turn:
+                if data.get("turn") != turn or data.get("base_edit") is True and not task["setup"]["edit"]:
                     raise Refused(409, "This request has changed")
                 if not job and task["status"] == "done" and not self.queued(key):
                     # The previous turn completed while the browser was submitting.
@@ -314,6 +314,9 @@ class Engine:
             if not task:
                 raise Refused(404, "No such task")
             old = task["setup"]
+            if queued is None and (data.get("base_edit") is True and not old["edit"] or
+                                   "turn" in data and data["turn"] != self.store.turn(key)):
+                raise Refused(409, "This request has changed")
             if data.get("quotes"):
                 from .actions import selection
                 selected = selection(self.store.messages(key),data)

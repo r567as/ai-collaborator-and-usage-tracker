@@ -131,6 +131,18 @@ async function controls() {
       !summary || members.includes(summary) || label.includes('C'), {label, members, summary});
   }
   {
+    const { run, form, go, transport, calls } = page();
+    let edit = true;
+    transport.reply = async () => ({id:taskId,title:'Access',status:'done',updated:10,setup:{...setup,mode:'solo',members:['a'],folder:'project',edit},messages:[]});
+    await go(taskId);
+    run("confirmed.set(open.id,'skip'); $('#text').value='next'");
+    edit = false;
+    await go(taskId);
+    check('A second window notices read-only and forgets old approval',!form().edit && run('!confirmed.has(open.id)'),form());
+    await run("$('#access').onchange({target:{value:'1'}}); sendNow()");
+    check('An edit request includes the access this window saw',calls.at(-1).body?.base_edit===false,calls.at(-1).body);
+  }
+  {
     const { run, form, go, transport, calls, select } = page();
     run("$('#folder').oninput({target:{value:'project'}}); $('#access').onchange({target:{value:'1'}})");
     await run('sendNow()');
