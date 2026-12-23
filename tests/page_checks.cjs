@@ -320,6 +320,14 @@ async function newer() {
 }
 
 async function daily() {
+  {
+    const {run, restore, calls} = page();
+    restore({id:taskId, status:'running', setup:{...setup,mode:'review',members:['a','b'],edit:false},
+      messages:[{turn:3}], pending:[{id:5,who:'b',body:[{permission:'edit',scope:'once'}]}]});
+    await run("tick=async()=>{}; $('#access').onchange({target:{value:'1'}})");
+    check('Changing the doer’s access never approves a reviewer’s request',
+      calls.length===1 && calls[0].url.endsWith('/access') && calls[0].body.turn===3,calls);
+  }
   const {run, form, select, calls, restore} = page();
   const checkCode=(name,expr)=>check(name,!!run(expr),expr);
   run("var q={id:20,body:[{question:'one',options:['a','b']},{question:'two',options:[]}]}, part=(box,i)=>box.children[i].children, box=n=>questionBox({id:'t',status:'running'},n||q)");

@@ -351,6 +351,9 @@ class Engine:
     def check_access(self, setup):
         if not setup.get("folder"):
             return
+        if setup.get("root") and (check_folder(setup["folder"], False) != setup["folder"] or
+                                  copies.same(setup["folder"]) != setup["root"]):
+            raise Refused(409, "The project folder isn't there any more")
         problems = preflight.check(setup, self.ready())
         if problems:
             accepted, challenge = preflight.review(setup, problems)

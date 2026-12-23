@@ -179,6 +179,8 @@ def answer(engine, key, data):
         turn = store.turn(key)
         q = next((q for q in store.pending(key, turn) if q["id"] == data.get("id")), None)
         values = data.get("answers")
+        if q and q["body"][0].get("permission") and values == []:
+            values = [""]
         if not q or not isinstance(values, list) or len(values) != len(q["body"]):
             raise Refused(409, "Check your answers")
         permission, granted = bool(q["body"][0].get("permission")), data.get("grant")

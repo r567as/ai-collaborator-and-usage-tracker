@@ -862,6 +862,31 @@ class Daily(base.EngineCase):
                 finish.set()
                 self.wait(key)
 
+    def test_grant_rechecks_the_folder_and_accepts_an_empty_note_list(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        def ask(member, prompt, folder, access, *args, **kwargs):
+            token = re.search(r"<ask-(\w+)>", prompt)[1]
+            if access == "edit":
+                return "done"
+            return f'<ask-{token}>[{{"question":"write","permission":"edit"}}]</ask-{token}>'
+        with mock.patch.object(runner, "run", ask):
+            key = self.engine.create(dict(text="edit", members=["one"], folder=str(self.project)))
+            end = time.time() + 10
+            while not self.store.pending(key, 1) and time.time() < end:
+                time.sleep(.02)
+            q = self.store.pending(key, 1)[0]
+            answer = dict(id=q["id"], answers=[""], grant=True)
+            saved = self.project.with_name("original")
+            self.project.rename(saved)
+            self.project.mkdir()
+            with self.assertRaises(engine.Refused):
+                turns.answer(self.engine, key, answer)
+            self.project.rmdir()
+            saved.rename(self.project)
+            turns.answer(self.engine, key, dict(answer, answers=[]))
+            self.assertEqual(self.wait(key)[0]["status"], "done")
+
     def test_daily_model_lists(self):
         """Read once a day. What changed waits until the user has seen it."""
         from core import models, server

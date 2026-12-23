@@ -408,7 +408,7 @@ $('#access').onchange = async e => {
   if (why || !unfinished || !switchable(t) || f.mode !== t.setup.mode || f.members.join() !== t.setup.members.join()) return;
   const edit = f.allow;
   try {
-    if (ask && edit) return await giveLeave(t, ask, true);
+    if (ask && edit && leaveScope(t, ask) === 'task') return await giveLeave(t, ask, true);
     await operation(t.id, 'access', { edit, turn: t.messages.at(-1)?.turn }); showAccess(t, edit); toast(edit ? T.accessOn : T.accessOff); await tick();
   } catch (error) { f.allow = !edit; memory.set('access-' + t.id, edit ? '0' : '1'); refresh(); reportProblem(error); }
 };
