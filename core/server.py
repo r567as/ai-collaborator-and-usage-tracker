@@ -18,7 +18,7 @@ FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 BODY_LIMIT = 512 * 1024
-TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|purge|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept))?")
+TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|purge|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept|access))?")
 DAY = 86400
 
 
@@ -63,7 +63,7 @@ class Hub:
         try:
             lists = models.saved()
         except config.ConfigError as exc:
-            lists = dict(found={}, default={}, picked={})
+            lists = dict(found={}, default={}, picked={}, news={})
             problems.append(str(exc))
         saved, rows = check.passed(), []
         for m in members:
@@ -89,7 +89,8 @@ class Hub:
         jobs = self.store.rows("""select id,title,status,exists(select 1 from questions q where q.task=t.id and reply is null
             and q.turn=(select max(turn) from messages where task=t.id)) waiting
             from tasks t where removed=0 and status in ('running','needs_you','failed') order by updated desc""")
-        return dict(jobs=jobs, unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels,
+        news = {m["id"]: found for m in members if (found := models.news(m, lists))}
+        return dict(news=news, jobs=jobs, unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels,
                     folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), running=list(self.engine.running),
                     memory=bool(memory["on"] and memory["text"]))
 
@@ -127,9 +128,28 @@ class Hub:
             models.change("default", member["id"], pair)
         return models.view(member)
 
+    def listable(self):
+        saved, off = check.passed(), self.store.disabled()  # A changed connection gets no request and no key until it passes the check again.
+        return [m for m in config.members()[0] if models.tool(m) and check.state(m, saved)["connected"] and m["id"] not in off]
+
+    def daily_models(self):
+        """Read every model list once a day, when the page is opened. A day without any answer, for example offline, is tried again."""
+        today = time.strftime("%Y-%m-%d")
+        if models.saved()["daily"].get("day") == today or not self.listable() or self.listing.locked():
+            return dict(started=False)
+
+        def work():
+            try:
+                found = self.refresh_models({})
+                if any(not r["error"] for r in found.values()):
+                    models.change("daily", "day", today)
+            except (engine.Refused, config.ConfigError, OSError):
+                pass  # The page shows each member's problem. The next opening tries again.
+        threading.Thread(target=work, daemon=True).start()
+        return dict(started=True)
+
     def refresh_models(self, data):
-        saved = check.passed()  # A changed connection gets no request and no key until it passes the check again.
-        rows = [m for m in config.members()[0] if (m["kind"] == data.get("kind") if "kind" in data else m["id"] == data.get("member")) and models.tool(m) and check.state(m, saved)["connected"] and m["id"] not in self.store.disabled()]
+        rows = [m for m in Hub.listable(self) if (m["kind"] == data["kind"] if "kind" in data else m["id"] == data["member"] if "member" in data else True)]
         if not rows:
             raise engine.Refused(404, "No assistant here can list its models")
         if not self.listing.acquire(blocking=False):
@@ -287,7 +307,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError
             rid = data.pop("request_id",None)
-            if rid is not None and (url.path=="/api/tasks" or url.path.endswith(("/reply","/queue","/act","/resume","/answer","/rework"))):
+            if rid is not None and (url.path=="/api/tasks" or url.path.endswith(("/reply","/queue","/act","/resume","/answer","/rework","/access"))):
                 if not isinstance(rid,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{12,80}",rid):
                     raise engine.Refused(400,"Check the task settings")
                 approval = data.pop("folder_approval", None)
@@ -373,6 +393,11 @@ class Handler(BaseHTTPRequestHandler):
             return 200, dict(done=True)
         if (method, path) == ("POST", "/api/models/refresh"):
             return 200, hub.refresh_models(data)
+        if (method, path) == ("POST", "/api/models/daily"):
+            return 200, hub.daily_models()
+        if (method, path) == ("POST", "/api/models/seen"):
+            models.seen([m["id"] for m in config.members()[0] if m["id"] in (data.get("members") or [])])
+            return 200, dict(done=True)
         if (method, path) == ("POST", "/api/models/choose"):
             return 200, hub.choose(data)
         if path == "/api/memory":
@@ -446,6 +471,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, hub.engine.use(key, data["id"], data.get("picks"), data, action=="validate")
             if method == "POST" and action in ("answer","resume") and hub.store.task(key):
                 (turns.answer if action == "answer" else turns.resume)(hub.engine,key,data)
+                return 200, dict(id=key)
+            if method == "POST" and action == "access":
+                turns.switch(hub.engine, key, data)
                 return 200, dict(id=key)
             if method == "POST" and action == "reply":
                 hub.engine.reply(key, data)

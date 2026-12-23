@@ -37,7 +37,7 @@ def tool(member):
 def saved():
     data = config._json(FILE, {})
     data = data if isinstance(data, dict) else {}
-    return {k: data[k] if isinstance(data.get(k), dict) else {} for k in ("found", "default", "picked", "routes")}
+    return {k: data[k] if isinstance(data.get(k), dict) else {} for k in ("found", "default", "picked", "routes", "news", "daily")}
 
 
 def change(kind, key, value):
@@ -200,6 +200,28 @@ def from_api(member):
         raise runner.RunError(f"{member['name']} could not be reached: {config.redact(str(getattr(exc, 'reason', None) or type(exc).__name__), key)}") from None
 
 
+def slim(rows):
+    return {k: [v.get("name") or k, v.get("efforts") or []] for k, v in rows.items() if k}
+
+
+def news(member, data=None):
+    """What changed in a list since the user last saw it, or None. "usual" is the user's own default, if it is gone."""
+    data = data or saved()
+    before, now = data.get("news", {}).get(member["id"]), slim(data["found"].get(member["id"], {}).get("models", {}))
+    if not isinstance(before, dict):
+        return None
+    pair = data["default"].get(member["id"])
+    lost = pair[0] if isinstance(pair, list) and pair and pair[0] in before and pair[0] not in now and pair[0] not in choices(member, data) else None
+    out = dict(added=[v[0] for k, v in now.items() if k not in before], gone=[v[0] for k, v in before.items() if k not in now],
+               efforts=[dict(name=v[0], now=v[1]) for k, v in now.items() if k in before and before[k][1] != v[1]], usual=before[lost][0] if lost else None)
+    return out if any(out.values()) else None
+
+
+def seen(ids):
+    for key in ids:
+        change("news", key, None)
+
+
 def refresh(member):
     """Ask one member for its list and keep it. After a failure the old list stays."""
     kind, old = tool(member), saved()["found"].get(member["id"], {})
@@ -218,6 +240,8 @@ def refresh(member):
         now = dict(old, error=str(exc) if isinstance(exc, runner.RunError) else type(exc).__name__)
     except Exception as exc:
         now = dict(old, error=f"The hub hit an error: {type(exc).__name__}")
+    if old.get("models") and slim(old["models"]) != slim(now["models"]) and member["id"] not in saved()["news"]:
+        change("news", member["id"], slim(old["models"]))  # Kept until the user has seen what is new.
     change("found", member["id"], now)
     return now
 

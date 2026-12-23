@@ -1,4 +1,5 @@
 """Persistent steps, questions and recovery. Only a fresh grant can resume editing."""
+import copy
 import json
 from pathlib import Path
 import secrets
@@ -34,6 +35,76 @@ def live(engine, key):
         return {k: v.snapshot() for k, v in engine.live.items() if k in ids}
 
 
+YES = "Yes. You may now change files in the current folder and run commands there."
+YES_WORKERS = "Yes. The workers may now change files, each one in a copy of the project. You still only read."
+NO = "No. Stay read-only, don't ask for this again, and put the full result in your reply."
+
+
+def widen(plan, slot=None):
+    """Give leave to change files: to the step that asked in a workflow, otherwise to the ones who do the work."""
+    if plan["mode"] == "custom":
+        who, _, n = slot.split("~")[0].split(":")  # n counts the steps of this assistant, not all of them.
+        [s for s in plan["steps"] if s["who"] == who][int(n) - 1]["edit"] = True
+    plan["edit"] = True
+    plan["workspace"] = not plan["folder"]
+
+
+def may_ask(run, member, role, access):
+    """Whether this call may ask the user for leave to change files. None if it has it already."""
+    plan = run.setup
+    if access == "edit":
+        return None
+    if member["kind"] != "cli" or any(plan.get(k) for k in ("action", "rework", "anonymous")) or refused(run.store, run.key, run.turn):
+        return False
+    if role == "preflight":
+        return bool(plan["folder"]) and not plan["edit"] and all(run.members.get(x, {}).get("can_edit") for x in plan["members"][1:])
+    return bool(member["can_edit"] and (role == "answer" and plan["mode"] in ("solo", "review") or role == "step" and plan["mode"] == "custom" and plan["folder"]))
+
+
+def refused(store, key, turn):
+    """The user said no in this turn, so nobody asks again."""
+    return any(q.get("granted") is False for r in store.rows("select body from questions where task=? and turn=?", key, turn) for q in json.loads(r["body"]))
+
+
+def allow(engine, key, change, active):
+    """Change the access of the latest turn and of the conversation. change(plan) edits a plan. Everything is checked on a copy first."""
+    store = engine.store
+    turn, task = store.turn(key), store.task(key)
+    plan, saved = engine.running[key]["setup"] if active else store.plan(key, turn), task["setup"]
+    trial = copy.deepcopy(plan)
+    change(trial)
+    if trial["edit"]:
+        engine.check_free(key, trial)
+        engine.check_editors(trial)
+        engine.check_access(trial)
+    change(plan)  # The running turn reads this very plan before each of its steps.
+    if not plan.get("action"):
+        change(saved)
+    store.write("update tasks set setup=? where id=?", json.dumps(saved), key)
+    store.write("update plans set body=? where task=? and turn=?", json.dumps(plan), key, turn)
+    return plan
+
+
+def switch(engine, key, data):
+    """The user changes the access while a turn is running or unfinished. It counts from the next step on."""
+    from .engine import Refused
+    edit = data.get("edit")
+    with engine.lock:
+        task, active = engine.store.task(key), key in engine.running
+        if type(edit) is not bool or not task or not active and task["status"] not in ("failed", "stopped", "needs_you"):
+            raise Refused(409, "Nothing is running here. Send a message with the new access instead")
+        plan = engine.running[key]["setup"] if active else engine.store.plan(key, engine.store.turn(key))
+        if plan["mode"] not in ("solo", "review") or plan.get("action"):
+            raise Refused(409, "The access of this kind of turn can only change with the next message")
+
+        def change(p):
+            if edit:
+                widen(p)
+            else:
+                p["edit"] = False
+        allow(engine, key, change, active)
+
+
 def answer(engine, key, data):
     from .engine import Refused
     store = engine.store
@@ -43,16 +114,26 @@ def answer(engine, key, data):
         values = data.get("answers")
         if not q or not isinstance(values, list) or len(values) != len(q["body"]):
             raise Refused(409, "Check your answers")
+        permission, granted = bool(q["body"][0].get("permission")), data.get("grant")
         for val in values:  # An option or the user's own words
-            if not isinstance(val, str) or not val.strip() or len(val) > 4000:
+            if not isinstance(val, str) or not (val.strip() or permission) or len(val) > 4000:
                 raise Refused(400, "Check your answers")
         active = key in engine.running
         last = len(store.pending(key, turn)) == 1
-        if active and last:
+        if permission:  # Only this button widens the access. Words never do.
+            if type(granted) is not bool:
+                raise Refused(400, "Check your answers")
+            if granted and active:
+                allow(engine, key, lambda plan: widen(plan, q["slot"]), True)
+            said = (YES_WORKERS if ":preflight:" in q["slot"] else YES) if granted else NO
+            values = [said + (" The user added: " + values[0].strip() if values[0].strip() else "")]
+            q["body"][0]["granted"] = granted
+        if active and last and not permission:
             engine.check_access(store.plan(key, turn))
         if not active and last:
-            resume(engine, key, data, answering=q["id"], values=values)
+            resume(engine, key, data, answering=q, values=values)
         else:
+            store.write("update questions set body=? where id=?", json.dumps(q["body"]), q["id"])
             store.write("update questions set reply=? where id=?", json.dumps(values), q["id"])
 
 
@@ -64,7 +145,7 @@ def resume(engine, key, data, answering=None, values=None):
         if not task or key in engine.running or task["status"] not in ("failed","stopped","needs_you"):
             raise Refused(409, "No unfinished step")
         state = details(engine, key)
-        if any(q["id"] != answering for q in state["pending"]):
+        if any(not answering or q["id"] != answering["id"] for q in state["pending"]):
             raise Refused(409, "Check your answers")
         if task["status"] == "needs_you" and not state["unfinished"] and not answering and not state["long"]:
             raise Refused(409, "No unfinished step")
@@ -73,8 +154,12 @@ def resume(engine, key, data, answering=None, values=None):
         if plan["folder"] and (check_folder(plan["folder"], False) != plan["folder"] or
                                plan.get("root") and plan["root"] != copies.same(plan["folder"])):
             raise Refused(409, "The project folder isn't there any more")
+        granted = bool(answering and answering["body"][0].get("granted"))
         if plan["edit"] and data.get("confirm") is not True:
             raise Refused(409, "Confirm file access again")
+        if granted:  # The user has just allowed it with the button.
+            widen(plan, answering["slot"])
+            engine.check_editors(plan)
         swap = data.get("replace", {})
         failed = {r["slot"]:r["who"] for r in state["unfinished"]}
         if not isinstance(swap,dict) or any(k not in failed or not isinstance(v,str) or v not in engine.ready() for k,v in swap.items()):
@@ -103,6 +188,9 @@ def resume(engine, key, data, answering=None, values=None):
         plan.setdefault("replacements", {}).update(swap)
         text = next(m["text"] for m in store.messages(key) if m["turn"] == turn and m["who"] == "user")
         engine.start(key, plan, text, resume=turn, data={"answer":answering, "values":values})
+        if granted and not plan.get("action"):  # It stays for the conversation, like the setting next to the folder.
+            widen(task["setup"], answering["slot"])
+            store.write("update tasks set setup=? where id=?", json.dumps(task["setup"]), key)
 
 
 def ask_user(run, slot, member, watch, items):
@@ -115,7 +203,7 @@ def ask_user(run, slot, member, watch, items):
         if store.rows("select reply from questions where id=?", ident)[0]["reply"]:
             watch.waited += time.time() - sent
             watch.state, watch.last = "working", time.time()
-            return
+            return bool(json.loads(store.rows("select body from questions where id=?", ident)[0]["body"])[0].get("granted"))
         if time.time()-sent >= activity.WAIT:
             raise activity.Paused()
     raise runner.Stopped("Stopped")
@@ -267,7 +355,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 follow += "\nQuestions: " + q["body"] + "\nUser answered: " + q["reply"]
             if follow and saved:
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
-            extra = activity.instruction(token) + follow
+            offer = may_ask(run, current, role, access)
+            extra = activity.instruction(token, offer) + follow
             if part > 1:
                 extra += (f"\nThis is round {part} of your work on this step. Your last stage report says where things stand. Go on from there and don't start over. "
                           "When everything is done, give the complete result, so it can be read without the earlier reports.")
@@ -308,13 +397,15 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             text, card, facts = notes.split(text, token) if write else (text,"",None)
             text, second = pace.more(text, token)
             again = (first or second) and not hand_in
-            q = activity.questions(text, token)
+            q = activity.questions(text, token, offer)
             if not q:
                 break
             # Kept right away, so nothing is lost if the answer comes tomorrow or the hub closes.
             saved = config.redact(text[:text.rindex(f"<ask-{token}>")].strip())
             store.write("update messages set text=? where id=?", saved, row)
-            ask_user(run, slot, name, watch, q)
+            if ask_user(run, slot, name, watch, q):
+                rule = run.widened(rule)
+                access = "edit" if role in ("answer", "step") else access
         if plan.get("early") and role == "answer" and text.strip().splitlines()[-1:] == [f"<end-{token}/>"]:
             run.early = name
             text = text.strip().rsplit("<end-",1)[0].rstrip()

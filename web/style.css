@@ -340,3 +340,5 @@ dialog{border:0;padding:0;width:min(440px,92vw);border-radius:18px;color:inherit
 .queueTip{position:fixed;inset:auto;margin:0;padding:6px 12px;border:none;border-radius:18px;background:#1b1e20;color:#fff;box-shadow:var(--lift);max-width:calc(100vw - 16px);font-size:13px;pointer-events:none}
 .queuedMessage>small{grid-column:2/-1;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
 .queuedMessage>.error{color:var(--bad)}
+.newsItem{display:grid;gap:4px}.newsItem p{margin:0;color:var(--ink-2)}.newsItem+.newsItem{border-top:1px solid var(--line);padding-top:12px}
+.question{overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}.question>p{margin:0}

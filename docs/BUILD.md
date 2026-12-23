@@ -61,7 +61,8 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `POST /api/tasks/<id>/manage` | Send one of `title`, `pinned`, `favorite` or `{"member":"a","drop":true}`. Use false to restore a proposal |
 | `POST /api/tasks/<id>/act` with `{"action":"fork","source":42}` | Start a read-only branch through a completed message without calling an assistant. The history lists children under `parent`. Add `?favorite=1` to `GET /api/tasks` for saved conversations |
 | `POST /api/tasks/<id>/act` | Send `action`, `text`, `source` (message id) and `targets` (member ids) for `reply`, `review` or `existing`. Compare also accepts `pick` with source and optional reason, `mutual` with text, and `synthesize` with text, one target and optional quotes. Use `turn` for earlier comparisons, including when calling `manage` to drop or restore a seat. `pick` uses the source message’s turn |
-| `POST /api/tasks/<id>/answer`, `/resume` | Answer a pending question with `id` and ordered `answers`: an option or any text up to 4,000 characters. To resume, optionally map failed slots to member ids in `replace`. After a pause, editing requires fresh `confirm:true` |
+| `POST /api/tasks/<id>/answer`, `/resume` | Answer a pending question with `id` and ordered `answers`: an option or any text up to 4,000 characters. To resume, optionally map failed slots to member ids in `replace`. After a pause, editing requires fresh `confirm:true`. A request for leave to change files (`permission` in the question) needs `grant:true` or `false`, and `answers` may be empty |
+| `POST /api/tasks/<id>/access` | `{"edit": true}` or `false` while a turn is running or unfinished, for one assistant or do and review. It counts from the next step on |
 | `POST /api/upload?name=...`, `POST /api/discard` | Upload a raw body with Content-Length and a URL-encoded filename. Discard an unattached upload by `id` |
 | `GET /api/tasks/<id>/files/<asset-id>`, `/files/zip` | Download bytes with the same key. For a ZIP of one message, append `?message=<number>` |
 | `POST /api/tasks/<id>/file` | Look up a saved file by `id`. Add `show:true` to reveal the saved copy in the file manager |
@@ -74,6 +75,7 @@ It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says othe
 | `GET`, `POST /api/memory` | The memory for all tasks |
 | `GET`, `POST /api/flows`, `POST /api/flows/delete` | Saved workflows |
 | `POST /api/models/refresh` | `{"kind": "cli"}`, `{"kind": "api"}` or `{"member": "codex"}`. Reads the model lists without sending a message |
+| `POST /api/models/daily`, `/seen` | Reads every list once a day, when the page is opened. `news` in `/api/state` holds what changed until the page reports it as seen for `members` |
 | `POST /api/models/choose` | An assistant's default `model` and `effort`, or the models to show in `picked`. To switch a verified API, send `member` and `route` together. Use `codex` or `direct` |
 | `GET /api/quota?from=...&to=...` | Usage between two times in Unix seconds, up to 366 days. Without them, today. `moods` separates subscription limits from currency balances. The live `totals` summarize recorded replies and reported tokens, excluding copied branch history |
 | `GET /api/quota.csv?from=...&to=...` | The readings as CSV |

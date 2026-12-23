@@ -1,7 +1,7 @@
 'use strict';
 // Use the same key for bytes as for JSON. Decode raster images on a canvas to keep the page's CSP.
 const chipBtn = (label, fn, style = 'chip') => el('button', { type:'button', class:style, onclick:act(fn) }, label);
-const operation = (task, name, data = {}) => (['act','answer','resume','rework'].includes(name)?dispatch:api)('tasks/' + task + '/' + name, data);
+const operation = (task, name, data = {}) => (['act','answer','resume','rework','access'].includes(name)?dispatch:api)('tasks/' + task + '/' + name, data);
 async function binary(url, file) {
   const r = await fetch('/api/' + url, {method:file ? 'POST':'GET', headers:{'X-AI-Hub':memory.get('key') || ''}, body:file});
   if (!r.ok) throw Error(say((await r.json()).error) || T.noFile);
@@ -129,7 +129,9 @@ function answerText(text, rows, labels=new Map()) {
     let pathText; try { pathText = decodeURIComponent(path); } catch { return whole; }
     const file = rows.find(f => pathText.replaceAll('\\','/').split('/').at(-1) === f.name.split('/').at(-1));
     if (file?.image && label && label!==file.name) labels.set(file.id,label);
-    return file ? file.name : whole;
+    if(file || !/^(file:|[a-z]:[\\/])/i.test(pathText)) return file ? file.name : whole;
+    const name=pathText.split(/[\\/]/).at(-1).replace(/#.*/,''); // Nobody needs the long path of a file that isn't saved here.
+    return !label || label.includes(name) ? label || name : label+' ('+name+')';
   });
 }
 
@@ -150,7 +152,30 @@ function turnStats(t,rows) {
   return el('small',{class:'turnTotal'},T.turnTotal+' · '+elapsed(end-first.started)+' · '+(tokens.length && tokens.every(n=>n!=null) ? tokens.reduce((a,b)=>a+b,0).toLocaleString()+' tokens' : T.noTokens));
 }
 const answering = new Map();
+const wantsLeave = q => q.body[0]?.permission==='edit';
+// After the user allowed or stopped changes, the setting next to the folder says the same, and so does the next message.
+function showAccess(t,edit) {
+  memory.set('access-'+t.id,edit?'1':'0');
+  if(t.setup.mode==='custom') delete forms[t.id]; else if(forms[t.id]) forms[t.id].allow=edit;
+}
+async function giveLeave(t,q,grant,words='') {
+  await operation(t.id,'answer',{id:q.id,answers:[words],grant}); answering.delete(q.id);
+  if(grant) showAccess(t,true);
+  shown=''; await tick();
+}
+// An assistant asks for leave to change files. Only these buttons give it, never a typed answer.
+function leaveBox(t,q) {
+  const kept=answering.get(q.id)||[{pick:-1,text:''}], team=t.setup.mode==='parallel';
+  const box=el('textarea',{rows:1,maxlength:2000,'aria-label':T.leaveWords,placeholder:T.leaveWords,oninput:e=>{kept[0].text=e.target.value;answering.set(q.id,kept);}});
+  box.value=kept[0].text;
+  const decide=grant=>()=>giveLeave(t,q,grant,box.value);
+  return el('div',{class:'card question'},el('b',{},T.leaveTitle(member(q.who).name)),el('p',{},q.body[0].question),
+    el('small',{},(team?T.leaveTeam:T.leaveWhat)(t.setup.folder||T.space)),box,
+    el('div',{class:'row'},t.status!=='stopped' && chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:q.turn}); shown=''; await tick();},''),
+      chipBtn(T.leaveNo,decide(false),'push'),chipBtn(T.allowEdit,decide(true),'primary')));
+}
 function questionBox(t,q) {
+  if(wantsLeave(q)) return leaveBox(t,q);
   // One of the options or the user's own words. The last one touched counts, and the other stays on screen.
   const kept=answering.get(q.id)||q.body.map(()=>({pick:-1,text:''}));
   const value=i=>kept[i].pick>=0 ? q.body[i].options[kept[i].pick] : kept[i].text;

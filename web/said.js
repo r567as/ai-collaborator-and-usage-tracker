@@ -9,6 +9,8 @@ const SAID = [
   [/^Choose a completed message$/, "请选择一条已完成的消息", "완료된 메시지를 선택하세요", "完了したメッセージを選んでください"],
   [/^Check your answers$/, "请检查每一项回答，问题可能已更新。", "각 답변을 확인하세요. 질문이 바뀌었을 수 있습니다.", "各回答を確認してください。質問が更新された可能性があります。"],
   [/^Answer the open question first, or stop there$/, '请先回答上面的提问，或点“就停在这里”。', '먼저 위 질문에 답하거나 "여기서 멈추기"를 누르세요.', '先に上の質問に答えるか、「ここで止める」を押してください。'],
+  [/^Nothing is running here\. Send a message with the new access instead$/, '现在没有进行中的任务。新权限会随下一条消息生效', '진행 중인 작업이 없습니다. 새 권한은 다음 메시지부터 적용됩니다', '実行中の作業はありません。新しい権限は次のメッセージから有効です'],
+  [/^The access of this kind of turn can only change with the next message$/, '这种任务要从下一条消息开始改权限', '이 작업의 권한은 다음 메시지부터 바꿀 수 있습니다', 'この種類の作業では、次のメッセージから権限を変更できます'],
   [/^No unfinished step$/, "没有可以继续的步骤", "계속할 단계가 없습니다", "再開できる手順はありません"],
   [/^Confirm file access again$/, "请重新确认文件修改权限", "파일 수정 권한을 다시 확인하세요", "ファイルの変更権限を再確認してください"],
   [/^Waiting for your answers$/, "已暂停，等你回答", "답변을 기다리는 중입니다", "回答待ちで一時停止中です"],

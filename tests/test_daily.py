@@ -1,11 +1,14 @@
 """Daily workflows with local fixtures. No real connection settings."""
 import io
 import json
+from pathlib import Path
+import re
+import threading
 import time
 import zipfile
 from unittest import mock
 import test_hub as base
-from core import config, engine, files, runner
+from core import activity, config, engine, files, runner
 
 
 class Daily(base.EngineCase):
@@ -501,6 +504,150 @@ class Daily(base.EngineCase):
         self.assertFalse(updated["body"]["report"]["issues"])
         self.engine.use(key,updated["id"],picks)
         self.assertEqual(src.read_bytes(),b"x=1")
+
+    @staticmethod
+    def editor(name):
+        return base.cli(name,access=dict(read=["ok"],edit=["ok"]))
+
+    def leave(self, grant, wait=60, **more):
+        """Start a read-only task whose doer asks for leave, and press one of the two buttons."""
+        from core import turns
+        calls=[]
+        def reply(member,prompt,folder,access,*args,**kw):
+            calls.append((member["id"],access,prompt))
+            token=re.search(r"<ask-(\w+)>",prompt)[1]
+            if '"permission":"edit"' in prompt and "User answered:" not in prompt and member["id"]=="one":
+                return f'I looked around.\n<ask-{token}>[{{"question":"create calc.py","permission":"edit"}}]</ask-{token}>'
+            if access=="edit":
+                (Path(folder)/("calc.py" if member["id"]=="one" else member["id"]+".py")).write_text("x=1\n","utf8")
+                return "Wrote it"
+            for word in ("COMPLETE","APPROVED","READY"):
+                if f"single word {word}" in prompt:
+                    return word
+            return "The text of calc.py"
+        with mock.patch.object(runner,"run",reply), mock.patch.object(activity,"WAIT",wait):
+            key=self.engine.create(dict(dict(text="Write calc.py",members=["one"],folder=str(self.project)),**more))
+            def pending():
+                return self.store.pending(key,1)
+            end=time.time()+10
+            while not pending() and key in self.engine.running and time.time()<end: time.sleep(.02)
+            if wait<1:
+                while key in self.engine.running: time.sleep(.02)
+            if pending():
+                q=pending()[0]
+                self.assertEqual(q["body"][0]["permission"],"edit")
+                # Words alone, or an answer without a button, never widen the access.
+                self.assertRaises(engine.Refused,turns.answer,self.engine,key,dict(id=q["id"],answers=["Yes, go ahead and change files"]))
+                self.assertFalse(self.store.task(key)["setup"]["edit"])
+                turns.answer(self.engine,key,dict(id=q["id"],answers=["use tabs"],grant=grant))
+            end=time.time()+15
+            while key in self.engine.running and time.time()<end: time.sleep(.02)
+        return key,calls
+
+    def test_leave_to_change_files_on_request(self):
+        """Only the button gives it. It works while the step waits and after a pause, stays in the conversation, and a no isn't asked twice."""
+        self.connect(self.editor("one"),self.editor("two"))
+        for wait in (60,.1):
+            with self.subTest(wait=wait):
+                key,calls=self.leave(True,wait)
+                task=self.store.task(key)
+                self.assertEqual((task["status"],[c[1] for c in calls]),("done",["read","edit"]))
+                self.assertTrue(task["setup"]["edit"] and self.store.plan(key,1)["edit"])
+                self.assertNotIn(engine.READ_RULE,calls[1][2])
+                self.assertIn("The user added: use tabs",calls[1][2])
+                self.assertTrue((self.project/"calc.py").exists())
+                self.assertEqual([f["name"] for f in files.rows(self.store,key)],["calc.py"])
+                (self.project/"calc.py").unlink()
+        key,calls=self.leave(False,mode="review",members=["one","two"])
+        self.assertEqual((self.store.task(key)["status"],{c[1] for c in calls}),("done",{"read"}))
+        self.assertEqual(sum('"permission":"edit"' in c[2] for c in calls),1)
+        self.assertIn(engine.READ_REVIEW,calls[-1][2])
+        self.assertFalse(self.store.task(key)["setup"]["edit"] or (self.project/"calc.py").exists())
+
+    def test_leave_in_other_ways_of_working(self):
+        """Without a folder the task's own one is used. Step by step goes on with it. In a workflow only the step that asked gets it."""
+        self.connect(self.editor("one"),self.editor("two"),self.editor("three"))
+        key,calls=self.leave(True,folder="")
+        self.assertTrue(self.store.task(key)["setup"]["workspace"] and (files.workspace(key)/"calc.py").exists())
+        key,calls=self.leave(True,mode="review",members=["one","two"],milestones=True,rounds=3)
+        self.assertEqual([c[:2] for c in calls],[("one","read"),("one","edit"),("two","read")])
+        self.assertIn("Open the changed files",calls[-1][2])
+        step=lambda who:dict(who=who,task="do it",model="",effort="",edit=False)
+        key,calls=self.leave(True,mode="custom",members=[],steps=[step("one"),step("two")])
+        self.assertEqual([s["edit"] for s in self.store.task(key)["setup"]["steps"]],[True,False])
+        self.assertEqual([c[:2] for c in calls],[("one","read"),("one","edit"),("two","read")])
+        # The first check asks for the workers, who then use copies. The project stays as it is.
+        before=sorted(x.name for x in self.project.iterdir())
+        key,calls=self.leave(True,mode="parallel",members=["one","two","three"])
+        self.assertEqual([c[:2] for c in calls[:2]]+sorted(c[:2] for c in calls[2:4])+[c[:2] for c in calls[4:]],
+                         [("one","read"),("one","read"),("three","edit"),("two","edit"),("one","read")])
+        self.assertIn(engine.COPY_TEAM,calls[1][2])
+        self.assertEqual({f["name"] for f in self.store.changes(key)["body"]["files"]},{"two.py","three.py"})
+        self.assertEqual(sorted(x.name for x in self.project.iterdir()),before)
+
+    def test_nobody_asks_where_it_cannot_be_given(self):
+        locked=base.cli("two")
+        self.connect(self.editor("one"),locked)
+        for more in (dict(members=["two"]),dict(mode="compare",members=["one","two"]),dict(mode="discuss",members=["one","two"])):
+            with self.subTest(more):
+                key,calls=self.leave(True,**more)
+                self.assertFalse(any('"permission":"edit"' in c[2] for c in calls) or self.store.task(key)["setup"]["edit"])
+
+    def test_access_switched_while_running(self):
+        """The choice next to the folder counts from the next step on. Another task in the same folder still blocks it."""
+        from core import turns
+        self.connect(self.editor("one"),self.editor("two"))
+        go,seen=threading.Event(),[]
+        def reply(member,prompt,folder,access,*args,**kw):
+            seen.append((member["id"],access))
+            if len(seen)==1: go.wait(10)
+            return ("CONTINUE" if len(seen)==2 else "COMPLETE") if member["id"]=="two" else "work"
+        with mock.patch.object(runner,"run",reply):
+            key=self.engine.create(dict(text="x",mode="review",members=["one","two"],milestones=True,rounds=3,folder=str(self.project)))
+            while not seen: time.sleep(.02)
+            other=dict(setup=dict(self.engine.running[key]["setup"]),stop=threading.Event())
+            self.engine.running["0"*12]=other
+            self.assertRaises(engine.Refused,turns.switch,self.engine,key,dict(edit=True))
+            self.assertFalse(self.engine.running[key]["setup"]["edit"])
+            self.engine.running.pop("0"*12)
+            turns.switch(self.engine,key,dict(edit=True))
+            go.set()
+            while key in self.engine.running: time.sleep(.02)
+        self.assertEqual(seen,[("one","read"),("two","read"),("one","edit"),("two","read")])
+        self.assertTrue(self.store.task(key)["setup"]["edit"])
+        self.assertRaises(engine.Refused,turns.switch,self.engine,key,dict(edit=False))  # Finished. The next message carries it.
+
+    def test_daily_model_lists(self):
+        """Read once a day. What changed waits until the user has seen it."""
+        from core import models, server
+        member=self.connect(base.cli("one")) or config.members()[0][0]
+        lists=[{"a":dict(name="A",efforts=["low"]),"b":dict(name="B")},{"a":dict(name="A",efforts=["low","high"]),"c":dict(name="C")}]
+        turn=[0]
+        with mock.patch.object(models,"tool",lambda m:"codex"), mock.patch.object(config,"program",lambda x:"x"), \
+             mock.patch.object(models,"from_codex",lambda *a:lists[turn[0]]):
+            hub=mock.Mock(listing=threading.Lock(),store=self.store)
+            hub.listable=lambda:server.Hub.listable(hub); hub.refresh_models=lambda d:server.Hub.refresh_models(hub,d)
+            def day():
+                out=server.Hub.daily_models(hub)["started"]
+                time.sleep(.05)
+                end=time.time()+5
+                while (hub.listing.locked() or out and not models.saved()["daily"]) and time.time()<end: time.sleep(.02)
+                return out
+            self.assertTrue(day())
+            self.assertFalse(day())
+            self.assertIsNone(models.news(member))  # The first list is no news.
+            models.change("default","one",["b",""]); models.change("daily","day","2000-01-01"); turn[0]=1
+            self.assertTrue(server.Hub.daily_models(hub)["started"])
+            end=time.time()+5
+            while models.saved()["daily"]["day"]=="2000-01-01" and time.time()<end: time.sleep(.02)
+            news=models.news(member)
+            self.assertEqual((news["added"],news["gone"],[x["name"] for x in news["efforts"]]),(["C"],["B"],["A"]))
+            models.seen(["one"])
+            self.assertIsNone(models.news(member))
+            models.change("daily","day","2000-01-01")
+            with mock.patch.object(models,"from_codex",side_effect=runner.RunError("offline")):
+                server.Hub.daily_models(hub); time.sleep(.3)
+            self.assertEqual(models.saved()["daily"]["day"],"2000-01-01")  # Tried again at the next opening
 
     def test_deleting_for_good(self):
         """The trash keeps a task for ten days. After that, or when asked, nothing of it is left, and branches keep their files."""

@@ -13,6 +13,11 @@ from . import activity, integration, turns, check, codex_route, config, copies, 
 MODES = {"solo": (1, 1), "review": (2, 2), "compare": (2, 6), "discuss": (2, 6), "parallel": (2, 4), "custom": (1, 10)}
 ALL = "*"  # Notes with this task id belong to every task.
 MAX_RUNNING = 4
+READ_RULE = "Don't change any files. Put the full result in your reply."
+READ_REVIEW = ("This task is read-only, so the result is the text of the answer. Judge that text. Don't send it back because a file wasn't saved or something couldn't be run. "
+               "If that is still to do, say so in one sentence. ")
+TEXT_TEAM = "They write text and change no files. "
+COPY_TEAM = "Each one changes a separate copy of the project. Look at the project first. "
 KEPT_DAYS = 10  # How long a deleted task stays in the trash
 MAX_TEXT, MAX_STEP, MAX_STEPS = 60000, 4000, 10
 LOOPED = "A step kept repeating itself, so it was stopped"
@@ -144,9 +149,7 @@ class Engine:
         edit = any(x["edit"] for x in steps) if steps else data.get("edit", False)
         if type(edit) is not bool or edit and mode in ("compare", "discuss"):
             raise Refused(400, "Comparing and discussing can't change files")
-        for name in (names[1:] if mode == "parallel" else [x["who"] for x in steps if x["edit"]] if steps else names[:1]) if edit else ():
-            if not ready[name]["can_edit"]:
-                raise Refused(423, f"{ready[name]['name']} hasn't passed the file change check")
+        self.check_editors(dict(mode=mode, members=names, steps=steps, edit=edit), ready)
         milestones = data.get("milestones", False) if mode in ("review","parallel") else False
         if type(milestones) is not bool:
             raise Refused(400, "milestones must be true or false")
@@ -160,6 +163,23 @@ class Engine:
         return dict(anonymous=bool(mode=="discuss" and data.get("anonymous")), early=bool(mode=="discuss" and data.get("early")),
                     draft_only=bool(mode=="review" and not milestones and data.get("draft_only")),workspace=local,mode=mode, members=names, models=chosen, efforts=levels, summary=summary, edit=edit, rounds=rounds,
                     milestones=milestones, steps=steps, folder=check_folder(data.get("folder"), edit and not local))
+
+    def check_editors(self, plan, ready=None):
+        """Everyone who may change files in this plan must have passed the test for it."""
+        ready, swaps = ready or self.ready(), {k: v for k, v in plan.get("replacements", {}).items() if ":answer:" in k or ":step:" in k}
+        doers = plan["members"][1:] if plan["mode"] == "parallel" else [x["who"] for x in plan["steps"] if x["edit"]] if plan["mode"] == "custom" else plan["members"][:1]
+        doers = [x for x in doers if not any(k.startswith(x + ":") for k in swaps)]  # Someone else has taken over for them.
+        for name in [*doers, *swaps.values()] if plan["edit"] else ():
+            if name not in ready or not ready[name]["can_edit"]:
+                raise Refused(423, f"{ready[name]['name'] if name in ready else name} hasn't passed the file change check")
+
+    def check_free(self, key, setup):
+        """Two tasks may read one folder at the same time, but nobody else works in it while files change."""
+        folder = setup["folder"]
+        for name, other in self.running.items():
+            if name != key and folder and other["setup"]["folder"] and (setup["edit"] or other["setup"]["edit"]) \
+                    and inside(Path(folder), Path(other["setup"]["folder"])):
+                raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
 
     @staticmethod
     def choice(member, model, effort, lists):
@@ -349,16 +369,13 @@ class Engine:
             if len(self.running) >= MAX_RUNNING:
                 raise Refused(429, f"{MAX_RUNNING} tasks are already running")
             folder = setup["folder"]
-            for other in self.running.values():
-                if folder and other["setup"]["folder"] and (setup["edit"] or other["setup"]["edit"]) \
-                        and inside(Path(folder), Path(other["setup"]["folder"])):
-                    raise Refused(409, "Another task is working in this folder. Wait for it or stop it")
+            self.check_free(key, setup)
             self.check_access(setup)
             data = data or {}
             if resume:
                 turn = resume
                 if data.get("answer"):
-                    self.store.write("update questions set reply=? where id=?", json.dumps(data["values"]), data["answer"])
+                    self.store.write("update questions set reply=?, body=? where id=?", json.dumps(data["values"]), json.dumps(data["answer"]["body"]), data["answer"]["id"])
                 self.store.write("insert or replace into plans values(?,?,?)", key, turn, json.dumps(setup))
                 self.store.set_task(key,"running")
             else:
@@ -592,7 +609,7 @@ class Engine:
         team = "\n".join(f"Worker {i + 1}: {name}" for i, name in enumerate(names))
         go = run.ask(judge, "preflight", (
             f"Several assistants will work on this task at the same time, each on their own part:\n{team}\n"
-            + ("Each one changes a separate copy of the project. Look at the project first. " if run.setup["edit"] else "They write text and change no files. ")
+            + (COPY_TEAM if run.setup["edit"] else TEXT_TEAM)
             + "Check whether the plan can work, whether everyone knows their part, and whether two of them would change the same files. "
               "Start your reply with the single word READY if they can begin. Otherwise start with STOP and say what the user must change in the plan. Don't change any files."))
         if not first(go, "READY", "STOP"):
@@ -768,7 +785,6 @@ class Run:
         self.engine, self.store, self.key, self.turn, self.setup, self.text = engine, engine.store, key, turn, setup, text
         self.stop, self.folder, self.names, self.answers = stop, folder, setup["members"], 0
         self.members, self.cut = engine.ready(), False  # cut: the newest answer was too long to pass on in full
-        self.access = "edit" if setup["edit"] else "read"
         self.early, self.sequence, self.count_lock = None, {}, threading.Lock()
         self.clock, self.givers = pace.Clock(), {}  # givers: who gave the last answer of a step, if someone took over
         self.completed = {m["slot"]:dict(m,info=json.loads(m["info"] or "{}")) for m in self.store.rows(
@@ -784,9 +800,18 @@ class Run:
                     if row["status"]=="done":
                         self.completed[prefix+":"+str(counts[prefix])]=row
 
+    @property
+    def access(self):
+        """Read before each step, because the user can change it while the turn is running."""
+        return "edit" if self.setup["edit"] else "read"
+
+    def widened(self, rule):
+        """The same instructions after the user gave leave to change files."""
+        return rule.replace(READ_RULE, self.edit_rule(True)).replace(TEXT_TEAM, COPY_TEAM)
+
     def edit_rule(self, edit=None):
         if not (self.setup["edit"] if edit is None else edit):
-            return "Don't change any files. Put the full result in your reply."
+            return READ_RULE
         return ("You may work freely inside the current folder: create, change and move files, and run commands such as tests or builds. "
                 "Delete only what the task requires. Don't change anything outside this folder. "
                 "End with a short list of the files you changed and what you checked.")
@@ -795,7 +820,9 @@ class Run:
         return self.setup["edit"] and self.members.get(judge, {}).get("kind") == "api"
 
     def look(self, judge):
-        return "Open the changed files in the current folder and check them. " if self.setup["edit"] and not self.blind(judge) else ""
+        if not self.setup["edit"]:
+            return READ_REVIEW
+        return "" if self.blind(judge) else "Open the changed files in the current folder and check them. "
 
     def approved(self, judge):
         name = self.members.get(judge, {}).get("name", judge)

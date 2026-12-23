@@ -36,7 +36,7 @@ After that, `python hub.py` opens the hub in its own window. On Windows you can 
 - **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You approve all changes at once, or go file by file and approve, turn down or ask for changes. Only approved files go into the project.
 - **Custom:** build your own order of up to ten steps, each with its assistant, model and task, and save it.
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
-- **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. In Compare or Discuss, click its name above the message box and choose below. The × removes it. What you choose is saved for new tasks.
+- **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. In Compare or Discuss, click its name above the message box and choose below. The × removes it. What you choose is saved for new tasks. The hub reads the model lists when you first open it each day and tells you if something changed.
 - **Usage tracking:** see what is left, how much you used today or in any period, when it resets, and whether it will last until then. If a provider doesn't allow this to be read, the hub says so. When an assistant is running low, you are told before you send and can pick another.
 - **Live text:** you see the answer while Claude Code, Codex or Antigravity is writing it. Other programs and normal APIs show it when it is finished.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
@@ -54,7 +54,7 @@ For compatible APIs, use **Usage → Defaults → Test Codex tools**. Once it pa
 
 Choose a project with the folder button or type its full path. For a one-off assignment you can allow work in the task's own folder. Attach up to six files (200 MB each) by choosing, dropping or pasting. If you have more or larger ones, put them in the project folder and name them in the task. Local programs look for them there. Sending authorizes local programs to read the attached files, including images, even in read-only mode. Standard APIs receive up to 100,000 characters of text and a list of files they couldn't read. Open a picture in the reply, download a saved version or get the ZIP. A deleted task stays in Recently deleted for 10 days. After that, or when you choose **Delete for good**, it is removed with its files. Your project folder isn't touched.
 
-Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. Resume from an unfinished step and confirm file access again.
+Compare keeps each assistant's past answers separate. Drop or restore a proposal, continue in a new task, ask for cross-review or combine selected passages. You can also quote an answer or ask someone else to review it. Discussion supports aliases and optional early ending. If an assistant asks a question, pick one of its options on the card or write your own answer. After ten minutes without an answer the task pauses. The assistant saves its work before it asks, so nothing is lost. If a read-only task turns out to need changes to files, the assistant asks and you decide with a button. You can also switch the access next to the folder while it works. Resume from an unfinished step and confirm file access again.
 
 Parallel and step-by-step work can run for up to 100 rounds. Edits that don't conflict are merged for you, and you choose between the ones that do. Test scripts run with your computer account's permissions, so run only the ones you trust. The usage page compares plans and balances, keeps a separate history for each account and asks you about unusual changes.
 
@@ -113,7 +113,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 - **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动可以一次全部批准，也可以逐个文件批准、打回或要求修改。批准的才会放进项目。
 - **自定义**：自己排流程，最多十步，每步指定成员、型号和任务，可以存下来反复用。
 - **插话**：运行中按 Enter 或点发送，消息会排在输入框上方。本轮正常完成后按顺序发送。点“引导”让这条消息排在下一轮，点“… → 打断并立即发送”则先停止当前回复。垃圾桶可取消排队，方形停止键会暂停队列。
-- **型号和强度**：可以给每个成员设默认型号和思考强度，也可以只为某个任务换。对比和讨论时，先点输入框上方的成员名，再在下面选。改动会自动存成新会话的默认值。型号列表从你的客户端和 API 读取。
+- **型号和强度**：可以给每个成员设默认型号和思考强度，也可以只为某个任务换。对比和讨论时，先点输入框上方的成员名，再在下面选。改动会自动存成新会话的默认值。型号列表从你的客户端和 API 读取，每天第一次打开时自动更新，有变化会弹窗告诉你。
 - **额度追踪**：看还剩多少、今天或任意时间段用了多少、什么时候重置、能不能撑到重置。有的服务商不允许读取，协作台会直接说明。成员额度不多时，发送前会提醒你，可以当场换人。
 - **边写边显示**：Claude Code、Codex 和 Antigravity 写到哪，页面就显示到哪。其他程序和普通接口写完才显示。
 - **长任务**：没有很短的时间限制。做满两小时，协作台会让成员写一份阶段汇报，要不要再开一轮由成员自己决定，不会提醒你。再过半小时还没交，这一步就停下并通知你。逐步验收则是先存好、交去复核。累计做满 12 小时，会先存好进度，再问你要不要继续。每一轮都会用掉额度或余额。
@@ -131,7 +131,7 @@ DeepSeek 等支持 Responses API 和工具调用的成员，可以在**用量 �
 
 对比时，每位成员只收到自己的旧回答。你可以放弃或恢复方案，选一份另开会话，让成员互审，或挑几段合成一版。想细问某句话，选中它加批注，或点回复上的“复核”请另一位成员检查。讨论可以匿名，也可以允许成员提前结束。
 
-成员提问时，在答题卡上选一个选项，或者自己写回答。成员提问前会先存好进度，等了 10 分钟还没收到回答，任务会暂停。失败或中断后可以从未完成的步骤继续，改文件要重新确认。并行编程和逐步验收最多 100 轮。没有冲突的改动会自动合并，有冲突的地方由你逐段选。验收脚本会用你的电脑账号权限运行，只选你信任的脚本。
+成员提问时，在答题卡上选一个选项，或者自己写回答。成员提问前会先存好进度，等了 10 分钟还没收到回答，任务会暂停。只读的任务要是需要改文件，成员会先申请，由你点按钮决定。任务进行中也可以在文件夹旁边切换权限，从下一步开始生效。失败或中断后可以从未完成的步骤继续，改文件要重新确认。并行编程和逐步验收最多 100 轮。没有冲突的改动会自动合并，有冲突的地方由你逐段选。验收脚本会用你的电脑账号权限运行，只选你信任的脚本。
 
 额度页可以把不同套餐放在一起看，余额按币种分开。遇到大幅变化，协作台会先问你原因。切换账号后，两边的记录分别保存。
 
@@ -191,7 +191,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 - **병렬 작업:** 한 명이 계획을 먼저 점검하고, 최대 세 명이 각자 프로젝트 복사본에서 동시에 작업합니다. 끝나면 처음 점검한 멤버가 전체를 검토합니다. 변경은 한꺼번에 승인하거나 파일마다 승인, 반려, 수정 요청을 고를 수 있습니다. 승인한 파일만 프로젝트에 들어갑니다.
 - **직접 구성:** 멤버, 모델, 할 일을 정한 단계를 최대 열 개까지 이어 붙이고 저장할 수 있습니다.
 - **이어서 보내기:** 답하는 중에 Enter를 누르면 메시지가 입력창 위에 줄을 섭니다. **우선 전송**을 누르면 그 메시지가 바로 다음 차례가 됩니다. 지금 답을 먼저 멈추려면 **… → 중단하고 지금 보내기**를 누르세요. 정지 버튼을 누르면 대기 중인 메시지도 멈춥니다.
-- **모델과 강도:** 멤버마다 기본 모델과 추론 강도를 정하거나 작업 하나에만 바꿀 수 있습니다. 비교와 토론에서는 입력창 위의 멤버 이름을 누르고 아래에서 고르세요. 바꾼 값은 새 작업의 기본값으로 저장됩니다. 목록은 사용 중인 프로그램과 API에서 읽습니다.
+- **모델과 강도:** 멤버마다 기본 모델과 추론 강도를 정하거나 작업 하나에만 바꿀 수 있습니다. 비교와 토론에서는 입력창 위의 멤버 이름을 누르고 아래에서 고르세요. 바꾼 값은 새 작업의 기본값으로 저장됩니다. 목록은 사용 중인 프로그램과 API에서 읽습니다. 매일 처음 열 때 자동으로 갱신하고, 바뀐 것이 있으면 알려 줍니다.
 - **사용량 추적:** 남은 양, 오늘이나 원하는 기간에 쓴 양, 초기화 시각, 그때까지 충분한지를 보여 줍니다. 읽기를 허용하지 않는 서비스라면 읽을 수 없다고 알려 줍니다. 남은 양이 적으면 보내기 전에 알려 주고, 그 자리에서 다른 멤버로 바꿀 수 있습니다.
 - **실시간 표시:** Claude Code, Codex, Antigravity의 답은 쓰는 동안 바로 보입니다. 다른 프로그램과 일반 API의 답은 다 쓴 뒤에 나옵니다.
 - **긴 작업:** 짧은 시간 제한은 없습니다. 두 시간이 지나면 멤버에게 중간 보고를 요청하고, 새 라운드로 이어 갈지는 멤버가 직접 정합니다. 이때는 알림을 보내지 않습니다. 30분이 더 지나도 보고가 없으면 그 단계를 멈추고 알려 줍니다. 단계별 작업에서는 저장한 뒤 검토로 넘깁니다. 작업 시간이 12시간이 되면 진행 상황을 저장하고 계속할지 묻습니다. 라운드마다 사용량이나 잔액이 듭니다.
@@ -207,7 +207,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 
 폴더 버튼으로 프로젝트를 고르거나 경로를 입력하세요. 별도 프로젝트가 없으면 작업 전용 폴더에서 일하도록 허용할 수 있습니다. 한 번에 파일을 6개까지 첨부할 수 있습니다. 파일당 최대 200MB이며 끌어 놓기와 스크린샷 붙여넣기도 됩니다. 더 많거나 큰 파일은 프로젝트 폴더에 넣고 작업에 파일 이름을 적으면 로컬 프로그램이 찾아서 읽습니다. 프로그램은 파일 경로를 받습니다. 일반 API는 텍스트를 최대 10만 자까지 받고, 읽을 수 없는 파일은 이유와 함께 표시됩니다. 답변에서 이미지를 크게 보거나 파일을 개별 또는 ZIP으로 내려받으세요. 삭제한 작업은 최근 삭제에 10일 동안 남아 있어 복원할 수 있습니다. 기간이 지나거나 **완전히 삭제**를 누르면 저장된 파일과 함께 지워지며, 프로젝트 폴더는 그대로입니다.
 
-비교 중에는 각자 자신의 이전 답변만 받습니다. 제안을 제외하거나 복원하고, 하나를 골라 새 작업으로 이어 가거나 서로 검토하게 할 수 있습니다. 문장에 의견을 달고 원하는 단락만 합칠 수도 있습니다. 토론은 익명 진행과 조기 종료를 선택할 수 있습니다. 멤버가 질문하면 카드에서 선택지를 고르거나 직접 답을 쓸 수 있습니다. 멤버는 질문하기 전에 작업을 저장합니다. 10분 동안 답이 없으면 작업이 일시 중지됩니다. 중단된 단계부터 다시 시작할 때 파일 변경 권한을 다시 확인하세요.
+비교 중에는 각자 자신의 이전 답변만 받습니다. 제안을 제외하거나 복원하고, 하나를 골라 새 작업으로 이어 가거나 서로 검토하게 할 수 있습니다. 문장에 의견을 달고 원하는 단락만 합칠 수도 있습니다. 토론은 익명 진행과 조기 종료를 선택할 수 있습니다. 멤버가 질문하면 카드에서 선택지를 고르거나 직접 답을 쓸 수 있습니다. 멤버는 질문하기 전에 작업을 저장합니다. 10분 동안 답이 없으면 작업이 일시 중지됩니다. 읽기 전용 작업에서 파일을 바꿔야 하면 멤버가 먼저 요청하고, 버튼으로 결정합니다. 작업 중에도 폴더 옆에서 권한을 바꿀 수 있습니다. 중단된 단계부터 다시 시작할 때 파일 변경 권한을 다시 확인하세요.
 
 병렬 작업과 단계별 작업은 최대 100회까지 검토할 수 있습니다. 충돌하는 부분만 골라 합치세요. 테스트 스크립트는 사용자 권한으로 실행되므로 신뢰할 수 있는 것만 고르세요. 사용량 화면에서는 요금제와 통화별 잔액을 비교합니다. 값이 크게 바뀌면 이유를 확인하고 계정별로 기록합니다.
 
@@ -267,7 +267,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 - **並行作業：** 1人が先に計画を確かめ、最大3人がそれぞれプロジェクトのコピーで同時に作業します。最後に、計画を確かめたメンバーが全体を確認します。変更はまとめて承認するか、ファイルごとに承認、却下、修正依頼を選べます。承認したものだけがプロジェクトに入ります。
 - **カスタム：** メンバー、モデル、内容を決めたステップを最大10個並べ、保存して使い回せます。
 - **続けて送る：** 回答中に Enter を押すと、メッセージが入力欄の上に並びます。**優先送信**を押すと、そのメッセージが次の番になります。今の回答を先に止めるときは **… → 中断して今すぐ送信** を使います。停止ボタンを押すと、待っているメッセージも止まります。
-- **モデルと強度：** メンバーごとに既定のモデルと思考の強度を決められます。タスクごとに変えることもできます。比較と議論では、入力欄の上のメンバー名を押してから下で選びます。変更は新しいタスクの既定として保存されます。一覧はお使いのプログラムとAPIから読み取ります。
+- **モデルと強度：** メンバーごとに既定のモデルと思考の強度を決められます。タスクごとに変えることもできます。比較と議論では、入力欄の上のメンバー名を押してから下で選びます。変更は新しいタスクの既定として保存されます。一覧はお使いのプログラムとAPIから読み取ります。毎日最初に開いたときに自動で更新し、変更があればお知らせします。
 - **使用量の追跡：** 残り、今日や好きな期間に使った量、リセットの時刻、それまで足りるかどうかがわかります。読み取りを許可していないサービスでは、読み取れないと表示します。残りが少ないメンバーがいると送信前に知らせ、その場で別のメンバーに替えられます。
 - **書きながら表示：** Claude Code、Codex、Antigravity の回答は、書いている途中から表示されます。ほかのプログラムと通常の API は、書き終わってから表示されます。
 - **長い作業：** 短い時間制限はありません。2時間たつとメンバーに途中報告を求め、次の回に進むかどうかはメンバーが自分で決めます。このとき通知は送りません。さらに30分たっても報告がなければ、その手順を止めて知らせます。1ステップずつ進める作業では、保存してから確認に回します。作業時間が12時間になると、進み具合を保存し、続けるかどうかを尋ねます。どの回も使用量や残高を消費します。
@@ -283,7 +283,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 
 フォルダーを選ぶか、パスを入力します。プロジェクトを指定せず、タスク専用フォルダーでの作業を許可することもできます。添付は一度に6件、1件200 MBまでです。ドラッグやスクリーンショットの貼り付けも使えます。それ以上のファイルはプロジェクトのフォルダーに入れ、タスクにファイル名を書けば、ローカルのプログラムが探して読みます。プログラムにはファイルのパスを、通常の API には合計10万文字までのテキストと読めないファイルの理由を渡します。回答の画像を拡大したり、ファイルを個別に、またはZIPで保存したりできます。削除したタスクは「最近削除した項目」に10日間残り、その間は復元できます。期限が過ぎるか「完全に削除」を押すと、保存したファイルと一緒に消えます。プロジェクトのフォルダーはそのままです。
 
-比較の続きでは、各メンバーに自分の過去の回答だけを渡します。候補を外す、戻す、1案で新しいタスクを始める、互いに確認させる、選んだ段落をまとめるといった操作ができます。回答の一部にコメントも付けられます。議論は匿名や早期終了を選べます。メンバーからの質問には、カードで選択肢を選ぶか、自分で答えを書きます。メンバーは質問の前に作業を保存します。10分間答えがないと一時停止します。中断したステップから再開する際は、ファイル変更の許可を再確認します。
+比較の続きでは、各メンバーに自分の過去の回答だけを渡します。候補を外す、戻す、1案で新しいタスクを始める、互いに確認させる、選んだ段落をまとめるといった操作ができます。回答の一部にコメントも付けられます。議論は匿名や早期終了を選べます。メンバーからの質問には、カードで選択肢を選ぶか、自分で答えを書きます。メンバーは質問の前に作業を保存します。10分間答えがないと一時停止します。読み取り専用のタスクでファイルの変更が必要になると、メンバーが許可を求め、ボタンで決められます。作業中でもフォルダーの横で権限を切り替えられます。中断したステップから再開する際は、ファイル変更の許可を再確認します。
 
 並行作業と1ステップずつの作業では、最大100回まで確認できます。競合した箇所は自分で選んで統合します。テストは利用者の権限で実行されるので、信頼できるスクリプトだけを選んでください。使用量の画面ではプランや通貨ごとの残高を比較できます。大幅な変化があると理由を尋ね、アカウントごとに記録を分けます。
 

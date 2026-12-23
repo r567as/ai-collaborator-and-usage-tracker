@@ -307,7 +307,7 @@ function drawDock() {
   $('#folderRow label').textContent = open && !folder ? T.space : T.folder;
   if ($('#folder').value !== f.folder) $('#folder').value = f.folder;
   $('#access').replaceChildren(...options([['', T.readOnly], ['1', T.allowEdit]], f.edit ? '1' : '')); const fixedFolder = f.mode === 'parallel' && !!open && !folder;
-  $('#access').disabled = running || several(f) || fixedFolder;
+  $('#access').disabled = running && !switchable(open) || several(f) || fixedFolder;
   $('#access').title = several(f) ? T.editNoGroup : fixedFolder ? T.newWithFolder : !f.edit ? '' : folder ? T.canEdit : T.spaceEdit; $('#access').hidden = f.mode === 'custom';
   $('#flowButton').hidden = f.mode !== 'custom'; $('#flowButton').disabled = running; $('#flowButton').lastElementChild.textContent = T.editFlow;
   $('#text').placeholder = running ? T.queuePlaceholder : f.mode === 'parallel' ? T.parallelText : T.placeholder;
@@ -387,12 +387,21 @@ $('#folder').onchange = () => { // Leave to change files was given for one folde
   if (f.editFolder && f.editFolder !== now) { for (const s of f.steps) s.edit = false; toast(T.askAgain); refresh(); }
   f.editFolder = now;
 };
-$('#access').onchange = e => {
+// While a turn runs or waits to go on, the access can still change. It counts from the next step on.
+const switchable = t => ['solo','review'].includes(t.setup.mode) && t.layouts?.[t.messages.at(-1)?.turn]?.mode !== 'direct';
+$('#access').onchange = async e => {
   const f = form(), no = editors(f).find(id => !member(id).can_edit), why = !e.target.value ? '' : several(f) ? T.editNoGroup : no ? T.cantEdit(member(no).name) : !f.folder.trim() && f.mode==='parallel' ? T.editFolder : '';
   f.allow = !!e.target.value && !why; e.target.value = f.allow ? '1' : '';
   if (open) memory.set('access-' + open.id, f.allow ? '1' : '0');
   if (why) toast(why); if (why === T.editFolder && !open) { $('#folderRow').hidden = false; $('#folder').focus(); }
   refresh();
+  const t = open, ask = t?.pending?.find(wantsLeave), unfinished = t && (t.status === 'running' || t.pending?.length || t.unfinished?.length);
+  if (why || !unfinished || !switchable(t) || f.mode !== t.setup.mode || f.members.join() !== t.setup.members.join()) return;
+  const edit = f.allow;
+  try {
+    if (ask && edit) return await giveLeave(t, ask, true);
+    await operation(t.id, 'access', { edit }); showAccess(t, edit); toast(edit ? T.accessOn : T.accessOff); await tick();
+  } catch (error) { f.allow = !edit; memory.set('access-' + t.id, edit ? '0' : '1'); refresh(); reportProblem(error); }
 };
 
 // One task
@@ -649,6 +658,24 @@ async function enter() {
   history.replaceState(null, '', '/');
   try { memory.set('key', (await api('open', { ticket: code })).key); } catch { /* tick() explains it */ }
 }
+// What is new in the model lists. It waits until nothing else is open and nobody is typing.
+let newsAt = null, askedOn = '';
+function modelNews() {
+  const news = Object.entries(state.news || {}); if (!news.length || newsAt || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && (document.activeElement.value || document.activeElement.id !== 'text')) return;
+  newsAt = news.map(([id]) => id);
+  const list = rows => rows.slice(0, 8).join(T.comma) + (rows.length > 8 ? ' ' + T.andMore(rows.length - 8) : '');
+  openSheet(T.newsTitle, [...news.map(([id, n]) => el('section', { class: 'newsItem' }, el('b', {}, member(id).name),
+    n.added.length > 0 && el('p', {}, T.newsAdded(list(n.added))), n.gone.length > 0 && el('p', {}, T.newsGone(list(n.gone))),
+    n.efforts.length > 0 && el('p', {}, T.newsEfforts(list(n.efforts.map(x => x.name)))),
+    n.usual && el('p', { class: 'warnline' }, T.newsUsual(n.usual, modelName(id, pair(id)[0]))))),
+    el('div', { class: 'row' }, chipBtn(T.newsPick, () => { closeSheet(); go('usage'); }, 'push'), chipBtn(T.newsOk, closeSheet, 'primary'))]);
+  sheet.addEventListener('close', () => { const members = newsAt; state.news = {}; api('models/seen', { members }).catch(() => {}).finally(() => { newsAt = null; }); }, { once: true });
+}
+// The first time the page is open on a day, the hub reads the model lists. It sends no message to a model.
+function dailyModels() {
+  const today = new Date().toDateString(); if (askedOn === today || !state.unlocked) return;
+  askedOn = today; api('models/daily', {}).catch(() => {});
+}
 async function tick() {
   clearTimeout(timer); let wait = 4000, ok = true;
   try { if (!document.hidden) { await load();
@@ -657,7 +684,7 @@ async function tick() {
       const recent=memory.get('last');
       if(!location.hash && !memory.get('draft-') && recent && tasks.some(t=>t.id===recent))location.hash=recent;
     }
-    await draw(); if (state.running.length) wait = 1200; } }
+    await draw(); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
   catch (e) { ok = false; if (e.status === 401) noKey(); else if ($('#local').classList.contains('on')) toast(e.message); }
   if (!document.hidden) { $('#local').textContent = ok ? T.online : T.offlineShort; $('#local').classList.toggle('on', ok); }
   clearTimeout(timer); timer = setTimeout(tick, wait);

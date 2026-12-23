@@ -396,6 +396,8 @@ async function daily() {
   checkCode('A7 selection with blank lines', "paragraphs('\\n\\na\\n\\nb').length===2 && !paragraphs('').length");
   checkCode('Image links keep a clickable label', "var imageLabels=new Map();answerText('[View original](C:/generated/demo.png)',[{id:'im',name:'demo.png',image:true}],imageLabels)==='demo.png' && imageLabels.get('im')==='View original'");
   checkCode('C5 unrelated paths stay text', "answerText('[x](file:///else.txt)',[{name:'ok.txt'}]).includes('else.txt')");
+  checkCode('A link to a local file shows its name, not the path', "answerText('see [check.py](file:///C:/a/parallel/1/x/check.py#L3), [the test](C:/a/check.py) and [site](https://a.b/c)',[])==='see check.py, the test (check.py) and [site](https://a.b/c)'");
+  checkCode('A request for leave has its own buttons', "var asked=leaveBox({id:'t1',status:'running',setup:{mode:'solo',folder:'C:/p'}},{id:5,turn:1,who:'one',body:[{question:'write calc.py',options:[],permission:'edit'}]});var askedText=JSON.stringify((function walk(n){return n.children?[n.textContent,...n.children.map(walk)]:String(n)})(asked));[T.leaveNo,T.allowEdit,T.stopHere,'write calc.py','C:/p'].every(x=>askedText.includes(x))");
   checkCode('A2 filename in link', "answerText('![x](file:///my%20image.png)',[{name:'my image.png'}])==='my image.png'");
   checkCode('B15 cumulative, excluding deposits', "chartPoints({points:[[1,9],[2,7],[3,10],[4,6]]},true).at(-1)[1]===6");
   checkCode('B15 gaps remain gaps', "chartPoints({points:[[1,9],null,[3,6]]},false)[1]===null");

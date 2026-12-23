@@ -115,7 +115,11 @@ def ask(args):
                                    models={args.id: args.model} if args.model else {}, efforts={args.id: args.effort} if args.effort else {},
                                    **(dict(milestones=True, rounds=args.steps) if args.steps else {})))["id"]
     print("Task", task, file=sys.stderr)
+    told = False
     while (row := call("/api/tasks/" + task))["status"] == "running":
+        if row.get("pending") and not told:
+            told = True
+            print("The assistant has a question. The user answers it on the page", file=sys.stderr)
         time.sleep(1)
     answers = [m for m in row["messages"] if m["role"] == "answer" and m["status"] == "done"]
     if answers:
