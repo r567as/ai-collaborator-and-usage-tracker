@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -667,6 +668,27 @@ class NotifyTest(Case):
         config.write_json("notify.json", {"channels": [dict(name="a", command=["curl", "https://hooks.slack.com/services/T0/B0/x"])]})
         with self.assertRaisesRegex(config.ConfigError, "local/.env"):
             notify.channels()
+
+
+class PortTest(Case):
+    def test_a_port_that_another_program_has(self):
+        with socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen()
+            port = other.getsockname()[1]
+            self.assertRaises(OSError, hub.open_server, port, True)  # The user named this port.
+            first = hub.open_server(port)
+            try:
+                self.assertTrue(port < first.server_port < port + 20)
+                self.assertEqual(json.loads((config.LOCAL / "run.json").read_text("utf8"))["port"], first.server_port)
+                self.assertRaises(lock.Busy, hub.open_server, port)  # Never a second hub with the same data.
+            finally:
+                first.close()
+
+    def test_a_hub_that_runs_already_keeps_its_port(self):
+        with mock.patch("core.server.Server", side_effect=OSError) as tried, mock.patch.object(hub.access, "find", return_value=("x", "y")):
+            self.assertRaises(OSError, hub.open_server, 9000)
+        self.assertEqual(tried.call_count, 1)
 
 
 class ServerTest(Case):

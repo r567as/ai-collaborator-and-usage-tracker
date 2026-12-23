@@ -138,12 +138,24 @@ def show_page(address, ticket):
     return False
 
 
-def start(args):
+def open_server(port, only=False):
+    """The hub on this port, or on one of the next ones if another program has it. only: the user named the port."""
     from core.server import Server
+    for number in range(port, port + 1 if only else min(port + 20, 65536)):
+        try:
+            return Server(number)
+        except OSError as exc:
+            error = exc
+            if number == port and access.find():  # It is this hub that has the port.
+                break
+    raise error
+
+
+def start(args):
     port = args.port or config.settings()["port"]
-    address = f"http://127.0.0.1:{port}"
     try:
-        server = Server(port)
+        server = open_server(port, bool(args.port))
+        address = f"http://127.0.0.1:{server.server_port}"
     except (OSError, lock.Busy) as exc:
         found = access.find()
         if not found:

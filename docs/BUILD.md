@@ -44,7 +44,7 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 
 ## The local API
 
-It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says otherwise. Requests and responses use JSON except for uploads and downloads. Except for `GET /api/health` and `POST /api/open`, each call needs the header `X-AI-Hub` with the key of this run, which is in `local/run.json` and changes at each start. The simplest way in is `python hub.py ask`. In Python, `core.access.find()` returns the address and the key after checking that the hub is the one answering.
+It answers only on `127.0.0.1`, port 8765 unless `local/settings.json` says otherwise. If another program has that port, the hub takes one of the next 19. `local/run.json` holds the port in use. Requests and responses use JSON except for uploads and downloads. Except for `GET /api/health` and `POST /api/open`, each call needs the header `X-AI-Hub` with the key of this run, which is in `local/run.json` and changes at each start. The simplest way in is `python hub.py ask`. In Python, `core.access.find()` returns the address and the key after checking that the hub is the one answering.
 
 The page keeps the last response in memory for each of four requests, `state`, `tasks`, `tasks/<id>` and `tasks/<id>/live`. To check for changes, send its `ETag` in `If-None-Match` with the same URL and key. A `304` has no body. Searches and filtered lists always return the full result.
 
