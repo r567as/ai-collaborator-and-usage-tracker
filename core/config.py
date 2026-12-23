@@ -115,11 +115,19 @@ def env_names(value, what):
     return value
 
 
-def redact(text, *values):
-    for value in (*values, *map(secret, key_names())):
-        if value and len(value) > 7:
+def redactor(*values):
+    """Read the configured keys once for a batch of messages, without caching them across requests."""
+    hidden = sorted((v for v in (*values, *map(secret, key_names())) if v and len(v) > 7), key=len, reverse=True)
+
+    def hide(text):
+        for value in hidden:
             text = text.replace(value, "[hidden]")
-    return SECRET.sub("[hidden]", text)
+        return SECRET.sub("[hidden]", text)
+    return hide
+
+
+def redact(text, *values):
+    return redactor(*values)(text)
 
 
 def _strings(value):

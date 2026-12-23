@@ -90,7 +90,7 @@ class Hub:
             and q.turn=(select max(turn) from messages where task=t.id)) waiting
             from tasks t where removed=0 and status in ('running','needs_you','failed') order by updated desc""")
         news = {m["id"]: found for m in members if (found := models.news(m, lists))}
-        return dict(news=news, jobs=jobs, unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels,
+        return dict(news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels,
                     folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), running=list(self.engine.running),
                     memory=bool(memory["on"] and memory["text"]))
 
@@ -221,6 +221,35 @@ class Hub:
         finally:
             self.checking.release()
         return {k: dict(passed=v[0], message=v[1]) for k, v in out.items()}
+
+
+def display_titles(rows):
+    if rows:
+        hide = config.redactor()
+        for row in rows:
+            row["title"] = hide(row["title"])
+            if row.get("note"):
+                row["note"] = hide(row["note"])
+    return rows
+
+
+def displayed(task):
+    """The page exports these fields to Markdown. Leave the original history intact."""
+    hide = config.redactor()
+    task["title"] = hide(task["title"])
+    for row in [task, *task["messages"], *task["queue"]]:
+        for field in ("text", "error", "note", "issue"):
+            if row.get(field):
+                row[field] = hide(row[field])
+    for q in [*task["asked"], *task["pending"]]:
+        for item in q["body"]:
+            item["question"] = hide(item["question"])
+            item["options"] = [hide(x) for x in item.get("options", [])]
+            if item.get("note"):
+                item["note"] = hide(item["note"])
+        if q.get("reply"):
+            q["reply"] = [hide(x) for x in q["reply"]]
+    return task
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -426,9 +455,9 @@ class Handler(BaseHTTPRequestHandler):
             return 200, dict(sent=not error, error=error)
         if (method,path)==("GET","/api/trash"):
             hub.engine.expire()
-            return 200,[dict(r,until=r["removed"]+engine.KEPT_DAYS*DAY) for r in hub.store.rows("select id,title,removed from tasks where removed!=0 order by removed desc")]
+            return 200,display_titles([dict(r,until=r["removed"]+engine.KEPT_DAYS*DAY) for r in hub.store.rows("select id,title,removed from tasks where removed!=0 order by removed desc")])
         if (method, path) == ("GET", "/api/tasks"):
-            return 200, hub.store.tasks(query.get("q", [""])[0][:100].strip(),query.get("favorite")==["1"])
+            return 200, display_titles(hub.store.tasks(query.get("q", [""])[0][:100].strip(),query.get("favorite")==["1"]))
         if (method, path) == ("POST", "/api/tasks"):
             return 201, dict(id=hub.engine.create(data))
         found = TASK.fullmatch(path)
@@ -455,9 +484,10 @@ class Handler(BaseHTTPRequestHandler):
                 kept = hub.store.changes(key)
                 messages = hub.store.messages(key)
                 files.recover_images(hub.store, key, messages)
-                return 200, dict(task, **turns.details(hub.engine,key), queue=hub.engine.queued(key), messages=messages, files=files.rows(hub.store, key), changes=dict(id=kept["id"], turn=kept["turn"], **copies.summary(kept["body"])) if kept else None,
+                detail = dict(task, **turns.details(hub.engine,key), queue=hub.engine.queued(key), messages=messages, files=files.rows(hub.store, key), changes=dict(id=kept["id"], turn=kept["turn"], **copies.summary(kept["body"])) if kept else None,
                                  notes={k: bool(row) and bool(notes.load(row, k) if k == "card" else notes.show_facts(notes.load(row, k)))
                                         for k in ("card", "facts") for row in [hub.store.note(key, k)]})
+                return 200, displayed(detail)
             if method == "GET" and action == "live":
                 return 200, turns.live(hub.engine, key)
             if action in ("notes", "changes", "validate", "use") and not hub.store.task(key):

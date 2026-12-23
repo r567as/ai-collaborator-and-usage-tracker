@@ -1714,6 +1714,32 @@ class LocalAPI(base.Case):
         self.addCleanup(self.server.close)
         self.addCleanup(self.server.shutdown)
 
+    def test_markdown_export_inputs_hide_keys_in_old_messages_and_questions(self):
+        secret, token = "test-value-for-export", "sk-" + "x" * 24
+        hub = self.server.hub
+        key = hub.engine.create(dict(members=["one"], text="hello " + secret))
+        end = time.time() + 10
+        while key in hub.engine.running and time.time() < end:
+            time.sleep(.02)
+        hub.store.write("update messages set text=? where task=? and who='one'", "answer " + token, key)
+        hub.store.write("insert into questions(task,turn,slot,who,body,reply,at) values(?,?,?,?,?,?,?)",
+                        key, 1, "one:answer:1", "one", json.dumps([dict(question=token, options=[])]),
+                        json.dumps([secret]), time.time())
+        (config.LOCAL / ".env").write_text("TEST_KEY=" + secret, "utf8")
+        status, body, _ = self.call("GET", "/api/tasks/" + key)
+        self.assertEqual(status, 200)
+        result = json.loads(body)
+        self.assertEqual(result["title"], "hello [hidden]")
+        self.assertEqual(result["messages"][-1]["text"], "answer [hidden]")
+        self.assertTrue(result["asked"])
+        self.assertFalse(any(x.encode() in body for x in (secret, token)))
+        self.assertEqual(hub.store.messages(key)[-1]["text"], "answer " + token)
+        hub.store.set_task(key, "failed")
+        for path in ("/api/tasks", "/api/state"):
+            self.assertNotIn(secret.encode(), self.call("GET", path)[1])
+        hub.engine.delete(key)
+        self.assertNotIn(secret.encode(), self.call("GET", "/api/trash")[1])
+
     def test_unchanged_polls_have_no_body_and_still_require_the_key(self):
         hub = self.server.hub
         key = hub.engine.create(dict(members=["one"], text="hello"))
