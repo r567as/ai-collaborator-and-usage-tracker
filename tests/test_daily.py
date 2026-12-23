@@ -1624,6 +1624,25 @@ class LocalAPI(base.Case):
         self.addCleanup(self.server.close)
         self.addCleanup(self.server.shutdown)
 
+    def test_unchanged_polls_have_no_body_and_still_require_the_key(self):
+        hub = self.server.hub
+        key = hub.engine.create(dict(members=["one"], text="hello"))
+        end = time.time() + 10
+        while key in hub.engine.running and time.time() < end:
+            time.sleep(.02)
+        url = "/api/tasks/" + key
+        for path in ("/api/state", "/api/tasks", url + "/live", url):
+            status, body, headers = self.call("GET", path)
+            self.assertEqual(status, 200)
+            self.assertTrue(body and headers.get("ETag"), path)
+            tag = headers["ETag"]
+            self.assertEqual(self.call("GET", path, If_None_Match=tag)[:2], (304, b""))
+            self.assertEqual(self.call("GET", path, If_None_Match=tag, X_AI_Hub=None)[0], 401)
+        hub.store.write("update tasks set title=? where id=?", "changed", key)
+        status, body, headers = self.call("GET", url, If_None_Match=tag)
+        self.assertEqual((status, json.loads(body)["title"]), (200, "changed"))
+        self.assertNotEqual(tag, headers["ETag"])
+
     def test_codex_api_opt_in_and_isolation(self):
         from core import check, models
         source = dict(id="custom_vendor", name="Example", kind="api", style="openai-chat",

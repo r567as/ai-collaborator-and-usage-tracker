@@ -19,11 +19,20 @@ function el(tag, props = {}, ...kids) {
   node.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
   return node;
 }
+// Keep only the latest response of each kind in this window. Never put conversations in browser storage.
+const polls = new Map();
 async function api(path, body) {
   let r;
-  try { r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'X-AI-Hub': memory.get('key') || '', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); } catch { throw Error(T.offline); }
+  const headers = { 'X-AI-Hub': memory.get('key') || '', 'Content-Type': 'application/json' };
+  const kind = path.replace(/^tasks\/[0-9a-f]{12}/, 'task'), last = !body && polls.get(kind);
+  if (last && last.path === path) headers['If-None-Match'] = last.tag;
+  try { r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) }); } catch { throw Error(T.offline); }
+  if (r.status === 304 && last?.path === path) return last.data;
   const data = await r.json();
   if (!r.ok) throw Object.assign(Error(say(data.error) || 'HTTP ' + r.status), { status: r.status, folderCheck:data.folderCheck });
+  const tag = r.headers?.get('ETag');
+  if (tag && !body) polls.set(kind, { path, tag, data });
+  if (body && path.endsWith('/purge')) polls.clear();
   return data;
 }
 let hide;
@@ -626,7 +635,7 @@ async function draw(force) {
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
   if (at === 'task') { next = await api('tasks/' + here); if (mine !== drawing) return; sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]); }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
-  open = next;
+  open = next && { ...next, activity: { ...next.activity } };
   if(at==='task'||at==='')memory.set('last',open?.id||'');
   if ((sign !== shown || force) && !(shown.slice(0, 12) === sign.slice(0, 12) && (busyHere() || next?.status === 'running' && picking()) && !force)) {
     // Measure before the activity bar appears. Scroll after the composer has its new height.

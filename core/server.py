@@ -233,7 +233,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, body, kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf8")
+        tag = None
+        if self.command == "GET" and status == 200 and re.fullmatch(r"/api/(?:state|tasks(?:/[0-9a-f]{12}(?:/live)?)?)", self.path):
+            # Compare the complete response after authentication. A timestamp alone misses live text and questions.
+            tag = '"' + copies.digest(data) + '"'
+            if self.headers.get("If-None-Match") == tag:
+                status = 304
         self.send_response(status)
+        if tag:
+            self.send_header("ETag", tag)
         for name, value in {"Content-Type": kind + "; charset=utf-8", "Content-Length": str(len(data)), "Cache-Control": "no-store",
                             "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                             "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin"}.items():
@@ -241,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
-        if self.command != "HEAD":
+        if self.command != "HEAD" and status != 304:
             self.wfile.write(data)
 
     def allowed(self):
