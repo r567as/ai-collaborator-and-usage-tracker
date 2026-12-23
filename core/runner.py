@@ -236,7 +236,7 @@ def run_cli(member, prompt, folder, access="read", model="", stop=None, timeout=
                 watch.usage(value)
             for key in member["answer_path"].split("."):
                 value = value[int(key)] if isinstance(value, list) else value[key]
-        except (ValueError, KeyError, IndexError, TypeError):
+        except (ValueError, KeyError, IndexError, TypeError, RecursionError):
             raise RunError(f"{member['name']}: no {member['answer_path']} in its JSON answer") from None
         text = value.strip() if isinstance(value, str) else ""
     if not text:
@@ -332,7 +332,7 @@ def call_api(member, prompt, model, timeout, line, effort=""):
             text = message["content"]
         if member.get("_watch"):
             member["_watch"].sources = web_access.sources(message)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         reason = getattr(exc, "reason", None) or type(exc).__name__
         raise RunError(f"{member['name']} could not be reached: {config.redact(str(reason), key)}") from None
     except (KeyError, IndexError, TypeError, AttributeError):

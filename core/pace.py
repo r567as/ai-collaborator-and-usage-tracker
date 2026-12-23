@@ -107,5 +107,5 @@ class Pace:
 
 def more(text, token):
     """Whether an answer ends by asking for another round. Returns (answer without the mark, True or False)."""
-    found = re.search(rf"\s*<more-{token}\s*/>\s*$", text)
+    found = re.search(rf"<more-{token}\s*/>\s*$", text)
     return (text[:found.start()].rstrip(), True) if found else (text, False)

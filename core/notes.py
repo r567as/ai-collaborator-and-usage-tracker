@@ -49,7 +49,7 @@ def read_facts(text):
 
 def split(text, code):
     """Take the notes off the end of an answer. Returns (answer, card, facts)."""
-    block = re.compile(rf"\s*<(handoff|facts)-{code}>((?:(?!<\1-{code}>).)*?)</\1(?:-{code})?>\s*$", re.S)
+    block = re.compile(rf"<(handoff|facts)-{code}>((?:(?!<\1-{code}>).)*?)</\1(?:-{code})?>\s*$", re.S)
     rest, found = text, {}
     for _ in range(2):
         match = block.search(rest)

@@ -67,6 +67,33 @@ end("STAGE REPORT" + (" saved" if "12 hours of work" in (note or "") else "") + 
 
 
 class PaceTest(base.EngineCase):
+    def test_long_runs_of_text_and_spaces_do_not_stall_updates(self):
+        from core import notes
+        word, gap = "x" * 20000, " " * 20000
+        text = "a" + gap + "b"
+        start = time.process_time()
+        self.assertEqual(activity.visible(word + " ", "code", True), word)
+        self.assertEqual(activity.visible("ok " + word, "code", True), "ok")
+        self.assertEqual(pace.more(text, "code"), (text, False))
+        self.assertEqual(notes.split(text, "code"), (text, "", None))
+        self.assertLess(time.process_time() - start, .5)
+        self.assertEqual(pace.more(text + gap + "<more-code/>", "code"), (text, True))
+        self.assertEqual(notes.split(text + gap + "<handoff-code>saved</handoff-code>", "code"),
+                         (text, "saved", None))
+
+    def test_malformed_events_do_not_prevent_the_next_answer(self):
+        watch = activity.Watch()
+        watch.reset(tool="codex")
+        for line in ["[" * 10000 + "]" * 10000, '{"type":"item.completed","item":"bad"}']:
+            watch.feed((line + "\n").encode())
+        watch.feed(b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n')
+        self.assertEqual(watch.result(), "ok")
+
+    def test_invalid_question_blocks_stay_text(self):
+        for value in ("[" * 10000 + "]" * 10000, r'[{"question":"\ud800","permission":"edit"}]'):
+            with self.subTest(length=len(value)):
+                self.assertIsNone(activity.questions(f"answer\n<ask-code>{value}</ask-code>", "code", True))
+
     def setUp(self):
         super().setUp()
         self.actor = Path(self.temp.name) / "actor.py"

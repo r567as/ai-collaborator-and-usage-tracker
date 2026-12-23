@@ -40,11 +40,12 @@ def questions(text, token, permission=False):
                 raise ValueError
             if not all(isinstance(v, str) and 0 < len(v) <= 500 for v in options):
                 raise ValueError
+            (label + "".join(options)).encode("utf8")  # JSON can contain unpaired surrogates.
             result.append(dict(question=label, options=options))
             if permission and q.get("permission") == "edit":
                 return [dict(question=label, options=[], permission="edit")]  # Decided on its own, with the hub's own buttons.
         return result
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, RecursionError):
         return None
 
 
@@ -82,7 +83,7 @@ def repeated(rows, times):
 def visible(text, code, writing=False):
     """Text in progress without the marks for the hub. writing: its last word may still be half a key or half a mark, so it is held back."""
     if writing:
-        text = re.sub(r"[!-~]+$", "", text)
+        text = re.sub(r"(?<![!-~])[!-~]+$", "", text)
     if code:
         text = re.split(rf"<(?:handoff|facts|ask|more|end)-{code}\b", text)[0]
     return config.redact(text).strip()
@@ -249,7 +250,7 @@ class Watch:
     def read(self, line):
         try:
             e = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             return self.print(line)
         if not isinstance(e, dict):
             return
@@ -274,7 +275,7 @@ class Watch:
                 self.session = e.get("thread_id")
                 self.model = str(e.get("model") or self.model)[:120]
             item = e.get("item") or {}
-            if e.get("type") == "item.completed" and item.get("type") == "agent_message":
+            if e.get("type") == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
                 self.answer = item.get("text")
         elif tool == "claude":
             if isinstance(e.get("message"), dict) and e["message"].get("model"):
@@ -283,10 +284,12 @@ class Watch:
                 self.failure = str(e.get("result") or e.get("subtype")) if e.get("is_error") else None
                 self.answer = e.get("result")
                 used = e.get("modelUsage") or {}
-                if len(used) == 1:
+                if isinstance(used, dict) and len(used) == 1:
                     self.model = next(iter(used))
         elif (e.get("event") or e.get("type")) == "result":
             result = e.get("result") or {}
+            if not isinstance(result, dict):
+                return
             self.failure = None if result.get("status") == "SUCCESS" else str(result.get("error"))
             self.answer = result.get("response")
             self.session = result.get("conversation_id") or result.get("session_id") or result.get("id")
@@ -372,7 +375,7 @@ def unpack(watch, tool, text):
     for line in text.splitlines():
         try:
             e = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(e, dict):
             watch.take(tool, e)
