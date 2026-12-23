@@ -238,7 +238,7 @@ function setMode(m) {
   const { members, tuned, rounds, summary, milestones, anonymous, early, draft_only } = f;
   saved[f.mode] = { members:[...members], tuned, rounds, summary, milestones, anonymous, early, draft_only };
   if (f.mode === 'custom') saved.custom.steps = f.steps.map(s => ({...s}));
-  const fresh = { members:members.filter(id => !f.dropped?.includes(id)), rounds:0, summary:'', milestones:false, anonymous:false, early:false, draft_only:false };
+  const fresh = { members:members.filter(id => !f.dropped?.includes(id)), rounds:0, summary:'', milestones:m === 'review', anonymous:false, early:false, draft_only:false };
   Object.assign(f, saved[m] || fresh, { mode:m });
   if (m === 'custom' && f.editFolder && f.editFolder !== f.folder.trim()) for (const s of f.steps || []) s.edit = false; // Its steps were allowed in another folder.
   f.dropped = m === 'compare' && open?.setup.mode === 'compare' ? [...(open.setup.dropped || [])] : [];
@@ -261,7 +261,7 @@ function drawBoard() {
   const f = form(), few = short(f), [a, b] = f.members.map(id => member(id).name);
   board.seats.box.classList.toggle('empty', few); if (!few) board.seats.set({ mode: draftFirst(f) ? 'solo' : f.mode, names: recipients(f).filter(id => !writer(f).includes(id)), rounds: rounds(f) });
   board.heading.textContent = few ? T[f.mode] : { solo: T.chatWith(a), review: draftFirst(f) ? T.chatWith(a) : T.reviewHead(a, b), compare: T.compare, discuss: T.discussHead, parallel: T.parallel, custom: T.custom }[f.mode];
-  board.sub.textContent = few ? T.needTwo : f.mode === 'solo' || draftFirst(f) ? T.onlyTo(a) : T[f.mode + 'Hint'];
+  board.sub.textContent = few ? T.needTwo : f.mode === 'solo' || draftFirst(f) ? T.onlyTo(a) : f.mode === 'review' && f.milestones ? T.reviewSteps(rounds(f)) : T[f.mode + 'Hint'];
   for (const b of board.modes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === f.mode));
   moveSlide(board.modes);
 }
@@ -339,12 +339,12 @@ function drawDock() {
     ...(several(f) && rest.length && f.members.length < 6 && !running ? [el('span', { class: 'chip pick' }, el('select', { id: 'addPerson', 'aria-label': T.join, onchange: e => choose(e.target.value) }, options([['', T.add], ...rest.map(m => [m.id, m.name])], '')))] : []),
     ...(['review', 'compare', 'discuss', 'parallel'].includes(f.mode) && !few ? [el('button', { id: 'optionsButton', type: 'button', class: 'chip soft', 'aria-expanded': String(optionsOpen), 'aria-controls': 'options', onclick: () => { optionsOpen = !optionsOpen; refresh(); } }, icon('sliders'), T[f.mode + 'Set'])] : []));
   $('#options').hidden = !optionsOpen || !['review', 'compare', 'discuss', 'parallel'].includes(f.mode) || few;
-  $('#options').replaceChildren(...[['review','parallel'].includes(f.mode) && el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'milestones', checked: f.milestones, disabled: running, onchange: e => { f.milestones = e.target.checked; f.rounds = 0; refresh(); } }), T.milestones),
+  $('#options').replaceChildren(...[['review','parallel'].includes(f.mode) && el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'milestones', checked: f.milestones, disabled: running, onchange: e => { f.milestones = e.target.checked; f.rounds = 0; f.draft_only = false; refresh(); } }), T.milestones),
     f.milestones ? el('label', {}, el('span', {}, T.limit), el('input', { id: 'limit', type: 'number', min: '1', max: '100', value: rounds(f), disabled: running, onchange: e => { f.rounds = Math.max(1, Math.min(100, Math.round(+e.target.value) || 5)); refresh(); } })) : !['compare','parallel'].includes(f.mode) && el('label', {}, el('span', {}, f.mode === 'review' ? T.reviewRounds : T.rounds), el('select', { id: 'rounds', disabled: running || draftFirst(f), onchange: e => { f.rounds = +e.target.value; refresh(); } }, options((f.mode==='discuss'?[1,2,3,4,5,6,7,8,9,10]:[1,2,3]).map(n => [n, n]), rounds(f)))),
     f.mode==='discuss' && choiceFlag(T.endDiscussionEarly,f,'early',running),
     f.mode==='discuss' && choiceFlag(T.anonymous,f,'anonymous',running),
     f.mode==='discuss' && f.anonymous && el('p',{class:'small'},T.anonHint),
-    f.mode==='review' && !f.milestones && choiceFlag(T.draftOnly,f,'draft_only',running),
+    f.mode==='review' && el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'draftOnly', checked: draftFirst(f), disabled: running, onchange: e => { f.draft_only = e.target.checked; if (f.draft_only && f.milestones) { f.milestones = false; f.rounds = 0; } refresh(); } }), T.draftOnly), // A draft has no rounds, so it turns step by step off.
     several(f) && el('label', {}, el('span', {}, T.summary), el('select', { id: 'summary', disabled: running, onchange: e => { f.summary = e.target.value; refresh(); } }, options([['', T.none], ...(f.summary && !member(f.summary).connected ? [[f.summary, `${member(f.summary).name} (${T.locked})`]] : []), ...all.filter(m=>!f.dropped?.includes(m.id)).map(m => [m.id, m.name])], f.summary))),
     f.milestones && el('p', { class: 'small' }, T.milestonesNote)].filter(Boolean));
   $('#mode').replaceChildren(...options(MODES.map(m => [m, T[m]]), f.mode)); $('#mode').disabled = running;
@@ -659,7 +659,7 @@ function words() { // Everything that changes only with the language
   $('#relay').setAttribute('aria-label', T.relay); $('#lang').textContent = LANGUAGES[lang][1]; $('#lang').title = T.language; $('#lang').setAttribute('aria-label', `${T.language}: ${LANGUAGES[lang][0]}`);
   $('#search').placeholder = T.searchHint; $('#search').setAttribute('aria-label', T.search); $('#folder').placeholder = T.folderHint; $('#text').placeholder = T.placeholder; $('#text').setAttribute('aria-label', T.placeholder);
   $('#mode').setAttribute('aria-label', T.way); $('#access').setAttribute('aria-label', T.access);
-  $('#help').lastElementChild.replaceChildren(el('dl', {}, MODES.map(m => [el('dt', {}, T[m]), el('dd', {}, T[m === 'solo' ? 'soloHint' : m + 'Hint'])])), ...T.helpText.map(t => el('p', {}, t)), el('button', { type: 'button', class: 'link', onclick: () => { $('#help').close(); guide(); } }, T.guideOpen));
+  $('#help').lastElementChild.replaceChildren(el('dl', {}, MODES.map(m => [el('dt', {}, T[m]), el('dd', {}, m === 'review' ? T.reviewSteps(5) : T[m + 'Hint'])])), ...T.helpText.map(t => el('p', {}, t)), el('button', { type: 'button', class: 'link', onclick: () => { $('#help').close(); guide(); } }, T.guideOpen));
 }
 function clock() {
   const chosen=memory.get('zone');

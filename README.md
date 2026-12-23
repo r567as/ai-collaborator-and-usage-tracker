@@ -30,7 +30,7 @@ After that, `python hub.py` opens the hub in its own window. On Windows you can 
 ### What it does
 
 - **Assign:** give one assistant one task.
-- **Do + review:** one does the work, another checks it. It goes back for fixes at most twice, or three times for a serious problem. After that you get a short report and decide. For longer work, they can go step by step, up to a number of rounds you set. Each round gets one fix, and small problems that are still open move to the next round.
+- **Do + review:** one does the work, another checks it. They go one step at a time, for up to five rounds, and a small task takes one. Each round gets one fix, and small problems that are still open move to the next round. The last step gets two fixes, and a serious problem three. After that you get a short report and decide. You can change the limit or turn off **Step by step** under **Review settings**. Then the whole task is reviewed at once.
 - **Compare:** several answer the same question alone, side by side.
 - **Discuss:** they take turns and respond to each other. One can write the conclusion.
 - **Parallel:** one checks the plan, up to three others each work on their own copy of your project, and the first one reviews everything together. You approve all changes at once, or go file by file and approve, turn down or ask for changes. Only approved files go into the project.
@@ -107,7 +107,7 @@ It is a small core of plain Python and JavaScript with no packages to install. A
 ### 能做什么
 
 - **指定一人**：把一个任务交给一个成员。
-- **执行＋复核**：一人执行，另一人检查，最多退回去改两次，严重问题可以改三次。还没改好就给你一份简短报告，由你决定。任务比较长时可以逐步验收，做一步查一步，轮次上限由你定。每轮只退回一次，没改完的小问题留到下一轮。
+- **执行＋复核**：一人执行，另一人检查。默认逐步验收，做一步查一步，最多 5 轮，小任务一轮就能做完。每轮只退回一次，没改完的小问题留到下一轮。最后一步可以改两次，严重问题可以改三次，还没改好就给你一份简短报告，由你决定。轮次上限可以在“复核设置”里改，也可以关掉“逐步验收”，等整个任务做完再一起复核。
 - **对比**：几个成员互不影响，各答一份，并排看。
 - **讨论**：轮流发言、互相回应，可以指定一人写结论。
 - **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动可以一次全部批准，也可以逐个文件批准、打回或要求修改。批准的才会放进项目。
@@ -185,7 +185,7 @@ Python 3.10 이상과, 명령줄이나 API로 쓸 수 있는 AI 도구가 하나
 ### 할 수 있는 일
 
 - **한 명 지정:** 작업 하나를 멤버 한 명에게 맡깁니다.
-- **실행 + 검토:** 한 명이 실행하고 다른 한 명이 확인합니다. 최대 두 번, 심각한 문제는 세 번까지 돌려보냅니다. 그래도 남으면 짧은 보고서를 받고 직접 결정합니다. 긴 작업은 한 단계씩 확인하며 진행할 수 있고, 최대 횟수는 직접 정합니다. 단계별 작업에서는 라운드마다 한 번만 돌려보내고, 남은 작은 문제는 다음 라운드에서 고칩니다.
+- **실행 + 검토:** 한 명이 실행하고 다른 한 명이 확인합니다. 기본으로 한 단계씩 확인하며 최대 5라운드까지 진행하고, 작은 작업은 한 라운드로 끝납니다. 라운드마다 한 번만 돌려보내고, 남은 작은 문제는 다음 라운드에서 고칩니다. 마지막 단계는 두 번, 심각한 문제는 세 번까지 고칩니다. 그래도 남으면 짧은 보고서를 받고 직접 결정합니다. **검토 설정**에서 최대 횟수를 바꾸거나 **단계별 확인**을 끌 수 있습니다. 끄면 작업 전체를 한 번에 검토합니다.
 - **비교:** 여러 멤버가 같은 질문에 따로 답하고, 나란히 볼 수 있습니다.
 - **토론:** 차례로 말하며 서로에게 답합니다. 한 명이 결론을 쓸 수도 있습니다.
 - **병렬 작업:** 한 명이 계획을 먼저 점검하고, 최대 세 명이 각자 프로젝트 복사본에서 동시에 작업합니다. 끝나면 처음 점검한 멤버가 전체를 검토합니다. 변경은 한꺼번에 승인하거나 파일마다 승인, 반려, 수정 요청을 고를 수 있습니다. 승인한 파일만 프로젝트에 들어갑니다.
@@ -261,7 +261,7 @@ Python 3.10 以降と、コマンドラインまたはAPIから使えるAIツー
 ### できること
 
 - **1人に依頼：** 1つのタスクを1人のメンバーに任せます。
-- **実行＋確認：** 1人が実行し、もう1人が確認します。差し戻しは2回まで、重大な問題は3回までです。それでも残れば短い報告が届き、あなたが決めます。長い作業では、1ステップずつ確認しながら進められます。回数の上限は自分で決めます。各回の差し戻しは1度だけで、残った小さな問題は次の回で直します。
+- **実行＋確認：** 1人が実行し、もう1人が確認します。最初の設定では1段階ずつ確認しながら最大5回まで進め、小さなタスクは1回で終わります。各回の差し戻しは1度だけで、残った小さな問題は次の回で直します。最後の段階は2回、重大な問題は3回まで直せます。それでも残れば短い報告が届き、あなたが決めます。**確認の設定**で回数の上限を変えたり、**段階ごとに確認**をオフにしたりできます。オフにすると、タスク全体をまとめて確認します。
 - **比較：** 数人が同じ質問に別々に答え、並べて見られます。
 - **議論：** 順番に発言し、互いに答えます。1人が結論を書くこともできます。
 - **並行作業：** 1人が先に計画を確かめ、最大3人がそれぞれプロジェクトのコピーで同時に作業します。最後に、計画を確かめたメンバーが全体を確認します。変更はまとめて承認するか、ファイルごとに承認、却下、修正依頼を選べます。承認したものだけがプロジェクトに入ります。

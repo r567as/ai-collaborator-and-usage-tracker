@@ -506,7 +506,7 @@ class Engine:
         for turn in range(rounds):
             run.ask(doer, "answer", (
                 f"This task is done step by step. This is round {turn + 1} of at most {rounds}. "
-                + ("Split the task into steps that can each be checked on their own, and say in one short list what they are. Then do only the first one. "
+                + ("Split the task into steps that can each be checked on their own, and say in one short list what they are. A small task is one step. Then do only the first one. "
                    if not turn else "The last review left points open. Fix them first, then do the next step. " if state == "changes" else "Do only the next step. ")
                 + "Say which step you did, how to check it and what is left. " + run.edit_rule()), access=run.access, write=True, step=turn + 1)
             state, verdict = self.settle(run, "This task is done step by step. Check the latest step against the user's task, and any point an earlier round left open. " + run.look(judge),

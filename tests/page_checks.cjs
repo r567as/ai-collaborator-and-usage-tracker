@@ -322,7 +322,7 @@ async function newer() {
   }
   {
     const { run, calls, form, select } = page();
-    run("setMode('review'); form().milestones = true; form().rounds = 0; refresh()");
+    run("setMode('review'); refresh()");
     check('Step by step starts with five rounds', select('#count').textContent.includes('22'), select('#count').textContent);
     await run('sendNow()');
     check('Step by step is sent', calls.at(-1).body.milestones === true && calls.at(-1).body.rounds === 5, calls.at(-1).body);
@@ -624,7 +624,8 @@ async function modeSwitches() {
     check('An early end makes the displayed total a limit', select('#count').textContent==='Up to 9 steps', select('#count').textContent);
     run("setMode('discuss')");
     check('Clicking the current mode keeps its settings',form().rounds===4 && form().summary==='c',form());
-    run("setMode('review');form().draft_only=true;refresh()");
+    run("setMode('review');$('#options').children.flatMap(x=>x.children).find(x=>x.id==='draftOnly').onchange({target:{checked:true}})");
+    check('A draft turns step by step off',!form().milestones && form().draft_only,form());
     check('Deferred review lists just the author',!select('#note').textContent.includes('B, A') && select('#note').textContent.includes('Goes to B') && select('#count').textContent==='1 step',select('#note').textContent);
     run("setMode('parallel'); Object.assign(form(), {milestones:true,rounds:2});refresh()");
     check('Parallel milestones show a maximum',select('#count').textContent==='Up to 5 steps',select('#count').textContent);

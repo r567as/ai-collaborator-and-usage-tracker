@@ -31,6 +31,8 @@ def questions(text, token, permission=False):
         return None
     try:
         data = json.loads(found[1])
+        if data == []:
+            return []  # Some assistants send the block although they have nothing to ask.
         if not isinstance(data, list) or not 1 <= len(data) <= 8:
             raise ValueError
         result = []
@@ -63,7 +65,7 @@ def instruction(token, permission=None):
     """permission: True or "review" if this step may ask for leave to change files, False if it stays read-only, None if it has leave already."""
     return ("\nIf you need input, leave your work in a state that can be picked up later. Summarize progress, findings and next steps. "
             "Only this text returns with the answer. After ten minutes without one the task pauses. "
-            "End with this JSON block on a new line in the user's language. Offer options or [] for free text. Users can always type a reply. "
+            "End with this JSON block on a new line in the user's language. Offer options or [] for free text. Users can always type a reply. Leave the block out if you have no question. "
             "Outside your grant, state the action, target and impact and ask for approval or refusal. "
             + {True: ASK_EDIT, "review": ASK_REVIEW, False: NO_EDIT, None: ""}[permission] +
             "Answers do not expand file access. Do not perform an unauthorized action. "

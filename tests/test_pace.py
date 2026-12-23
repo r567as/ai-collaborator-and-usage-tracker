@@ -89,6 +89,15 @@ class PaceTest(base.EngineCase):
         watch.feed(b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n')
         self.assertEqual(watch.result(), "ok")
 
+    def test_an_empty_question_block_is_not_shown(self):
+        self.connect(base.cli("one"))
+
+        def answer(m, p, *a, **kw):
+            return f"all done\n\n<ask-{re.search(r'<ask-(\w+)>', p)[1]}>[]</ask-{re.search(r'<ask-(\w+)>', p)[1]}>"
+        with mock.patch.object(runner, "run", answer):
+            task, rows = self.go(members=["one"])
+        self.assertEqual((task["status"], rows[-1]["text"]), ("done", "all done"))
+
     def test_invalid_question_blocks_stay_text(self):
         for value in ("[" * 10000 + "]" * 10000, r'[{"question":"\ud800","permission":"edit"}]'):
             with self.subTest(length=len(value)):

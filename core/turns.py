@@ -498,6 +498,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             again = (first or second) and not hand_in
             q = activity.questions(text, token, offer)
             if not q:
+                if q == []:
+                    text = text[:text.rindex(f"<ask-{token}>")].rstrip()
                 break
             # Kept right away, so nothing is lost if the answer comes tomorrow or the hub closes.
             saved = config.redact(text[:text.rindex(f"<ask-{token}>")].strip())
