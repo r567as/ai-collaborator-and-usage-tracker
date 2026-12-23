@@ -527,7 +527,7 @@ class Daily(base.EngineCase):
     def editor(name):
         return base.cli(name,access=dict(read=["ok"],edit=["ok"]))
 
-    def leave(self, grant, wait=60, **more):
+    def leave(self, grant, wait=60, note="use tabs", **more):
         """Start a read-only task whose doer asks for leave, and press one of the two buttons."""
         from core import turns
         calls=[]
@@ -557,7 +557,7 @@ class Daily(base.EngineCase):
                 # Words alone, or an answer without a button, never widen the access.
                 self.assertRaises(engine.Refused,turns.answer,self.engine,key,dict(id=q["id"],answers=["Yes, go ahead and change files"]))
                 self.assertFalse(self.store.task(key)["setup"]["edit"])
-                turns.answer(self.engine,key,dict(id=q["id"],answers=["use tabs"],grant=grant))
+                turns.answer(self.engine,key,dict(id=q["id"],answers=[note],grant=grant))
             end=time.time()+15
             while key in self.engine.running and time.time()<end: time.sleep(.02)
         return key,calls
@@ -581,6 +581,19 @@ class Daily(base.EngineCase):
         self.assertEqual(sum('"permission":"edit"' in c[2] for c in calls),1)
         self.assertIn(engine.READ_REVIEW,calls[-1][2])
         self.assertFalse(self.store.task(key)["setup"]["edit"] or (self.project/"calc.py").exists())
+
+    def test_permission_note_sent_once_in_original_language(self):
+        from core import turns
+        self.connect(self.editor("one"))
+        note = '只看 "calc.py"\n保留缩进'
+        for grant in (True, False):
+            with self.subTest(grant=grant):
+                key, calls = self.leave(grant, note=note)
+                prompt = calls[1][2]
+                self.assertEqual(prompt.count("保留缩进"), 1)
+                reply, = json.loads(prompt.split("User answered: ")[1].splitlines()[0])
+                self.assertEqual(reply, (turns.YES if grant else turns.NO) + " The user added: " + note)
+                self.assertEqual(turns.asked(self.store, key)[0]["body"][0]["note"], note)
 
     def metered_answers(self, reports, grant=None):
         """One message, one fresh model invocation per answer to a question."""

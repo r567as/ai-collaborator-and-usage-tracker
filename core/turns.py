@@ -442,9 +442,16 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             token = secrets.token_hex(8)
             watch.code, follow = token, ""
             for q in store.rows("select * from questions where task=? and turn=? and slot=? and reply is not null order by id",run.key,run.turn,slot):
-                if json.loads(q["body"])[0].get("granted") and (q["who"] != name or access != "edit" and role != "preflight"):
+                questions = json.loads(q["body"])
+                first = questions[0]
+                if first.get("granted") and (q["who"] != name or access != "edit" and role != "preflight"):
                     continue
-                follow += "\nQuestions: " + q["body"] + "\nUser answered: " + q["reply"]
+                answers = json.loads(q["reply"])
+                # The page keeps a separate note. The reply already includes it after the decision.
+                if first.get("permission") and first.get("note") and answers[0].endswith(" The user added: " + first["note"]):
+                    del first["note"]
+                follow += "\nQuestions: " + json.dumps(questions, ensure_ascii=False)
+                follow += "\nUser answered: " + json.dumps(answers, ensure_ascii=False)
             if follow and saved:
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
             offer = may_ask(run, current, role, access, slot)
@@ -457,8 +464,6 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                           "images, for this task. Use your file or image reader directly, even in read-only mode. "
                           "Do not ask for permission to view them. If a reader fails, report the actual error. "
                           "This does not authorize changing the uploads or sending them to another service.")
-            if cli and plan["folder"]:
-                extra += "\nReading the current project folder for this task is already authorized."
             if old and not saved:
                 extra += follow_up(old[-1], loops)
             if plan.get("early") and role == "answer":

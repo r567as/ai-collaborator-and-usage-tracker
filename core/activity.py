@@ -61,10 +61,10 @@ NO_EDIT = "This step stays read-only, and an answer can't change that. So don't 
 
 def instruction(token, permission=None):
     """permission: True or "review" if this step may ask for leave to change files, False if it stays read-only, None if it has leave already."""
-    return ("\nIf you need user input, first leave your work in a state that can be picked up later. Then write what is done, what you found and what is left, "
-            "because the hub keeps only this text and gives it back to you with the answer. If no answer comes within ten minutes, the task pauses there. "
-            "After that, stop with this block on a new line, with JSON in the user's language. "
-            "Use [] for free text. The user can pick an option or answer in their own words. For an action outside the grant, describe the action, target and impact and ask for approval or refusal. "
+    return ("\nIf you need input, leave your work in a state that can be picked up later. Summarize progress, findings and next steps. "
+            "Only this text returns with the answer. After ten minutes without one the task pauses. "
+            "End with this JSON block on a new line in the user's language. Offer options or [] for free text. Users can always type a reply. "
+            "Outside your grant, state the action, target and impact and ask for approval or refusal. "
             + {True: ASK_EDIT, "review": ASK_REVIEW, False: NO_EDIT, None: ""}[permission] +
             "Answers do not expand file access. Do not perform an unauthorized action. "
             f'\n<ask-{token}>[{{"question":"...","options":[]}}]</ask-{token}>')

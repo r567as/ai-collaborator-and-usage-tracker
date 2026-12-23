@@ -258,10 +258,10 @@ def revise(run):
         refused, agreed = run.setup.get("refused",[]), run.setup.get("agreed",[])
         rule = ""
         if run.setup.get("notes"):
-            rule = ("The user looked through the proposed changes and wants some files changed. The message names each file and says what to change. "
-                    "The current folder is a copy of the project with the proposed changes in it. Change only what the user asks for, and other files only if they need it to keep working. ")
+            rule = ("This project copy contains the selected changes. Apply the user's edits to the named files. "
+                    "Touch other files only if needed to keep them working. For simple edits, combine checks, editing and verification in one tool call when safe. ")
             if refused:
-                rule += "The user turned down the changes to these files, so they aren't in the copy. Leave the files as they are: " + ", ".join(refused) + ". "
+                rule += "Rejected changes are excluded. Leave the files as they are: " + ", ".join(refused) + ". "
         run.ask(who,"answer",rule+run.edit_rule(),access="edit",folder=str(work.people[who]))
         updated = work.changes(run.turn)
         for r in updated["files"]:  # What came back as it was keeps its author, and the user's yes.
