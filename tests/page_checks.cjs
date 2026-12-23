@@ -373,7 +373,7 @@ async function newer() {
     await run(`yes = true; approveAll(${t})`);
     check('Approving everything takes every file of the round', Object.keys(uses()[0].body.picks).join() === 'constructor,ok.txt,half.txt,long.txt' && uses()[0].body.id === 3, uses());
     const card = run(`changesCard(${t})`).textContent;
-    check('The card has both ways and no button that ends the task without the files', card.includes(run('T.approveAll')) && card.includes(run('T.changesOpen')) && run('T.filesDone') === undefined, card);
+    check('The card has both ways and no button that ends the task without the files', card.indexOf(run('T.changesOpen')) >= 0 && card.indexOf(run('T.approveAll')) > card.indexOf(run('T.changesOpen')) && run('T.filesDone') === undefined, card);
     check('A changed line that looks like a header is shown', run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new\\n\\\\ Line endings').children.length") === 4 , run("diffView('@@ -1 +1 @@\\n--- old\\n+++ new').textContent"));
   }
   {

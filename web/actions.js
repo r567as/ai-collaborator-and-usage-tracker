@@ -287,7 +287,7 @@ function changesCard(t) {
   const only = t.status === 'needs_you' && !pack.waiting && !pack.rejected && pack.used < pack.files && !t.outcome && !t.pending?.length && !stuckCard(t) && pack.turn === t.messages.at(-1)?.turn; // Only deletions are left.
   const todo = t.status !== 'running' && (pack.waiting > 0 || only);
   return el('div', { class: 'card row' }, el('b', {}, T.changesHead), pack.waiting > 0 && el('span', { class: 'tag warn' }, T.toReview(pack.waiting)), pack.used > 0 && el('span', { class: 'tag ok' }, T.usedNow(pack.used)), pack.rejected > 0 && el('span', { class: 'tag' }, T.turnedDown(pack.rejected)),
-    el('div', { class: 'row push' }, todo && el('button', { type: 'button', class: 'approveAll', onclick: act(() => approveAll(t)) }, T.approveAll), el('button', { type: 'button', class: todo ? 'primary' : '', onclick: act(() => reviewChanges(t.id)) }, todo ? T.changesOpen : T.changesSeen)));
+    el('div', { class: 'row push' }, el('button', { type: 'button', onclick: act(() => reviewChanges(t.id)) }, todo ? T.changesOpen : T.changesSeen), todo && el('button', { type: 'button', class: 'primary approveAll', onclick: act(() => approveAll(t)) }, T.approveAll)));
 }
 function tasksBar() {
   const others = (state.jobs || []).filter(t=>t.id!==key());
