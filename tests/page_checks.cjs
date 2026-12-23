@@ -132,6 +132,18 @@ async function controls() {
   }
   {
     const { run, form, go, transport, calls } = page();
+    transport.reply = async () => ({id:taskId,title:'Temporary task',status:'done',updated:10,setup,messages:[]});
+    await go(taskId);
+    await run(`$('#text').value='unsent'; $('#text').oninput({target:$('#text')});
+      api=async()=>{throw Object.assign(Error('No such task'), {status:404})};
+      draw().catch(()=>{})`);
+    check('A deleted task closes in the other window',run("location.hash===''"),run('location.hash'));
+    await go('');
+    check('A deleted task never contributes its draft to a new one',
+      run(`!$('#text').value && $('#send').disabled && drafts['${taskId}']==='unsent'`),form());
+  }
+  {
+    const { run, form, go, transport, calls } = page();
     let edit = true;
     transport.reply = async () => ({id:taskId,title:'Access',status:'done',updated:10,setup:{...setup,mode:'solo',members:['a'],folder:'project',edit},messages:[]});
     await go(taskId);

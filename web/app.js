@@ -634,7 +634,18 @@ let folding = 0; addEventListener('resize', () => { clearTimeout(folding); foldi
 async function draw(force) {
   const mine = ++drawing, at = where(), here = location.hash.slice(1);
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
-  if (at === 'task') { next = await api('tasks/' + here); if (mine !== drawing) return; sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]); }
+  if (at === 'task') {
+    try { next = await api('tasks/' + here); }
+    catch (error) {
+      if (mine !== drawing || location.hash.slice(1) !== here) return;
+      if (error.status !== 404) throw error;
+      // Another window removed this task. Leave its draft with it in case it is restored.
+      polls.clear(); confirmed.delete(here); delete forms[here]; delete modeChoices[here];
+      toast(error.message); go(''); return;
+    }
+    if (mine !== drawing) return;
+    sign = here + next.status + next.updated + next.messages.map(m => m.id + m.status).join() + JSON.stringify([next.changes,next.pending,next.activity,next.stats,next.favorite,next.layouts,next.setup?.dropped,next.files?.map(f=>f.id),next.status==="running" && Math.floor(Date.now()/1000)]);
+  }
   else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
   if (next && forms[here]) {
     const f = forms[here];
