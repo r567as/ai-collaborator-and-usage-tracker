@@ -214,16 +214,23 @@ function trackCards(q, data) {
     const main = plan && rows.find(r => r.state !== 'gone' && isLong(r));
     // The time of the last reading is at the top of the page. A card repeats it only if its own is older.
     const notes = [seen > 0 && (!data.live || data.last - seen > 120) && T.lastRead(when(seen)), rows.some(r => r.used?.partial) && T.partialShort].filter(Boolean).join(' · ');
-    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : plan ? badge(mood) : data.live && walletMood(mood, rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
+    const card = el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : plan ? badge(mood) : data.live && walletMood(mood, rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
       main && el('small', { class: 'part' }, T.limitOf(say(main.name))), // Also on a card with one limit, so the cards next to each other line up.
       main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
       (notes || main) && el('small', { class: 'gapLine', title: notes ? T.partial : '' }, notes), // Its line stays free, so the cards next to each other line up.
       plan && el('small', { class: 'part' }, data.live ? T.leftNow : T.leftEnd),
       rows.map(r => plan ? limitRow(r, data.live, main) : balanceRow(r, data.live)));
+    card.wallet = !plan;
+    return card;
   }).filter(Boolean);
   if (!cards.length) cards.push(el('section', { class: 'card edge off' }, el('div', { class: 'row' }, face(m), el('h2', {}, m.name), data.live && el('span', { class: 'push' }, formIssue(q.id))), q.error && el('p', { class: 'error' }, say(q.error)), el('p', { class: 'small' }, reasonFor(q) || (q.error ? '' : T.noReadings))));
   for (const c of cards) if (m.color) c.style.setProperty('--fg', m.color);
   return cards;
+}
+// Plans first. Balances have less to show, so they get a row of their own.
+function cardRows(data) {
+  const cards = [...data.members].sort((x, y) => !x.rows.length - !y.rows.length).flatMap(q => quotaGroups(q).flatMap(group => trackCards(group, data)));
+  return [cards.filter(c => !c.wallet), cards.filter(c => c.wallet)].filter(x => x.length).map(x => el('div', { class: 'cards' }, x));
 }
 async function saveCsv() {
   const [a, b] = span(), { csv } = await api(`quota.csv?from=${a}&to=${b}${accountQuery()}`), url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), link = el('a', { href: url, download: `usage-${localInput(a).slice(0, 10)}.csv` });
@@ -244,7 +251,7 @@ async function track() {
       el('small', { title: T.coverageWhy }, T.coverageText(dur(cover.open), percent(cover.share), cover.count, cover.failed, percent(cover.count ? cover.failed / cover.count : 0))),
       el('span', { class: 'push' }, button('sync', T.refreshUsage, refreshUsage, 'soft')),
       el('details', {}, el('summary', {}, T.trackSet), el('div', { class: 'fields' }, el('label', {}, el('span', {}, T.every), el('input',{type:'number',min:5,max:240,step:1,value:set.quota_minutes,onchange:change('quota_minutes')})), el('label', {}, el('span', {}, T.lowAt), pick('quota_low', [5, 10, 20, 30, 50], v => v + '%')), el('label', {}, el('span', {}, T.basis), pick('quota_basis', [0, 24, 72], v => T.basisNames[v] || dur(v * 3600))))))),
-    data.members.length ? el('div', { class: 'cards' }, [...data.members].sort((x, y) => !x.rows.length - !y.rows.length).flatMap(q => quotaGroups(q).flatMap(group=>trackCards(group,data)))) : el('p', { class: 'lead' }, T.usageEmpty),
+    data.members.length ? cardRows(data) : el('p', { class: 'lead' }, T.usageEmpty),
     charts.length > 0 && overview(data,charts),
     readingsCard(data));
 }
