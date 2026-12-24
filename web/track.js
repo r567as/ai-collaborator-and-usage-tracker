@@ -194,9 +194,9 @@ const isLong = r => !r.length || r.length >= DAY, usedText = u => u ? num(u.used
 const colon = () => tight() ? '：' : ': ', alarming = mood => ['danger', 'critical', 'empty'].includes(mood);
 // The usage page has the bars. This one shows what was used and when it runs out.
 function limitRow(r, live, main) {
-  if (r.state === 'gone') return el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), !r.empty && el('span', { class: 'big' }, '∞')), el('small', {}, r.empty ? T.goneEmpty : T.goneLimit));
+  if (r.state === 'gone') return el('div', { class: 'window limit' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), !r.empty && el('span', { class: 'big' }, '∞')), el('small', {}, r.empty ? T.goneEmpty : T.goneLimit));
   const due = r.resets_at && stampOf(r.resets_at), over = due && r.runs_out && r.runs_out < due, used = T.usedRange(rangeName()) + colon() + usedText(r.used);
-  return el('div', { class: 'window' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', { class: 'big' + (live && alarming(r.mood) ? ' low' : '') }, num(r.value) + '%')),
+  return el('div', { class: 'window limit' }, el('div', { class: 'row top' }, el('b', {}, say(r.name)), el('span', { class: 'big' + (live && alarming(r.mood) ? ' low' : '') }, num(r.value) + '%')),
     live && el('small', {}, r.resets_at ? resets(r) : T.noReset),
     live && r.runs_out && el('small', { class: over ? 'strong' : '' }, over ? MOOD[r.mood] + ' ' : '', [T.runsAt(when(r.runs_out)), due && (over ? T.early(dur(due - r.runs_out)) : T.late), r.rough && T.rough].filter(Boolean).join(' · ')),
     r !== main && el('small', {}, isLong(r) ? `${used} · ${T.period}${colon()}${num(r.period)}%` : used),
@@ -215,21 +215,13 @@ function trackCards(q, data) {
     return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
       main && rows.length > 1 && el('small', { class: 'part' }, T.limitOf(say(main.name))),
       main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
-      notes && el('small', { title: T.partial }, notes),
+      (notes || main) && el('small', { class: 'gapLine', title: notes ? T.partial : '' }, notes), // Its line stays free, so the cards next to each other line up.
       plan && el('small', { class: 'part' }, data.live ? T.leftNow : T.leftEnd),
       rows.map(r => plan ? limitRow(r, data.live, main) : balanceRow(r, data.live)));
   }).filter(Boolean);
   if (!cards.length) cards.push(el('section', { class: 'card edge off' }, el('div', { class: 'row' }, face(m), el('h2', {}, m.name), data.live && el('span', { class: 'push' }, formIssue(q.id))), q.error && el('p', { class: 'error' }, say(q.error)), el('p', { class: 'small' }, reasonFor(q) || (q.error ? '' : T.noReadings))));
   for (const c of cards) if (m.color) c.style.setProperty('--fg', m.color);
   return cards;
-}
-const seriesName = key => { const i = key.indexOf('/'); return `${member(key.slice(0, i)).name} · ${say(key.slice(i + 1))}`; };
-function trackTable(rows, members) {
-  const kinds = new Map(members.flatMap(q => q.rows.map(r => [`${q.id}/${r.name}`, r]))), names = [...kinds.keys()].filter(k => rows.some(r => k in r.values)), text = (k, v) => kinds.get(k).kind === 'percent' ? num(v) + '%' : money(v);
-  if (!rows.length) return el('p', { class: 'small' }, T.noReadings);
-  return el('div', { class: 'sheet', tabindex: '0' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, T.time), el('th', {}, T.status), names.map(k => el('th', {}, seriesName(k))))),
-    el('tbody', {}, rows.map(r => { const bad = Object.entries(r.errors); return el('tr', {}, el('td', {}, when(r.at)), el('td', { class: bad.length ? 'error' : '', title: bad.map(([id, e]) => `${member(id).name}: ${say(e)}`).join('\n') }, bad.length ? T.failedFor(bad.map(([id]) => member(id).name).join(T.comma)) : T.sources[r.source] || '—'),
-      names.map(k => { const v = r.values[k]; return el('td', {}, v ? [text(k, v[0]), v[1] ? el('small', {}, ` ${v[1] > 0 ? '+' : '−'}${text(k, Math.abs(v[1]))}`) : null] : '—'); })); }))));
 }
 async function saveCsv() {
   const [a, b] = span(), { csv } = await api(`quota.csv?from=${a}&to=${b}${accountQuery()}`), url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), link = el('a', { href: url, download: `usage-${localInput(a).slice(0, 10)}.csv` });
@@ -251,7 +243,7 @@ async function track() {
       el('details', {}, el('summary', {}, T.trackSet), el('div', { class: 'fields' }, el('label', {}, el('span', {}, T.every), el('input',{type:'number',min:5,max:240,step:1,value:set.quota_minutes,onchange:change('quota_minutes')})), el('label', {}, el('span', {}, T.lowAt), pick('quota_low', [5, 10, 20, 30, 50], v => v + '%')), el('label', {}, el('span', {}, T.basis), pick('quota_basis', [0, 24, 72], v => T.basisNames[v] || dur(v * 3600))))))),
     data.members.length ? el('div', { class: 'cards' }, [...data.members].sort((x, y) => !x.rows.length - !y.rows.length).flatMap(q => quotaGroups(q).flatMap(group=>trackCards(group,data)))) : el('p', { class: 'lead' }, T.usageEmpty),
     charts.length > 0 && overview(data,charts),
-    el('section', { class: 'card' }, el('div', { class: 'row top' }, el('h2', {}, T.tableHead), el('button', { type: 'button', onclick: act(saveCsv) }, T.csv)), pagedTable(data)));
+    readingsCard(data));
 }
 
 const viewing={}, accountQuery=()=> '&accounts='+encodeURIComponent(JSON.stringify(viewing));
@@ -323,8 +315,11 @@ async function askUsage() {
   const {member:who,at}=claimed;claimed=null;
   if(now(who)===at)usageQuestion(who,state.changes);
 }
-let showReading=()=>{}, quotaFilter=0, cumulative=false;
-const hiddenLines=new Set();
+// The charts and the table below them. One look for all of them: a color for each assistant, a dash for short limits.
+let showReading=()=>{}, drawTable=()=>{}, quotaFilter=7*DAY, cumulative=false, dailyOverview=false;
+const hiddenLines=new Set(), plots=new Set();
+const PALETTE=['#168779','#5777ea','#de772b','#a35bd2','#cf4773','#679444'];
+const FRAME={h:356,l:52,r:20,t:22,b:31};
 function chartPoints(row,cashDown,table,id) {
   if(cashDown && table?.length) {
     const exact=new Map();
@@ -344,126 +339,274 @@ function chartPoints(row,cashDown,table,id) {
     last=p[1];return [p[0],cashDown?used:p[1]];
   });
 }
-let dailyOverview=false;
-function dayBars(series,unit,data) {
-  const days=[...new Set(series.flatMap(s=>Object.keys(s.row.days||{})))].sort();
-  if(!days.length)return el('p',{},T.noReadings);
-  const max=Math.max(.0001,...series.flatMap(s=>Object.values(s.row.days||{})));
-  const graph=svg('svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none'});
-  const detail=el('small',{class:'chartDetail'}),width=1000/days.length,step=width*.86/series.length;
-  for(const tick of [0,.25,.5,.75,1])graph.append(svg('line',{class:'rule',x1:0,x2:1000,y1:194-188*tick,y2:194-188*tick}));
-  days.forEach((date,i)=>series.forEach((s,j)=>{
-    const amount=s.row.days?.[date];
-    if(amount==null)return;
-    const height=188*amount/max;
-    const bar=svg('rect',{x:width*(i+.07)+step*(j+.05),y:194-height,width:step*.9,height:Math.max(height,1),fill:s.color});
-    const label=[s.label,date,num(amount)+' '+unit].join(' · ');
-    const title=svg('title',{});title.textContent=label;bar.append(title);
-    bar.onpointerenter=()=>{detail.textContent=label;};
-    bar.onclick=()=>{
-      const reading=data.table.find(r=>r.values[s.id] && localInput(r.at).slice(0,10)===date);
-      if(reading)showReading(reading.at);
-    };
-    graph.append(bar);
-  }));
-  return el('div',{},el('div',{class:'chart overview byDay'},graph),
-    el('div',{class:'ends small'},el('span',{},days[0]),el('span',{},'0 – '+num(max)+' '+unit),el('span',{},days.length>1?days.at(-1):'')),detail);
-}
-function overview(data,charts) {
-  const box=el('div',{class:'overviewGroup'}), palette=['#168779','#5777ea','#de772b','#a35bd2','#cf4773','#679444'];
-  const places={}, colors=new Map(charts.map(([q,r])=>{const u=r.kind==='percent'?'%':r.unit;places[u]=(places[u]??-1)+1;return [r,palette[places[u]%palette.length]];}));
-  function draw() {
-    const groups=new Map();
-    for(const [member,row] of charts) {
-      const unit=row.kind==='percent'?'%':row.unit;
-      if(unit==='%' && quotaFilter && row.length!==quotaFilter) continue;
-      if(!groups.has(unit))groups.set(unit,[]);
-      groups.get(unit).push({member,row,label:member.name+' · '+say(row.name),id:member.id+'/'+row.name});
-    }
-    box.replaceChildren();
-    for(const [unit,rows] of groups) {
-      const cash=unit!=='%',series=rows.map(r=>({...r,color:colors.get(r.row),points:chartPoints(r.row,cash&&cumulative,data.table,r.id)}));
-      const visible=series.filter(s=>!hiddenLines.has(s.id));
-      const max=cash?visible.reduce((a,s)=>Math.max(a,...s.points.filter(Boolean).map(p=>p[1])),0)||1:100;
-      const area=svg('svg',{viewBox:'0 0 1000 200',preserveAspectRatio:'none'}), graph=el('div',{class:'chart overview'},area);
-      const x=t=>Math.max(0,(t-data.since)/Math.max(1,data.until-data.since)*1000),y=v=>194-v/max*188;
-      const legend=el('div',{class:'tools'},series.map(s=>{
-        const tag=chipBtn(s.label,()=>{if(hiddenLines.has(s.id))hiddenLines.delete(s.id);else hiddenLines.add(s.id);draw();});
-        tag.style.setProperty('--mark',s.color);tag.classList.add('legend');tag.setAttribute('aria-pressed',String(!hiddenLines.has(s.id)));return tag;
-      }));
-      if(dailyOverview) {
-        box.append(el('h3',{},T.daily+' · '+unit), legend, dayBars(visible,unit,data));
-        continue;
-      }
-      for(const tick of [0,.25,.5,.75,1]) area.append(svg('line',{class:'rule',x1:0,x2:1000,y1:y(tick*max),y2:y(tick*max)}));
-      for(const s of visible){
-        let d='',on=false;
-        for(const p of s.points) {
-          if(!p){on=false;continue;}
-          d+=on?'H'+x(p[0])+'V'+y(p[1]):'M'+x(p[0])+' '+y(p[1])+'h.1';on=true;
-        }
-        area.append(svg('path',{d,stroke:s.color,fill:'none','stroke-width':2,'vector-effect':'non-scaling-stroke'}));
-        const points=s.points.filter(p=>p && p[0]>=data.since);
-        for(let i=0;i<points.length;i++) {
-          if(i!==points.length-1 && i%Math.ceil(points.length/100))continue;
-          const [at,v]=points[i],dot=svg('circle',{cx:x(at),cy:y(v),r:points.length<30?3:2,fill:s.color});
-          dot.onclick=e=>{e.stopPropagation();showReading(at);};
-          area.append(dot);
-        }
-      }
-      const events=(data.events||[]).filter(e=>!e.member||visible.some(s=>s.member.id===e.member&&(!e.name||s.row.name===e.name)));
-      for(const e of events) {
-        const line=svg('line',{x1:x(e.at),x2:x(e.at),y1:0,y2:200,stroke:({reset:'#168779',suspected:'#dc8b28',failed:'#c34c44',off:'#9d70c6'})[e.reason]||'#879491','stroke-dasharray':e.reason==='reset'?'0':'5 5','stroke-width':2});
-        const title=svg('title',{});title.textContent=T[e.reason+'Mark']+' · '+when(e.at);line.append(title);area.append(line);
-      }
-      const detail=el('small',{class:'chartDetail'});
-      function nearest(e) {
-        const rect=area.getBoundingClientRect(), pos=(e.clientX-rect.left)/rect.width*1000,level=(e.clientY-rect.top)/rect.height*200;
-        let best=null,score=Infinity;
-        for(const s of visible) for(const p of s.points) if(p) {
-          const delta=Math.abs(x(p[0])-pos)+Math.abs(y(p[1])-level)*.35;
-          if(delta<score){score=delta;best={s,p};}
-        }
-        return best;
-      }
-      graph.onpointermove=e=>{const hit=nearest(e);if(hit)detail.textContent=[hit.s.label,when(hit.p[0]),num(hit.p[1])+' '+unit].join(' · ');};
-      graph.onclick=e=>{const hit=nearest(e);if(hit)showReading(hit.p[0]);};
-      box.append(el('h3',{},cash?(cumulative?T.decline:T.cash)+' · '+unit:T.overview+' · %'),legend,graph,
-        el('div',{class:'ends small'},el('span',{},when(data.since)),el('span',{},'0 – '+num(max)+' '+unit),el('span',{},when(data.until))),detail,
-        el('div',{class:'tools'},[...new Set(events.map(e=>e.reason))].map(reason=>chipBtn(T[reason+'Mark']+' × '+events.filter(e=>e.reason===reason).length,()=>{
-          const matches=events.filter(e=>e.reason===reason);openSheet(T[reason+'Mark'],matches.map(e=>chipBtn((e.member?member(e.member).name+' · ':'')+when(e.at),()=>{closeSheet();showReading(e.at);})));
-        }))));
-    }
-    if(!groups.size)box.append(el('p',{},T.noReadings));
-    else if(!dailyOverview)box.append(el('small',{},T.gapNote));
+// Limits of one assistant share its color. A second pool, such as the other models of Antigravity, gets a lighter one.
+function lineColors(charts) {
+  const seen=new Map(), order=new Map(), colors=new Map();
+  for(const [q,r] of charts) {
+    if(!order.has(q.id))order.set(q.id,order.size);
+    const key=q.id+'/'+r.kind+'/'+(r.length||r.unit||''), nth=seen.get(key)||0; seen.set(key,nth+1);
+    const base=`color-mix(in srgb,${member(q.id).color||PALETTE[order.get(q.id)%PALETTE.length]} var(--chart-keep),#fff)`;
+    colors.set(r,nth?`color-mix(in srgb,${base} ${Math.max(35,60-nth*12)}%,var(--chart-far))`:base);
   }
-  const filters=el('select',{onchange:e=>{quotaFilter=+e.target.value;draw();}},options([[0,T.allWindows],[7*DAY,T.weeklyOnly],[18000,T.shortOnly]],quotaFilter));
-  const balances=el('select',{onchange:e=>{cumulative=e.target.value==='1';draw();}},options([['0',T.cash],['1',T.decline]],+cumulative));
-  const mode=chipBtn(dailyOverview?T.trend:T.daily,()=>{
-    dailyOverview=!dailyOverview;
-    balances.hidden=dailyOverview;
-    mode.textContent=dailyOverview?T.trend:T.daily;
-    draw();
+  return colors;
+}
+const barColor=s=>dailyOverview&&!quotaFilter&&s.unit==='%'&&s.row.length&&s.row.length<7*DAY?`color-mix(in srgb,${s.color} 50%,var(--card))`:s.color; // Short limits are lighter, as they have no dash here
+const dashOf=s=>s.row.kind!=='percent'||!s.row.length||s.row.length>=7*DAY?'':s.row.length===18000?'6 4':'1.5 4';
+function pieces(points) { // The parts of a line between two gaps
+  const out=[[]];
+  for(const p of points) if(p)out.at(-1).push(p); else if(out.at(-1).length)out.push([]);
+  return out.filter(x=>x.length);
+}
+function readAt(parts,t) { // The value that was known at a moment, or nothing inside a gap
+  for(const part of parts) if(part[0][0]<=t && t<=part.at(-1)[0]) return part.findLast(p=>p[0]<=t);
+  return null;
+}
+function closedTimes(series) { // Where no visible line goes on
+  const spans=series.flatMap(s=>s.parts.map(p=>[p[0][0],p.at(-1)[0]])).sort((a,b)=>a[0]-b[0]), out=[];
+  let end=null;
+  for(const [a,b] of spans) { if(end!=null && a>end)out.push([end,a]); end=Math.max(end??b,b); }
+  return out;
+}
+const textAt=(x,y,anchor,words,cls='')=>{const n=svg('text',{x:x.toFixed(1),y:y.toFixed(1),'text-anchor':anchor,class:cls});n.textContent=words;return n;};
+const dayName=date=>new Date(date+'T12:00').toLocaleDateString(LOCALE[lang],{month:'numeric',day:'numeric'});
+const axisTime=(t,span)=>[span>DAY*1.1&&new Date(t*1000).toLocaleDateString(LOCALE[lang],{month:'numeric',day:'numeric',timeZone:memory.get('zone')||undefined}),span<=5*DAY&&clockTime(t)].filter(Boolean).join(' ');
+function tidyTop(max) { // Four round steps above the highest bar
+  const target=Math.max(max*1.05/4,1e-4), unit=10**Math.floor(Math.log10(target));
+  return 4*unit*[1,2,2.5,5,10].find(n=>n*unit>=target*.999999);
+}
+// Percent has one scale. Balances keep their own units: the most common one on the left, the others on the right, without conversion.
+function scales(series,daily) {
+  if(series.every(s=>s.unit==='%'))return [{units:['%'],min:0,max:daily?tidyTop(Math.max(0,...series.flatMap(s=>Object.values(s.row.days||{})))):100}];
+  const count=new Map(); for(const s of series)count.set(s.unit,(count.get(s.unit)||0)+1);
+  const units=[...count.keys()].sort((a,b)=>count.get(b)-count.get(a)||(a<b?-1:1));
+  return [units.slice(0,1),units.slice(1)].filter(x=>x.length).map(group=>{
+    const mine=series.filter(s=>group.includes(s.unit));
+    if(daily)return {units:group,min:0,max:tidyTop(Math.max(0,...mine.flatMap(s=>Object.values(s.row.days||{}))))};
+    const values=mine.flatMap(s=>s.points.filter(Boolean).map(p=>p[1]));
+    let min=Math.min(...values), max=Math.max(...values);
+    if(cumulative)return {units:group,min:0,max:tidyTop(max)};
+    const room=Math.max((max-min)*.13,Math.abs(max+min)/2*.005,.005);
+    return {units:group,min:min-room,max:max+room};
   });
-  balances.hidden=dailyOverview;
-  draw();
-  return el('section',{class:'card'},el('div',{class:'row'},filters,charts.some(([,r])=>r.kind!=='percent')&&balances,mode),box);
 }
-function pagedTable(data) {
-  const body=el('div'),hide=el('input',{type:'checkbox'}),more=chipBtn(T.loadMore,()=>{count+=75;draw();});
-  let count=75;
-  function draw() {
-    const rows=data.table.filter(r=>!hide.checked||Object.keys(r.errors).length||Object.values(r.values).some(v=>v[1]!==0));
-    body.replaceChildren(trackTable(rows.slice(0,count),data.members));more.hidden=rows.length<=count;
+function axisText(v,step,unit) {
+  const digits=Math.min(4,Math.max(0,Math.ceil(-Math.log10(step)+.3)));
+  return v.toLocaleString(LOCALE[lang],{maximumFractionDigits:unit==='%'?Math.min(digits,2):digits,minimumFractionDigits:unit==='%'?0:digits})+(unit==='%'?'%':'');
+}
+const amountText=(v,unit)=>unit==='%'?num(v)+'%':money(v)+' '+unit;
+function frame(axes,width) {
+  const box={...FRAME,r:axes.length>1?66:FRAME.r,w:width,l:axes[0].units[0]==='%'?FRAME.l:66}; box.pw=Math.max(80,width-box.l-box.r); box.ph=box.h-box.t-box.b;
+  const area=svg('svg',{viewBox:`0 0 ${width} ${box.h}`,width,height:box.h,role:'img'}), y={};
+  axes.forEach((a,side)=>{
+    const place=v=>box.t+(1-(v-a.min)/(a.max-a.min))*box.ph, step=(a.max-a.min)/4, x=side?box.l+box.pw+8:box.l-8;
+    for(const u of a.units)y[u]=place;
+    if(a.units[0]!=='%')area.append(textAt(side?width:0,11,side?'end':'start',a.units.join(' / '),'unit'));
+    for(let i=0;i<5;i++) {
+      const v=a.min+step*i;
+      if(!side)area.append(svg('line',{class:'rule',x1:box.l,x2:box.l+box.pw,y1:place(v).toFixed(1),y2:place(v).toFixed(1)}));
+      area.append(textAt(x,place(v)+3.5,side?'start':'end',axisText(v,step,a.units[0])));
+    }
+  });
+  return {box,area,y,floor:box.t+box.ph};
+}
+// The line under the pointer, on both charts at once, and the values at that moment.
+function follow(area,box,wrap,plot) {
+  const line=svg('line',{class:'cross',y1:box.t,y2:box.t+box.ph,visibility:'hidden'}), tip=el('div',{class:'plotTip',hidden:true});
+  area.append(line); wrap.replaceChildren(area,tip);
+  plot.cross=x=>{if(x==null)line.setAttribute('visibility','hidden');else{line.setAttribute('x1',x.toFixed(1));line.setAttribute('x2',x.toFixed(1));line.setAttribute('visibility','visible');}};
+  plot.off=()=>{plot.cross(null);tip.hidden=true;};
+  const clear=()=>{for(const p of plots)p.off();};
+  const spot=e=>{const r=area.getBoundingClientRect(),x=(e.clientX-r.left)*box.w/r.width;return x<box.l||x>box.l+box.pw?null:plot.find(x);};
+  wrap.onpointermove=e=>{
+    const hit=spot(e); if(!hit)return clear();
+    for(const p of plots)if(p!==plot)p.off();
+    markAt(hit.at,hit.day);
+    tip.replaceChildren(el('b',{},hit.title),...hit.rows.map(([s,words,note])=>el('div',{class:'tipRow'},swatch(s,true),el('span',{},s.label),el('b',{},words),note&&el('small',{},note))));
+    tip.hidden=false;
+    const r=wrap.getBoundingClientRect(),x=e.clientX-r.left,left=x+16+tip.offsetWidth>r.width-6?x-16-tip.offsetWidth:x+16;
+    tip.style.left=Math.max(6,left)+'px';tip.style.top=Math.max(6,Math.min(e.clientY-r.top-18,r.height-tip.offsetHeight-8))+'px';
+  };
+  wrap.onpointerleave=clear;
+  wrap.onclick=e=>{const hit=spot(e);if(hit?.reading)showReading(hit.reading);};
+}
+function markAt(at,day) { for(const p of plots)p.cross?.(at==null?null:p.place(at,day)); }
+function swatch(s,dot) {
+  const n=svg('svg',{class:'swatch',viewBox:dot?'0 0 8 8':'0 0 23 8',width:dot?8:23,height:8,'aria-hidden':'true'});
+  n.append(dot?svg('circle',{cx:4,cy:4,r:3.5,fill:barColor(s)}):dailyOverview?svg('rect',{x:5,y:-1,width:13,height:10,rx:2,fill:barColor(s)})
+    :svg('path',{d:'M1 4H22',stroke:s.color,fill:'none','stroke-width':2.3,'stroke-linecap':'round','stroke-dasharray':dashOf(s)||'none'}));
+  return n;
+}
+function trendLines(series,data,width,plot) {
+  const axes=scales(series), {box,area,y,floor}=frame(axes,width), plan=axes[0].units[0]==='%';
+  const x=t=>box.l+Math.max(0,Math.min(1,(t-data.since)/Math.max(1,data.until-data.since)))*box.pw;
+  for(let i=0;i<5;i++) {
+    const t=data.since+(data.until-data.since)*i/4;
+    area.append(svg('line',{class:'tick',x1:x(t).toFixed(1),x2:x(t).toFixed(1),y1:floor,y2:floor+4}),textAt(x(t),floor+18,i===0?'start':i===4?'end':'middle',axisTime(t,data.until-data.since)));
   }
-  hide.onchange=()=>{count=75;draw();};
+  const rings=[];
+  for(const [a,b] of closedTimes(series)) {
+    const from=x(a),size=x(b)-from; if(size<1)continue;
+    const failed=(data.events||[]).some(e=>e.reason==='failed'&&e.at>=a&&e.at<=b);
+    const part=svg('rect',{class:'closed'+(failed?' failed':''),x:from.toFixed(1),y:box.t,width:size.toFixed(1),height:box.ph}),title=svg('title',{});
+    title.textContent=T[failed?'failedMark':'closedMark'];part.append(title);area.append(part);
+  }
+  for(const e of data.events||[]) {
+    const s=series.find(s=>s.member.id===e.member&&(!e.name||s.row.name===e.name));
+    if(!s||['closed','failed','off'].includes(e.reason)||e.at<data.since)continue;
+    const quiet=e.reason==='reset',line=svg('line',{class:'event'+(quiet?'':' '+(e.reason==='suspected'?'maybe':'other')),x1:x(e.at).toFixed(1),x2:x(e.at).toFixed(1),y1:box.t,y2:floor,...quiet&&{stroke:s.color}}),title=svg('title',{});
+    title.textContent=T[e.reason+'Mark']+' · '+when(e.at);line.append(title);area.append(line);
+    const p=e.reason==='suspected'&&s.parts.flat().find(p=>p[0]===e.at);
+    if(p)rings.push(svg('circle',{class:'ring',cx:x(p[0]).toFixed(1),cy:y[s.unit](p[1]).toFixed(1),r:3.6})); // Says which line it belongs to
+  }
+  for(const s of series) {
+    const spot=p=>[x(p[0]).toFixed(1),y[s.unit](p[1]).toFixed(1)];
+    let d='';
+    for(const part of s.parts)part.forEach((p,i)=>{const [px,py]=spot(p);d+=i?(plan?`H${px}V${py}`:`L${px} ${py}`):`M${px} ${py}h.1`;});
+    area.append(svg('path',{d,stroke:s.color,fill:'none','stroke-width':2.25,'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':dashOf(s)||'none'}));
+    if(plan||cumulative)continue;
+    const points=s.parts.flat().filter(p=>p[0]>=data.since);
+    if(points.length<=200)for(const p of points){const [cx,cy]=spot(p);area.append(svg('circle',{class:'reading',cx,cy,r:2.25,stroke:s.color}));}
+    points.forEach((p,i)=>{ // A deposit
+      if(!i||!(p[1]-points[i-1][1]>1e-9))return;
+      const [px,py]=spot(p),mark=svg('path',{class:'added',d:`M${px} ${(py-9).toFixed(1)}l5.2 8h-10.400z`,fill:s.color}),title=svg('title',{});
+      title.textContent='+'+amountText(p[1]-points[i-1][1],s.unit);mark.append(title);area.append(mark);
+    });
+  }
+  area.append(...rings);
+  const times=[...new Set(series.flatMap(s=>s.parts.flat().map(p=>p[0])).filter(t=>t>=data.since))];
+  plot.place=t=>x(t);
+  plot.find=px=>{
+    if(!times.length)return null;
+    const t=data.since+(px-box.l)/box.pw*(data.until-data.since), at=times.reduce((a,b)=>Math.abs(b-t)<Math.abs(a-t)?b:a);
+    return {at,reading:at,day:localInput(at).slice(0,10),title:when(at),rows:series.map(s=>{const p=readAt(s.parts,at);return [s,p?amountText(p[1],s.unit):'—'];})};
+  };
+  return {area,box};
+}
+function dayBars(series,data,width,plot={}) {
+  const days=[...new Set(series.flatMap(s=>Object.keys(s.row.days||{})))];
+  if(!days.length)return null;
+  if(data.since)for(let t=data.since+1;t<data.until;t+=DAY/2)days.push(localInput(t).slice(0,10));
+  const all=[...new Set(days)].sort(), axes=scales(series,true), {box,area,y,floor}=frame(axes,width);
+  const slot=box.pw/all.length, bar=Math.max(.8,Math.min(13,slot*.72/series.length)), space=series.length>1?Math.max(.3,Math.min(2,bar*.16)):0;
+  const labels=new Set([0,.25,.5,.75,1].map(n=>Math.round(n*(all.length-1))));
+  all.forEach((date,i)=>{
+    let left=box.l+i*slot+(slot-bar*series.length-space*(series.length-1))/2;
+    for(const s of series) {
+      const amount=s.row.days?.[date], top=amount>0&&y[s.unit](amount);
+      if(amount>0) {
+        const one=svg('rect',{x:left.toFixed(1),y:Math.min(top,floor-.5).toFixed(1),width:bar.toFixed(1),height:Math.max(.5,floor-top).toFixed(1),rx:Math.min(2,bar/3).toFixed(1),fill:barColor(s)}),title=svg('title',{});
+        title.textContent=[s.label,date,amountText(amount,s.unit)].join(' · ');one.append(title);area.append(one);
+      }
+      left+=bar+space;
+    }
+    if(labels.has(i))area.append(textAt(box.l+(i+.5)*slot,floor+18,'middle',dayName(date)));
+  });
+  plot.place=(t,day)=>{const i=all.indexOf(day||localInput(t).slice(0,10));return i<0?null:box.l+(i+.5)*slot;};
+  plot.find=px=>{
+    const day=all[Math.max(0,Math.min(all.length-1,Math.floor((px-box.l)/slot)))], reading=data.table?.find(r=>localInput(r.at).slice(0,10)===day&&series.some(s=>r.values[s.id]));
+    return {at:0,day,reading:reading?.at,title:dayName(day),rows:series.map(s=>[s,s.row.days?.[day]>0?amountText(s.row.days[day],s.unit):'—'])};
+  };
+  return {area,box};
+}
+const choice=(items,value,pick,off)=>el('div',{class:'tabs',role:'group'},items.map(([v,name])=>el('button',{type:'button','aria-pressed':String(v===value),disabled:!!off,onclick:()=>pick(v)},name)));
+const inFilter=row=>row.kind!=='percent'||!quotaFilter||row.length===quotaFilter;
+function overview(data,charts) {
+  const colors=lineColors(charts), box=el('div',{class:'plots'}), windows=[7*DAY,18000].filter(n=>charts.some(([,r])=>r.kind==='percent'&&r.length===n));
+  if(quotaFilter&&!windows.includes(quotaFilter))quotaFilter=windows[0]||0;
+  // A currency in which nothing ever moved from zero only takes up room.
+  const used=new Set(charts.filter(([,r])=>r.kind!=='percent'&&r.points.some(p=>p&&p[1])).map(([,r])=>r.unit));
+  function panel(plan) {
+    const rows=charts.filter(([,r])=>(r.kind==='percent')===plan&&(plan?inFilter(r):!used.size||used.has(r.unit)));
+    if(!charts.some(([,r])=>(r.kind==='percent')===plan))return null;
+    const series=rows.map(([q,row])=>{
+      const m=member(q.id),id=q.id+'/'+row.name,points=chartPoints(row,!plan&&cumulative,data.table,id);
+      return {member:{...q,name:m.name},row,id,label:m.name+' · '+say(row.name),unit:plan?'%':row.unit,color:colors.get(row),points,parts:pieces(points)};
+    });
+    // The period is already chosen above, and a single balance needs no name.
+    if(!plan||quotaFilter)for(const s of series) {
+      const rest=plan?s.row.name.replace(/\s*[:·]?\s*\d+ (?:hours?|days?)$/,''):series.filter(o=>o.member.id===s.member.id).length>1?s.row.name:'';
+      s.label=[s.member.name,rest&&say(rest)].filter(Boolean).join(' · ');
+    }
+    const visible=series.filter(s=>!hiddenLines.has(s.id)&&s.parts.length), wrap=el('div',{class:'plot'}), plot={off(){}};
+    plots.add(plot);
+    let width=0;
+    function paint(w) {
+      if(w===width)return; width=w;
+      const made=visible.length?(dailyOverview?dayBars:trendLines)(visible,data,w,plot):null;
+      if(made)follow(made.area,made.box,wrap,plot);else wrap.replaceChildren(el('div',{class:'noPlot'},T.noReadings));
+    }
+    paint(840);
+    if(typeof ResizeObserver==='function')new ResizeObserver(([e])=>{const w=Math.floor(e.contentRect.width);if(w)paint(Math.max(300,w));}).observe(wrap);
+    const events=dailyOverview?[]:(data.events||[]).filter(e=>e.member?visible.some(s=>s.member.id===e.member&&(!e.name||s.row.name===e.name)):plan);
+    return el('section',{class:'card plotCard'},
+      el('div',{class:'plotHead'},el('h2',{},plan?T.planPart:T.walletPart),el('div',{class:'row'},
+        plan?windows.length>0&&choice([...windows.map(n=>[n,n===18000?T.shortOnly:T.weeklyOnly]),[0,T.allWindows]],quotaFilter,v=>{quotaFilter=v;draw();drawTable();})
+          :choice([[false,T.cash],[true,T.decline]],cumulative,v=>{cumulative=v;draw();},dailyOverview),
+        choice([[false,T.trend],[true,T.daily]],dailyOverview,v=>{dailyOverview=v;draw();}))),
+      el('div',{class:'legendRow'},series.map(s=>el('button',{type:'button',class:'legendItem','aria-pressed':String(!hiddenLines.has(s.id)),onclick:()=>{if(!hiddenLines.delete(s.id))hiddenLines.add(s.id);draw();}},swatch(s),s.label))),
+      wrap,
+      events.length>0&&el('div',{class:'marks'},[...new Set(events.map(e=>e.reason))].map(reason=>chipBtn(T[reason+'Mark']+' × '+events.filter(e=>e.reason===reason).length,()=>{
+        const matches=events.filter(e=>e.reason===reason);openSheet(T[reason+'Mark'],matches.map(e=>chipBtn((e.member?member(e.member).name+' · ':'')+when(e.at),()=>{closeSheet();showReading(e.at);})));
+      }))),
+      plan&&!dailyOverview&&el('small',{},T.gapNote));
+  }
+  function draw() { plots.clear(); box.replaceChildren(...[panel(true),panel(false)].filter(Boolean)); }
+  draw();
+  return box;
+}
+
+// Every reading. The columns follow the period that the chart shows. The CSV always has all of them.
+const tablePlace={hide:false,top:0,left:0,count:75};
+const stampText=t=>new Date(t*1000).toLocaleString(LOCALE[lang],{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:memory.get('zone')||undefined});
+function tableColumns(members,rows) {
+  const all=members.flatMap(q=>q.rows.filter(inFilter).map(r=>({id:q.id+'/'+r.name,who:q.id,row:r}))).filter(c=>rows.some(r=>c.id in r.values));
+  return [...all.filter(c=>c.row.kind==='percent'),...all.filter(c=>c.row.kind!=='percent')];
+}
+function readState(r) {
+  const bad=Object.entries(r.errors);
+  if(!bad.length)return el('span',{class:'readState'},T.readOk);
+  const some=Object.keys(r.values).length>0;
+  return el('details',{class:'readState '+(some?'part':'none')},el('summary',{},some?T.readPart:T.readNone),el('div',{},bad.map(([id,e])=>el('p',{},member(id).name+' · '+say(e)))));
+}
+function readingRow(r,columns,marks) {
+  const line=el('tr',{},el('td',{class:'at'},stampText(r.at)),el('td',{},T.sources[r.source]||'—'),el('td',{},readState(r)),columns.map(c=>{
+    const v=r.values[c.id], text=x=>c.row.kind==='percent'?num(x)+'%':money(x);
+    if(!v)return el('td',{class:'none',title:r.errors[c.who]?say(r.errors[c.who]):''},'—');
+    const word=marks.get(c.who+'@'+r.at), diff=v[1];
+    return el('td',{},el('b',{},text(v[0])),word?el('small',{},T[word+'Mark']):diff?el('small',{class:diff<0?'down':'up'},(diff<0?'↓':'↑')+text(Math.abs(diff))):null);
+  }));
+  line.onpointerenter=()=>markAt(r.at);line.onpointerleave=()=>markAt(null);
+  return line;
+}
+function trackTable(rows,columns,marks=new Map()) {
+  if(!rows.length)return el('p',{class:'noPlot'},T.noReadings);
+  return el('table',{class:'readings'},el('thead',{},el('tr',{},el('th',{class:'at'},T.time),el('th',{},T.readSource),el('th',{},T.readState),
+    columns.map(c=>el('th',{},member(c.who).name,el('small',{},say(c.row.name)))))),el('tbody',{},rows.map(r=>readingRow(r,columns,marks))));
+}
+function readingsCard(data) {
+  const box=el('div',{class:'readingBox',tabindex:'0'}), hide=el('input',{type:'checkbox',checked:tablePlace.hide});
+  const marks=new Map((data.events||[]).filter(e=>e.member&&!e.name&&['plan','switch','normal','reset'].includes(e.reason)).map(e=>[e.member+'@'+e.at,e.reason]));
+  let rows=[], columns=[];
+  drawTable=()=>{
+    columns=tableColumns(data.members,data.table);
+    rows=data.table.filter(r=>!hide.checked||Object.keys(r.errors).length||columns.some(c=>r.values[c.id]&&r.values[c.id][1]!==0));
+    box.replaceChildren(trackTable(rows.slice(0,tablePlace.count),columns,marks));
+  };
+  hide.onchange=()=>{tablePlace.hide=hide.checked;tablePlace.count=75;tablePlace.top=0;drawTable();box.scrollTop=0;};
+  box.onscroll=()=>{
+    tablePlace.top=box.scrollTop;tablePlace.left=box.scrollLeft;
+    if(tablePlace.count>=rows.length||box.scrollTop+box.clientHeight<box.scrollHeight-200)return;
+    box.querySelector('tbody').append(...rows.slice(tablePlace.count,tablePlace.count+75).map(r=>readingRow(r,columns,marks)));tablePlace.count+=75;
+  };
   showReading=at=>{
     if(!data.table.length)return;
-    hide.checked=false;
+    hide.checked=tablePlace.hide=false;
     const i=data.table.reduce((best,r,j)=>Math.abs(r.at-at)<Math.abs(data.table[best].at-at)?j:best,0);
-    count=Math.max(count,i+1);draw();
-    const row=body.querySelectorAll('tbody tr')[i];
+    tablePlace.count=Math.max(tablePlace.count,i+20);drawTable();
+    const row=box.querySelectorAll('tbody tr')[i];
     row?.classList.add('activeReading');row?.scrollIntoView({block:'center'});
   };
-  draw();return el('div',{},el('label',{class:'check'},hide,T.hideSame),body,more);
+  drawTable();
+  if(tablePlace.top||tablePlace.left)requestAnimationFrame(()=>box.scrollTo(tablePlace.left,tablePlace.top));
+  return el('section',{class:'card plotCard'},el('div',{class:'plotHead'},el('h2',{},T.tableHead),el('div',{class:'row'},el('label',{class:'check'},hide,T.hideSame),el('button',{type:'button',onclick:act(saveCsv)},T.csv))),box);
 }

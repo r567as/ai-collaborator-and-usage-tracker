@@ -90,7 +90,7 @@ The question opens by itself, once for each change and at most five times a day.
 
 For a different account, choose an existing label or a short new one. Leave out names, email addresses and credentials. Choosing a history in the chart only changes the view and CSV export. Sign in to the provider's program yourself to change the actual account.
 
-The overview groups subscription limits by period and balances by currency. "Cumulative decreases" adds up what a balance lost and ignores deposits. Click a name in the legend to hide or show its line, and a point to find its reading in the table. The daily view compares the use that was recorded on each local calendar day. Confirmed resets, possible resets, failed readings and gaps have their own markers. A gap is worked out from the time between readings, so the hub can't tell exactly when the computer was asleep.
+Subscription limits and balances have a chart each. Every assistant keeps its color. With all periods shown, short limits are dashed, or lighter in the daily view. Balances in different currencies are never converted. The most common currency has its scale on the left, the others on the right. "Cumulative decreases" adds up what a balance lost and ignores deposits. Click a name in the legend to hide or show its line, and click the chart to find a reading in the table. The table shows the same period as the chart, and the CSV export always has everything. The daily view compares the use that was recorded on each local calendar day. Confirmed resets, possible resets, failed readings and gaps have their own markers. A gap is worked out from the time between readings, so the hub can't tell exactly when the computer was asleep.
 
 ## What the tracking page counts
 

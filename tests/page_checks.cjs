@@ -620,8 +620,11 @@ async function daily() {
   checkCode('Nothing to decide without an open review', "decision({status:'needs_you',messages:[]})===null && decision({status:'done',outcome:'changes',messages:[]})===null");
   await lowUsage();
   checkCode('A9 relay queues future steps', "relaySteps({setup:{mode:'discuss',members:['a','b'],rounds:1},status:'running',messages:[{turn:1,who:'user'}]}).every(x=>x.state==='wait')");
-  checkCode('D6 daily totals together', "dayBars([{row:{days:{'2024-01-02':4}},label:'a'},{row:{days:{'2024-01-02':8}},label:'b'}], '%',{}).textContent.includes('8 %')");
-  checkCode('D6 no daily data', "dayBars([], '%',{}).textContent===T.noReadings");
+  checkCode('D6 daily totals together', "(()=>{const bars=dayBars([4,8].map((n,i)=>({unit:'%',row:{kind:'percent',days:{'2024-01-02':n}},label:'ab'[i]})),{},840).area.children.filter(n=>n.tag==='rect');return bars.length===2 && Math.abs(bars[1].attributes.height/bars[0].attributes.height-2)<.01 && bars[1].textContent.includes('8%');})()");
+  checkCode('D6 no daily data', "dayBars([],{},840)===null");
+  checkCode('B17 gaps are shaded, resets are lines', "(()=>{const row={kind:'percent',length:7*DAY,name:'7 days'},points=[[100,90],[200,80],null,[400,70],[500,60]],s={member:{id:'a'},row,id:'a/7 days',label:'a',unit:'%',points,parts:pieces(points)};const kids=trendLines([s],{since:0,until:500,events:[{member:'a',name:'7 days',at:400,reason:'reset'},{member:'b',at:300,reason:'reset'}]},840,{}).area.children;return kids.filter(n=>n.attributes?.class==='closed').length===1 && kids.filter(n=>n.attributes?.class==='event').length===1;})()");
+  checkCode('B17 no value inside a gap', "readAt(pieces([[1,9],[2,8],null,[5,7]]),3)===null && readAt(pieces([[1,9],[3,8]]),2)[1]===9");
+  checkCode('B17 table columns follow the period', "(()=>{const q=[{id:'a',rows:[{name:'5 hours',kind:'percent',length:18000},{name:'7 days',kind:'percent',length:7*DAY},{name:'Credit',kind:'amount'}]}],rows=[{values:{'a/5 hours':[1,0],'a/7 days':[2,0],'a/Credit':[3,0]}}],old=quotaFilter;quotaFilter=7*DAY;const names=tableColumns(q,rows).map(c=>c.id).join();quotaFilter=0;const every=tableColumns(q,rows).length;quotaFilter=old;return names==='a/7 days,a/Credit' && every===3;})()");
   checkCode('B16 no data', "trackTable([],[]).textContent===T.noReadings");
 }
 async function lowUsage() {

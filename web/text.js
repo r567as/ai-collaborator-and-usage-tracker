@@ -435,12 +435,15 @@ for (const [k, list] of Object.entries({
  "allWindows": ["All periods", "全部周期", "모든 기간", "全期間"],
  "weeklyOnly": ["Weekly", "每周", "주간", "週ごと"],
  "shortOnly": ["5 hours", "5 小时", "5시간", "5時間"],
- "overview": ["Compare usage", "额度总览", "사용량 비교", "使用量の比較"],
- "cash": ["Balance", "余额", "잔액", "残高"],
+  "cash": ["Balance", "余额", "잔액", "残高"],
  "decline": ["Cumulative decreases", "累计下降", "누적 감소", "累計減少"],
- "hideSame": ["Hide unchanged readings", "隐藏无变化的读数", "변동 없는 기록 숨기기", "変化のない記録を非表示"],
- "loadMore": ["Load more", "加载更多", "더 보기", "さらに表示"],
- "newAccount": ["New account", "新账号", "새 계정", "新しいアカウント"]
+ "readSource": ["Source", "来源", "방식", "きっかけ"],
+"readState": ["Status", "状态", "상태", "状態"],
+"readOk": ["OK", "正常", "정상", "正常"],
+"readPart": ["Partly failed", "部分失败", "일부 실패", "一部失敗"],
+"readNone": ["Failed", "失败", "실패", "失敗"],
+"hideSame": ["Hide unchanged readings", "隐藏无变化的读数", "변동 없는 기록 숨기기", "変化のない記録を非表示"],
+  "newAccount": ["New account", "新账号", "새 계정", "新しいアカウント"]
 })) ['en','zh','ko','ja'].forEach((l,i) => { TEXT[l][k] = list[i]; });
 
 for (const [k, list] of Object.entries({
