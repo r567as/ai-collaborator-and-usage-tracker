@@ -31,6 +31,8 @@ create table if not exists receipts(id text primary key, task text, signature te
 create table if not exists accounts(member text,label text,active integer,primary key(member,label));
 create table if not exists pending(member text, at real, body text,primary key(member,at));
 create table if not exists marks(member text,label text,at real,reason text);
+create table if not exists tiers(member text,label text,plan text,primary key(member,label));
+create table if not exists asks(member text,at real,day text,primary key(member,at));
 create table if not exists paused(member text primary key);
 create table if not exists assets(id text primary key, task text, message integer, name text, kind text, size integer, image integer, at real);
 create index if not exists asset_task on assets(task,message);

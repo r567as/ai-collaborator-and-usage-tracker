@@ -161,7 +161,7 @@ function span() {
   if (range.kind === 'span') return [new Date(range.from).getTime() / 1000, new Date(range.to).getTime() / 1000];
   return [now - (range.kind === 'days' ? range.days : +range.kind) * DAY, now + 1];
 }
-const trackSign = () => JSON.stringify([range, state.usage, state.members.map(m => m.id + m.connected), Math.floor(Date.now() / 60000)]);
+const trackSign = () => JSON.stringify([range, state.usage, state.changes?.pending, state.members.map(m => m.id + m.connected), Math.floor(Date.now() / 60000)]);
 function setRange(change) {
   const old = range; range = { ...range, ...change }; const [a, b] = span();
   if (!(b > a && b - a <= 366 * DAY + 3601)) { range = old; return toast(T.rangeBad); }
@@ -262,20 +262,46 @@ function accountsPanel(data) {
     panel.append(el('label',{},member(who).name+' · '+T.account+' ',select));
   }
   for(const [who,item] of Object.entries(pending)) {
-    const choice=el('select',{},options(['reset','plan','switch','normal'].map(x=>[x,T[x+'Mark']]),'normal'));
-    const labels=known[who]||[''], account=el('select',{},options([['@',T.newAccount],...labels.filter(x=>x!==(active[who]||'')).map(x=>[x,x||T.firstAccount])],'@'));
-    const name=el('input',{maxlength:40,placeholder:T.accountHint});
-    choice.onchange=account.onchange=()=>{account.hidden=choice.value!=='switch';name.hidden=account.hidden||account.value!=='@';};
-    choice.onchange();
-    panel.append(el('div',{class:'card'},el('b',{},member(who).name+' · '+T.pendingReading+' ('+item.count+')'),
-      el('p',{},when(item.at)+' · '+item.rows.map(r=>say(r.name)+' '+num(r.value)+(r.unit||'%')).join(T.comma)),
-      el('div',{class:'tools'},T.cause,choice,account,name,chipBtn(T.save,async()=>{
-        if(!name.hidden && !name.value.trim())return name.focus();
-        await api('quota/account',{member:who,at:item.at,reason:choice.value,account:account.value==='@'?name.value.trim():account.value});
-        delete viewing[who];await reload();
-      },'primary'))));
+    if(!state.members.some(m=>m.id===who))continue;
+    panel.append(el('div',{class:'card usageChange'},el('b',{},accountName(who,data.accounts)+' · '+T.changeTodo),changeLines(item),
+      el('div',{class:'tools'},chipBtn(T.changeAnswer,()=>usageQuestion(who,data.accounts),'primary'))));
   }
   return panel.children.length?panel:null;
+}
+// What happened to the usage? The hub holds new readings back until the user has answered.
+const accountName=(who,all)=>member(who).name+(all.known[who]?.length>1?' · '+(all.active[who]||T.firstAccount):'');
+function changeLines(item) {
+  const amount=r=>num(r.value)+(r.kind==='percent'?'%':' '+(r.unit||''));
+  const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(say(w.name)):
+    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'% · '+(w.kind==='moved'?T.dueMoved(when(w.due),when(w.reset)):T.dueWas(when(w.due)));
+  return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>say(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
+}
+let usageAsk=null, claimed=null;
+function usageQuestion(who,all) {
+  const item=all.pending[who], name=el('input',{type:'text',maxlength:'40',placeholder:T.accountHint,'aria-label':T.accountHint});
+  const send=(reason,account)=>act(async()=>{
+    try { await api('quota/account',{member:who,at:item.at,reason,account}); } finally { closeSheet(); delete viewing[who]; await reload(); }
+  });
+  const choice=(text,fn)=>el('button',{type:'button',onclick:fn},text), now=all.active[who]||'';
+  const targets=el('div',{class:'targets',hidden:true},(all.known[who]||['']).filter(x=>x!==now).map(x=>choice(x||T.firstAccount,send('switch',x))),
+    el('div',{class:'row'},name,chipBtn(T.newAccount,async()=>{ if(!name.value.trim())return name.focus(); await send('switch',name.value.trim())(); })),el('small',{},T.accountNote));
+  const other=el('button',{type:'button','aria-expanded':'false',onclick:()=>{targets.hidden=!targets.hidden;other.setAttribute('aria-expanded',String(!targets.hidden));}},'3　'+T.becauseSwitch);
+  openSheet(T.changeAsk(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
+    el('div',{class:'choices'},choice('1　'+T.becauseReset,send('reset')),choice('2　'+T.becausePlan,send('plan')),other,targets),
+    el('div',{class:'row'},el('button',{type:'button',class:'link',onclick:send('normal')},T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
+    item.more>0&&el('p',{class:'small'},T.changeMore(item.more))]);
+  usageAsk={who,at:item.at};sheet.addEventListener('close',()=>{usageAsk=null;},{once:true});
+}
+// It asks by itself like the news about models, and never at the same time. Whichever comes second waits until the first is closed.
+async function askUsage() {
+  const all=state.changes;
+  if(!all)return;
+  if(usageAsk&&all.pending[usageAsk.who]?.at!==usageAsk.at)closeSheet(); // Answered in another window
+  if(usageAsk||!quiet())return;
+  if(!claimed&&all.ask){const found=await api('quota/prompt',{});if(found.member)claimed=found;}
+  if(!claimed||!quiet())return; // Something else may have opened in the meantime.
+  const {member:who,at}=claimed;claimed=null;
+  if(all.pending[who]?.at===at)usageQuestion(who,all);
 }
 let showReading=()=>{}, quotaFilter=0, cumulative=false;
 const hiddenLines=new Set();

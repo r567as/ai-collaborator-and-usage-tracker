@@ -26,6 +26,13 @@ def windows(result):
     return rows
 
 
+def plan(result):
+    """The name of the plan, if this version reports one."""
+    data = (result.get("command") or {}).get("data") or {}
+    names = ("planType", "plan_type", "subscriptionType", "subscription_type", "tier", "plan")
+    return next((x[k] for x in (data, *(data.get("groups") or [])) for k in names if isinstance(x.get(k), str)), None)
+
+
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from core import config
@@ -45,7 +52,7 @@ def main():
         sys.exit("Antigravity can't report usage. It needs version 1.5.22 or newer")
     if not rows:
         sys.exit("Antigravity reported no usage. " + str(result.get("error") or "An API key login has none")[:200])
-    print(json.dumps(dict(windows=rows)))
+    print(json.dumps(dict(windows=rows, plan=plan(result))))
 
 
 if __name__ == "__main__":

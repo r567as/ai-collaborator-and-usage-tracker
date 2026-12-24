@@ -138,10 +138,33 @@ async function clicks() {
   check('It follows a click only once', at() === '', at());
 }
 
+async function usageQuestions() {
+  const { run, calls, transport } = page(); const settle = async () => { for (let i = 0; i < 12; i++) await null; };
+  const sent = u => calls.filter(c => c.url === u), title = () => run("document.querySelector('#sheetTitle').textContent");
+  transport.reply = async url => url === '/api/quota/prompt' ? { member: 'a', at: 5 } : {};
+  run("var opened=false,typing=null;const find=document.querySelector;document.querySelector=q=>q==='dialog[open]'?(opened?{}:null):find(q);Object.defineProperty(document,'activeElement',{get:()=>typing});var closing=[];sheet.addEventListener=(n,f)=>closing.push(f);sheet.showModal=()=>{opened=sheet.open=true};sheet.close=()=>{opened=sheet.open=false;for(const f of closing.splice(0))f()}");
+  run("sheet.open=false;var why=[{kind:'jump',name:'7 days',before:20,after:90,due:9e8,reset:9e8}];state.changes={active:{},known:{},ask:true,pending:{a:{at:5,rows:[],why,count:1,more:0}}};state.news={b:{added:['new-model'],gone:[],efforts:[]}}");
+  run("typing={tagName:'TEXTAREA',id:'text',value:'my draft'}"); await run('askUsage()');
+  check('No question while the user is writing', !run('opened') && !sent('/api/quota/prompt').length, calls);
+  run('typing=null'); await run('askUsage()'); run('modelNews()');
+  check('A usage change asks by itself, with the values before and after', title().includes('What happened') && run("document.querySelector('#sheetBody').textContent").includes('20% → 90%'), title());
+  check('News about models waits and is not marked as seen', run('newsAt') === null && !sent('/api/models/seen').length, title());
+  run('closeSheet();state.changes.ask=false;modelNews()');
+  check('It comes once the question is closed', title() === run('T.newsTitle'), title());
+  run("state.changes.pending.b={at:7,rows:[],why,count:1,more:0};state.changes.ask=true"); await run('askUsage()');
+  check('A question waits for the news and is not used up', title() === run('T.newsTitle') && sent('/api/quota/prompt').length === 1, sent('/api/quota/prompt'));
+  transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
+  run('closeSheet()'); await settle(); await run('askUsage()');
+  check('Then it comes too', sent('/api/models/seen').length === 1 && title().startsWith('B'), title());
+  run('delete state.changes.pending.b;state.changes.ask=false'); await run('askUsage()');
+  check('It closes once it has been answered in another window', !run('opened'), title());
+}
+
 async function controls() {
   languages();
   await notices();
   await clicks();
+  await usageQuestions();
   for (const lang of ['en', 'zh', 'ko', 'ja']) {
     const { run, select, calls } = page();
     run("lang='" + lang + "'; T=TEXT[lang]; words()");

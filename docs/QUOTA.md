@@ -35,11 +35,14 @@ Not acceptable: opening login files, copying tokens or cookies, scraping a web p
   "balances": [
     {"name": "Credit", "amount": 12.5, "currency": "USD"}
   ],
-  "as_of": "2026-01-31T15:20:00+00:00"
+  "as_of": "2026-01-31T15:20:00+00:00",
+  "plan": "plus",
+  "complete": true
 }
 ```
 
 - Use `windows` for limits that reset and `balances` for money or credits. One of them is enough.
+- `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. The hub then notices when a 5 hour limit appears or disappears next to a 7 day limit.
 - `left_percent` is what is **left**, from 0 to 100. Many tools report what is used, so check.
 - `resets_at` and `as_of` are optional and need a time zone. Use `as_of` when the numbers are older than the call.
 - On failure, print a short reason to standard error and end with a code other than 0. Don't print old or invented numbers.
@@ -71,7 +74,16 @@ The user can change these settings on the tracking page. They are saved in `loca
 
 ## Separate account histories
 
-Disabling an assistant pauses its readings and keeps its history. The hub puts unexpected readings on hold until you say whether it was a reset, a plan change, a different account or an ordinary fluctuation. It looks for large changes in percentage or balance, a change of units and a new set of limits. None of these proves that the account changed.
+Disabling an assistant pauses its readings and keeps its history. When a plan limit changes unexpectedly, the hub puts the new readings on hold and asks what happened: a reset card or another reset, a plan change, a different account, or an ordinary fluctuation. It asks when
+
+- a limit goes up by at least 10 points more than a minute before its planned reset
+- the reset of a 7 day limit moves by at least 15 minutes and the value changes by at least 1 point
+- the reader reports another plan
+- a 5 hour limit appears or disappears next to a 7 day limit. This needs a reader that says `complete`, and only counts while the plan is unknown
+
+None of these proves that the account changed, and not every change can be noticed. Balances never lead to a question.
+
+The question opens by itself, once for each change and at most five times a day. It waits while you write or while another window is open, such as the news about models. If you close it, **To confirm** stays next to **Models and usage**, and you can answer there or on the tracking page. Until then the new readings aren't in the history. A second change gets a question of its own. The difference across a reset or a plan change doesn't count as use.
 
 For a different account, choose an existing label or a short new one. Leave out names, email addresses and credentials. Choosing a history in the chart only changes the view and CSV export. Sign in to the provider's program yourself to change the actual account.
 

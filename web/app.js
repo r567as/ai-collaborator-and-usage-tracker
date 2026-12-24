@@ -738,7 +738,7 @@ async function draw(force) {
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
-  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
+  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];
@@ -775,6 +775,7 @@ async function draw(force) {
   if (jumpPending && key()===jumpPending.task) { const p=jumpPending; jumpPending=null; if(document.getElementById('reply-'+p.id))jumpTo(p.task,p.id); } $('#new').disabled = !state.unlocked; $('#bell').classList.toggle('on', !!state.popup?.on || state.channels.some(c => c.on));
   const tab = at === 'task' ? '' : at === 'track' ? 'usage' : at;
   for (const b of document.querySelectorAll('[data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  const todo = state.members.some(m => state.changes?.pending[m.id]); $('#usageTodo').hidden = !todo; $('#usageTodo').textContent = todo ? T.todo : ''; $('#usageTodo').title = todo ? T.changeTodo : '';
   $('#back').hidden = ['', 'task'].includes(at) || !state.unlocked;
 }
 // Without the key of this run the page can't show anything.
@@ -785,10 +786,12 @@ async function enter() {
   try { memory.set('key', (await api('open', { ticket: code })).key); } catch { return; /* tick() explains it */ }
   await recall();
 }
-// What is new in the model lists. It waits until nothing else is open and nobody is typing.
+// Whether a window may open by itself: nothing else is open and nobody is typing.
+const quiet = () => !document.querySelector('dialog[open]') && !(['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && (document.activeElement.value || document.activeElement.id !== 'text'));
+// What is new in the model lists
 let newsAt = null, askedOn = '';
 function modelNews() {
-  const news = Object.entries(state.news || {}); if (!news.length || newsAt || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) && (document.activeElement.value || document.activeElement.id !== 'text')) return;
+  const news = Object.entries(state.news || {}); if (!news.length || newsAt || !quiet()) return;
   newsAt = news.map(([id]) => id);
   const list = rows => rows.slice(0, 8).join(T.comma) + (rows.length > 8 ? ' ' + T.andMore(rows.length - 8) : '');
   openSheet(T.newsTitle, [...news.map(([id, n]) => el('section', { class: 'newsItem' }, el('b', {}, member(id).name),
@@ -813,7 +816,7 @@ async function tick() {
     }
     inFront(); followClick();
     if (unsent().length) sendSoon();
-    await draw(); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
+    await draw(); await askUsage().catch(() => {}); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
   catch (e) { ok = false; if (e.status === 401) noKey(); else if ($('#local').classList.contains('on')) toast(e.message); }
   if (!document.hidden) { $('#local').textContent = ok ? T.online : T.offlineShort; $('#local').classList.toggle('on', ok); }
   clearTimeout(timer); timer = setTimeout(tick, wait);

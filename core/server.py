@@ -101,7 +101,7 @@ class Hub:
             from tasks t where removed=0 and status in ('running','needs_you','failed') order by updated desc""")
         news = {m["id"]: found for m in members if (found := models.news(m, lists))}
         return dict(news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels, popup=popups,
-                    folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), running=list(self.engine.running),
+                    folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), changes=accounts.state(self.store), running=list(self.engine.running),
                     memory=bool(memory["on"] and memory["text"]))
 
     def choose(self, data):
@@ -422,6 +422,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, hub.run_check(data)
         if (method,path)==("POST","/api/quota/account"):
             return 200,accounts.decide(hub.store,data)
+        if (method,path)==("POST","/api/quota/prompt"):
+            return 200,accounts.ask(hub.store)
         choices = {}
         if path in ("/api/quota","/api/quota.csv") and "accounts" in query:
             choices = json.loads(query["accounts"][0])

@@ -1761,15 +1761,22 @@ print('never gets here')
         self.assertEqual(desktop.reveal(self.store,t["id"],row)["path"],str(files.location(row)))
         self.assertRaises(engine.Refused,desktop.reveal,self.store,t["id"],dict(id="../outside"))
 
+    @staticmethod
+    def limit(value, name="5 hours", due=3600, **more):
+        """due: seconds from now until the reset"""
+        from datetime import datetime,timezone
+        at = datetime.fromtimestamp(time.time()+due,timezone.utc).isoformat(timespec="seconds") if due is not None else None
+        return dict(name=name,kind="percent",value=value,resets_at=at,**more)
+
     def test_B14_B15_B16(self):
         from core import accounts,quota
         self.connect(base.cli("one",quota={"command":["fake"]}))
         now=time.time()
-        def reading(n):
-            return [dict(name="5 hours",kind="percent",value=n,resets_at=None)]
-        self.assertFalse(accounts.stage(self.store,"one",now-180,reading(20)))
-        self.assertTrue(accounts.stage(self.store,"one",now-120,reading(90)))
+        self.assertFalse(accounts.stage(self.store,"one",now-180,[self.limit(20)]))
+        self.assertTrue(accounts.stage(self.store,"one",now-120,[self.limit(90)]))
         self.assertEqual(self.store.newest()[0]["value"],20)
+        why,=accounts.state(self.store)["pending"]["one"]["why"]
+        self.assertEqual((why["kind"],why["before"],why["after"]),("jump",20,90))
         request=dict(at=now-120,member="one",reason="switch",account="work")
         self.assertRaises(engine.Refused,accounts.decide,self.store,dict(request,at=0))
         accounts.decide(self.store,request)
@@ -1780,7 +1787,84 @@ print('never gets here')
         self.assertEqual({r["reason"] for r in view["events"]},{"failed","switch"})
         self.assertEqual(view["members"][0]["rows"][0]["length"],18000)
         self.assertFalse(accounts.state(self.store)["pending"])
-        self.assertTrue(accounts.stage(self.store,"one",now-5,reading(10)))
+
+    def test_when_a_usage_change_is_asked_about(self):
+        from core import accounts
+        now, L, day = time.time(), self.limit, 86400
+        week = lambda value, due=3*day, **more: L(value,"7 days",due,**more)  # noqa: E731
+        cases = [([L(60)],[L(69)],[]), ([L(60)],[L(70)],["jump"]), ([L(60,due=None)],[L(95,due=None)],[]),
+                 ([L(20,due=50)],[L(100,due=18000)],[]), ([L(20,due=90)],[L(100,due=18000)],["jump"]),  # 50 seconds are close enough to the planned reset.
+                 ([week(60)],[week(59,3*day+960)],["moved"]), ([week(60)],[week(59,3*day+840)],[]), ([week(60)],[week(60.5,5*day)],[]),
+                 ([L(60)],[L(50,due=5400)],[]), ([week(60)],[week(95,5*day)],["moved"]),
+                 ([L(95)],[L(5)],[]), ([dict(name="Credit",kind="amount",value=5,unit="USD")],[dict(name="Credit",kind="amount",value=500,unit="USD")],[]),
+                 ([week(60,plan="plus")],[week(60,plan="pro")],["plan"]), ([week(60,plan="plus")],[week(60)],[]),
+                 ([week(60,complete=True)],[week(60,complete=True),L(90)],["window"]), ([week(60),L(90)],[week(60,complete=True)],["window"]),
+                 ([week(60)],[week(60),L(90)],[]), ([week(60,plan="pro",complete=True)],[week(60,plan="pro",complete=True),L(90)],[])]
+        for n,(old,new,kinds) in enumerate(cases):
+            with self.subTest(n):
+                self.assertFalse(accounts.stage(self.store,f"m{n}",now-1,old))
+                self.assertEqual(accounts.stage(self.store,f"m{n}",now,new),bool(kinds))
+                found = accounts.state(self.store)["pending"].get(f"m{n}",dict(why=[]))
+                self.assertEqual([w["kind"] for w in found["why"]],kinds)
+
+    def test_two_changes_get_two_questions(self):
+        from core import accounts
+        now, L = time.time(), self.limit
+        self.connect(base.cli("one"))
+        for ago,value,plan in ((500,20,"plus"),(400,90,"plus"),(300,88,None),(200,87,"pro"),(100,86,"pro")):
+            accounts.stage(self.store,"one",now-ago,[L(value,**(dict(plan=plan) if plan else {}))])
+        item=accounts.state(self.store)["pending"]["one"]
+        self.assertEqual((item["count"],item["more"]),(4,1))
+        accounts.decide(self.store,dict(member="one",at=now-400,reason="reset"))
+        self.assertEqual(self.store.newest()[0]["value"],88)
+        item=accounts.state(self.store)["pending"]["one"]
+        self.assertEqual((item["at"],item["why"][0]["after"],item["more"]),(now-200,"pro",0))
+        accounts.decide(self.store,dict(member="one",at=now-200,reason="plan"))
+        self.assertEqual((self.store.newest()[0]["value"],accounts.plan_of(self.store,"one","")),(86,"pro"))
+        self.assertFalse(accounts.stage(self.store,"one",now-50,[L(85,plan="pro")]))
+
+    def test_readings_held_by_the_first_version(self):
+        from core import accounts
+        now=time.time()
+        self.connect(base.cli("one"))
+        self.store.write("insert into pending values(?,?,?)","one",now-50,json.dumps([self.limit(90)]))
+        item=accounts.state(self.store)["pending"]["one"]
+        self.assertEqual((item["why"],item["rows"][0]["value"]),([],90))
+        accounts.decide(self.store,dict(member="one",at=now-50,reason="normal"))
+        self.assertEqual(self.store.newest()[0]["value"],90)
+
+    def test_it_asks_once_and_at_most_five_times_a_day(self):
+        from core import accounts
+        now=time.time()
+        names=[f"m{n}" for n in range(7)]
+        self.connect(*map(base.cli,names))
+        for n,name in enumerate([*names,"removed"]):
+            accounts.stage(self.store,name,now-90,[self.limit(20)])
+            accounts.stage(self.store,name,now-(60-n if name!="removed" else 80),[self.limit(90)])
+        asked=[accounts.ask(self.store) for _ in range(7)]
+        self.assertEqual([x.get("member") for x in asked],[*names[:5],None,None])
+        self.assertFalse(accounts.state(self.store)["ask"])
+        self.assertEqual(len(accounts.state(self.store)["pending"]),8)  # The marks on the page stay.
+        with mock.patch.object(accounts.time,"strftime",return_value="2099-01-01"):
+            self.assertEqual(accounts.ask(self.store)["member"],"m5")
+
+    def test_a_new_plan_is_not_use(self):
+        from core import accounts,quota
+        now=time.time()
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        for ago,value,plan in ((300,80,"pro"),(200,30,"plus"),(100,28,"plus")):
+            accounts.stage(self.store,"one",now-ago,[self.limit(value,"7 days",3*86400,plan=plan)])
+        accounts.decide(self.store,dict(member="one",at=now-200,reason="plan"))
+        row=quota.Tracker(self.store).view(now-500,now)["members"][0]["rows"][0]
+        self.assertEqual((row["used"]["used"],row["used"]["partial"]),(2,True))
+
+    def test_what_a_reader_may_add(self):
+        from core import quota
+        rows=lambda **more: quota.parse(json.dumps(dict(windows=[dict(name="7 days",left_percent=5)],balances=[dict(name="Credit",amount=1,currency="USD")],**more)))[0]  # noqa: E731
+        self.assertEqual((rows(plan=" Plus ",complete=True)[0]["plan"],rows(complete=True)[0]["complete"]),("plus",True))
+        self.assertNotIn("plan",rows(plan="plus")[1])
+        for wrong in ("me@example.com","unknown",5,None,"x"*41):
+            self.assertNotIn("plan",rows(plan=wrong)[0])
 
     def test_C8(self):
         self.connect(base.cli("one"),base.cli("two"))

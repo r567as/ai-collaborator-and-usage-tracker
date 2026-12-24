@@ -50,6 +50,10 @@ def ask(exe):
                 proc.wait()
 
 
+def plan(result):
+    return (result.get("rateLimits") or {}).get("planType")
+
+
 def windows(result):
     limits = result.get("rateLimits") or {}
     rows = []
@@ -69,7 +73,8 @@ if __name__ == "__main__":
     found = config.program(sys.argv[1] if len(sys.argv) > 1 else "codex")
     if not found:
         sys.exit("Codex was not found")
-    rows = windows(ask(os.path.realpath(found)))
+    result = ask(os.path.realpath(found))
+    rows = windows(result)
     if not rows:
         sys.exit("Codex reported no usage windows. An API key login has none")
-    print(json.dumps(dict(windows=rows)))
+    print(json.dumps(dict(windows=rows, plan=plan(result), complete=True)))

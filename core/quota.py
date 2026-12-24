@@ -2,7 +2,9 @@
 
 {"windows": [{"name": "5 hours", "left_percent": 62, "resets_at": "2026-01-31T18:00:00+00:00"}],
  "balances": [{"name": "Credit", "amount": 12.5, "currency": "USD"}],
- "as_of": "2026-01-31T15:20:00+00:00"}"""
+ "as_of": "2026-01-31T15:20:00+00:00", "plan": "plus", "complete": true}
+
+plan and complete are optional. complete: the windows are all this account has, so a missing one is really gone."""
 import csv
 from datetime import datetime, timezone
 import io
@@ -35,6 +37,12 @@ def number(value, low, high):
     return round(value, 4)
 
 
+def plan_name(value):
+    """A short name such as "plus". Anything else, above all an address, is left out."""
+    name = value.strip().lower() if isinstance(value, str) else ""
+    return name if re.fullmatch(r"[\w .+-]{1,40}", name) and name not in ("unknown", "none", "null", "n/a") and config.redact(name) == name else None
+
+
 def parse(text):
     data = json.loads(text)
     if not isinstance(data, dict):
@@ -49,7 +57,10 @@ def parse(text):
         raise ValueError("the reader returned no usage")
     if len(rows) > 20 or len({r["name"] for r in rows}) != len(rows):
         raise ValueError("use up to 20 rows with different names")
-    return rows, moment(data.get("as_of"))
+    extra = dict(plan=plan) if (plan := plan_name(data.get("plan"))) else {}
+    if data.get("complete") is True:
+        extra["complete"] = True
+    return [dict(r, **extra) if r["kind"] == "percent" else r for r in rows], moment(data.get("as_of"))
 
 
 def read(member):
@@ -108,6 +119,9 @@ def spent(rows, since, until, day=None):
             out["partial"] |= old["value"] != new["value"]
             continue
         seen = True
+        if new.get("fresh") or (old["kind"], old.get("unit")) != (new["kind"], new.get("unit")):
+            out["partial"] = True  # Another plan or a reset by hand lies in between, so the difference isn't use.
+            continue
         change = old["value"] - new["value"]
         if new["kind"] == "percent":
             if reset == "early":
@@ -131,7 +145,7 @@ def forecast(rows, basis=0):
     """When a limit runs out if usage goes on like this. Returns (moment, rough) or None if it can't be said."""
     start = 0
     for i in range(1, len(rows)):
-        if reset_between(rows[i - 1], rows[i]):
+        if reset_between(rows[i - 1], rows[i]) or rows[i].get("fresh"):
             start = i
     rows, now = rows[start:], rows[-1]
     long, due = length(now["name"]), stamp(now["resets_at"])
@@ -296,7 +310,10 @@ class Tracker:
     def rows(self, since, until, choices=None):
         """Every series in a range, with the last value before it, so the range can begin with that."""
         series = {}
+        fresh = {(m["member"], m["label"], m["at"]) for m in self.store.rows("select * from marks where reason in ('reset','plan')")}
         for r in [*self.store.quota_before(since,choices), *self.store.quota(since, until,choices)]:
+            if r["kind"] == "percent" and (r["member"], r["account"], r["at"]) in fresh:
+                r["fresh"] = True
             series.setdefault((r["member"], r["name"]), []).append(r)
         return series
 
