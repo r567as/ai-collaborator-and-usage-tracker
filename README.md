@@ -119,7 +119,7 @@ Sending the whole conversation again would use more of your plan after every ans
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
 - **Errors and repeats:** in step-by-step work, a step that fails is tried again up to three times. If an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
-- **Notifications:** turn on pop-ups on your computer under **Connections**. For your phone, your assistant can connect Slack, Discord, Telegram, WeChat Work and others. Both have their own settings: which events they tell you about, and whether they show the task's title. [What is easy and what isn't](docs/NOTIFICATIONS.md)
+- **Notifications:** turn on pop-ups on your computer under **Settings**. For your phone, your assistant can connect Slack, Discord, Telegram, WeChat Work and others. Both have their own settings: which events they tell you about, and whether they show the task's title. [What is easy and what isn't](docs/NOTIFICATIONS.md)
 
 #### Files and follow-ups
 
@@ -243,7 +243,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 - **长任务**：没有很短的时间限制。做满两小时，协作台会让成员写一份阶段汇报，要不要再开一轮由成员自己决定，不会提醒你。再过半小时还没交，这一步就停下并通知你。逐步验收则是先存好、交去复核。累计做满 12 小时，会先存好进度，再问你要不要继续。每一轮都会用掉额度或余额。
 - **出错重试**：逐步验收时，某一步出错会自动重试，最多三次。
 - **重复时暂停**：成员连续十次做同一件事、结果也一样，这一步就会暂停，由你决定继续、换人还是停下。
-- **通知**：你的 AI 可以接 Slack、Discord、Telegram、企业微信、飞书、钉钉等。[哪些好接，哪些不好接](docs/NOTIFICATIONS.md)
+- **通知**：在**连接与设置**里可以打开电脑弹窗。想在手机上收到，你的 AI 可以接 Slack、Discord、Telegram、企业微信、飞书、钉钉等。两种通知分开设置，各选要提醒的情况和是否显示任务标题。[哪些好接，哪些不好接](docs/NOTIFICATIONS.md)
 
 #### 附件、成品和续聊
 
@@ -366,7 +366,7 @@ Python 3.10 이상과, 컴퓨터의 폴더에서 작업할 수 있는 AI가 하�
 - **긴 작업:** 짧은 시간 제한은 없습니다. 두 시간이 지나면 멤버에게 중간 보고를 요청하고, 새 라운드로 이어 갈지는 멤버가 직접 정합니다. 이때는 알림을 보내지 않습니다. 30분이 더 지나도 보고가 없으면 그 단계를 멈추고 알려 줍니다. 단계별 작업에서는 저장한 뒤 검토로 넘깁니다. 작업 시간이 12시간이 되면 진행 상황을 저장하고 계속할지 묻습니다. 라운드마다 사용량이나 잔액이 듭니다.
 - **오류가 나면:** 단계별 작업에서 실패한 단계는 최대 세 번 자동으로 다시 시도합니다.
 - **반복되면 일시 중지:** 멤버가 같은 일을 열 번 연속으로 하고 결과도 같으면 그 단계가 멈춥니다. 계속할지, 멤버를 바꿀지, 끝낼지 직접 정합니다.
-- **알림:** 사용 중인 AI가 Slack, Discord, Telegram 등을 연결할 수 있습니다. [쉬운 것과 어려운 것](docs/NOTIFICATIONS.md)
+- **알림:** **연결 및 설정**에서 컴퓨터 팝업 알림을 켤 수 있습니다. 휴대폰으로 받으려면 사용 중인 AI가 Slack, Discord, Telegram 등을 연결할 수 있습니다. 두 알림은 따로 설정하며, 알릴 상황과 작업 제목 표시 여부를 각각 고릅니다. [쉬운 것과 어려운 것](docs/NOTIFICATIONS.md)
 
 #### 파일과 후속 작업
 
@@ -489,7 +489,7 @@ AIからAIへ、内容をコピーして回る必要はありません。
 - **長い作業：** 短い時間制限はありません。2時間たつとメンバーに途中報告を求め、次の回に進むかどうかはメンバーが自分で決めます。このとき通知は送りません。さらに30分たっても報告がなければ、その手順を止めて知らせます。1ステップずつ進める作業では、保存してから確認に回します。作業時間が12時間になると、進み具合を保存し、続けるかどうかを尋ねます。どの回も使用量や残高を消費します。
 - **エラーのとき：** 1ステップずつ進める作業では、失敗したステップを最大3回まで自動で再試行します。
 - **繰り返しの一時停止：** メンバーが同じことを10回続けて行い、結果も同じなら、その手順は止まります。続けるか、担当を替えるか、やめるかを選べます。
-- **通知：** お使いのAIが Slack、Discord、Telegram などを接続できます。[簡単なものと難しいもの](docs/NOTIFICATIONS.md)
+- **通知：** **接続と設定**でパソコンのポップアップ通知をオンにできます。スマートフォンで受け取るには、お使いのAIが Slack、Discord、Telegram などを接続できます。2つの通知は別々に設定でき、知らせる場面とタスク名の表示をそれぞれ選べます。[簡単なものと難しいもの](docs/NOTIFICATIONS.md)
 
 #### ファイルと作業の再開
 

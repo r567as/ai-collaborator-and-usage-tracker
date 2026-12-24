@@ -17,16 +17,25 @@ from . import config, words
 WATCHED = 10  # Seconds. The page asks for news at least every 4 seconds while it is in front.
 HELPER = Path(__file__).with_name("toast.py")
 ICON = config.ROOT / "web" / "icon.png"
-MAC = ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run"]
+SLOW = 15  # Seconds until a helper that says nothing is ended
+KEEP = 100  # Older pop-ups can no longer be clicked. toast.py keeps fewer.
 last = dict(error=None)
-looked = float("-inf")
+looks, looking_lock = {}, threading.Lock()
 clicked = lambda key, raised: None  # The hub puts its own function here.
 
 
-def looking(now):
-    """The page says whether the user has it in front."""
-    global looked
-    looked = time.monotonic() if now else float("-inf")
+def looking(page, number, now):
+    """A page says whether the user has it in front. Its reports are numbered, because an older one may arrive later."""
+    with looking_lock:
+        for old in [p for p, (_, at) in looks.items() if time.monotonic() - at > 3600]:
+            del looks[old]
+        if number > looks.get(page, (0, 0))[0]:
+            looks[page] = (number, time.monotonic() if now else time.monotonic() - WATCHED)
+
+
+def watched():
+    with looking_lock:
+        return any(time.monotonic() - at < WATCHED for _, at in looks.values())
 
 
 def problem():
@@ -50,28 +59,50 @@ class Helper:
         threading.Thread(target=self.listen, args=(self.process,), daemon=True).start()
 
     def listen(self, process):
-        for line in process.stdout:
-            row = json.loads(line)
-            if row.get("clicked"):
-                clicked(self.waiting.get(row["id"], {}).get("key", ""), row["raised"])
-            elif row["id"] in self.waiting:
-                self.waiting[row["id"]]["error"] = row.get("error")
-                self.waiting[row["id"]]["told"].set()
+        try:
+            for line in process.stdout:
+                row = json.loads(line)
+                with self.lock:
+                    known = self.waiting.get(row["id"])
+                if known and row.get("clicked"):
+                    clicked(known["key"], row["raised"])
+                elif known:
+                    known["error"] = row.get("error")
+                    known["told"].set()
+        except (ValueError, KeyError, OSError):
+            pass
+        finally:
+            process.kill()  # Without a reader it is of no use. The next pop-up starts a new one.
+            process.wait()
+            with self.lock:
+                for row in self.waiting.values():
+                    row["told"].set()
 
     def show(self, key, title, text):
-        number, row = next(self.numbers), dict(key=key, error="The pop-up did not appear", told=threading.Event())
-        line = dict(id=number, title=title, text=text, image=ICON.as_uri(), profile=str(config.LOCAL / "window"))
+        row = dict(key=key, error="The pop-up did not appear", told=threading.Event())
         with self.lock:
+            number = next(self.numbers)
             self.waiting[number] = row
+            for old in list(self.waiting)[:-KEEP]:
+                del self.waiting[old]
             if not self.process or self.process.poll() is not None:
                 self.start()
-            self.process.stdin.write(json.dumps(line).encode() + b"\n")
-            self.process.stdin.flush()
-        row["told"].wait(10)
+            process = self.process
+            line = dict(id=number, title=title[:200], text=text[:200], image=ICON.as_uri(), profile=str(config.LOCAL / "window"))
+            process.stdin.write(json.dumps(line).encode() + b"\n")
+            process.stdin.flush()
+        if not row["told"].wait(SLOW):
+            process.kill()  # It hangs. This also frees anyone who waits to write to it.
         return row["error"]
 
 
 helper = Helper()
+
+
+def script(title, text):
+    """AppleScript for macOS. It goes through standard input, because other accounts can see the arguments of a program."""
+    quoted = ['"' + " ".join(x.split()).replace("\\", "\\\\").replace('"', '\\"') + '"' for x in (title, text)]
+    return f"display notification {quoted[1]} with title {quoted[0]}"
 
 
 def show(key, title, text):
@@ -81,42 +112,53 @@ def show(key, title, text):
         if not error and os.name == "nt":
             error = helper.show(key, title, text)
         elif not error:
-            args = ["osascript", *MAC, title, text] if sys.platform == "darwin" else ["notify-send", "-a", "AI Collaborator", "-i", str(ICON), "--", title, text]
-            done = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, env=config.child_environment([]), timeout=10)
+            mac = sys.platform == "darwin"
+            args = ["osascript", "-"] if mac else ["notify-send", "-a", "AI Collaborator", "-i", str(ICON), "--", title, text]
+            done = subprocess.run(args, input=script(title, text).encode() if mac else b"", capture_output=True, env=config.child_environment([]), timeout=10)
             error = "The pop-up did not appear" if done.returncode else None
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         error = "The pop-up did not appear"
     last["error"] = error
     return error
 
 
-def test():
-    return show("connections", words.say("test"), words.say("look"))
+def second_line(event=None, clickable=True):
+    """Only Windows reports a click."""
+    return words.say("look_usage" if event == "quota_low" else "look") if clickable and os.name == "nt" else "AI Collaborator"
+
+
+def titles():
+    """notify-send only takes its text as an argument, where other accounts on the computer can read it."""
+    return os.name == "nt" or sys.platform == "darwin"
+
+
+def test(clickable=True):
+    return show("connections", words.say("test"), second_line(clickable=clickable))
 
 
 def offer(notice, title=None):
-    """The pop-up for a notice, if the user wants one. None while they look at the hub, except when usage runs low.
-    Returns the thread that shows it."""
+    """What show() needs for this notice, or None if the user wants no pop-up for it.
+    There is none about a task while they look at the hub. Low usage is always shown."""
     try:
         setting = config.settings()
     except config.ConfigError:
         return None
     event = notice["event"]
-    if not setting["popup"] or event not in setting["popup_events"] or event != "quota_low" and time.monotonic() - looked < WATCHED:
+    if not setting["popup"] or event not in setting["popup_events"] or event != "quota_low" and watched():
         return None
-    text = title if title and setting["popup_title"] else words.say("look_usage" if event == "quota_low" else "look")
-    thread = threading.Thread(target=show, args=(notice["url"].rpartition("#")[2], notice["text"], text), daemon=True)
-    thread.start()
-    return thread
+    text = title if title and setting["popup_title"] and titles() else second_line(event)
+    return notice["url"].rpartition("#")[2], notice["text"], text
 
 
 def change(data):
-    names = {"on": "popup", "events": "popup_events", "title": "popup_title"}
+    config.picked(data)
     if data.get("on") and problem():
         raise config.ConfigError(problem())
-    config.save_settings({names[k]: v for k, v in data.items()})
+    names = {"on": "popup", "title": "popup_title"}
+    config.save_settings(lambda now: {**{names[k]: data[k] for k in names if k in data},
+                                      **({"popup_events": config.merged(now["popup_events"], data["events"])} if "events" in data else {})})
 
 
 def view():
     setting = config.settings()
-    return dict(on=setting["popup"], events=setting["popup_events"], title=setting["popup_title"], problem=problem(), error=last["error"])
+    return dict(on=setting["popup"], events=setting["popup_events"], title=setting["popup_title"], titles=titles(), problem=problem(), error=last["error"])

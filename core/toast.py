@@ -23,7 +23,8 @@ IDS = dict(xml="f7f3a506-1e87-42d6-bcfb-b8c809fa5494", xml_io="6cd0e74e-ee65-448
 OFF = {1: "Windows has notifications from the hub turned off", 2: "Windows has notifications turned off",
        3: "Notifications are turned off by your organization", 4: "Windows doesn't allow notifications from the hub"}
 P = ctypes.c_void_p
-KEEP = []  # Windows holds pointers to these.
+KEEP = 50  # Older notifications stay visible, but can no longer be clicked.
+SHOWN, LISTENERS = [], []
 speaking = threading.Lock()
 
 
@@ -41,6 +42,26 @@ def call(thing, place, *args):
     table = ctypes.cast(ctypes.cast(thing, ctypes.POINTER(P))[0], ctypes.POINTER(P))
     kinds = [type(a) if isinstance(a, ctypes._SimpleCData) else P for a in args]
     ok(ctypes.WINFUNCTYPE(ctypes.c_long, P, *kinds)(table[place])(thing, *args))
+
+
+class Used(list):
+    """Gives back every object that was added to it at the end of a with block."""
+    def __enter__(self):
+        return self
+
+    def new(self):
+        self.append(P())
+        return self[-1]
+
+    def __exit__(self, *_):
+        for thing in reversed(self):
+            release(thing)
+
+
+def release(thing):
+    if thing:
+        table = ctypes.cast(ctypes.cast(thing, ctypes.POINTER(P))[0], ctypes.POINTER(P))
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, P)(table[2])(thing)
 
 
 def ask(thing, name):
@@ -70,25 +91,46 @@ def factory(name, interface):
     return found
 
 
-def listener(action):
-    """An object with the four functions Windows needs to report a click."""
-    wanted = {bytes(guid(n)) for n in ("clicked", "unknown", "agile")}
+class Listener:
+    """An object with the four functions Windows needs to report a click. It counts who still holds it, as Windows expects."""
+    def __init__(self, action):
+        self.action, self.count, self.lock = action, 0, threading.Lock()
+        wanted = {bytes(guid(n)) for n in ("clicked", "unknown", "agile")}
 
-    def query(this, name, out):
-        good = ctypes.string_at(name, 16) in wanted
-        ctypes.cast(out, ctypes.POINTER(P))[0] = this if good else None
-        return 0 if good else -2147467262  # E_NOINTERFACE
+        def query(this, name, out):
+            good = ctypes.string_at(name, 16) in wanted
+            ctypes.cast(out, ctypes.POINTER(P))[0] = this if good else None
+            if good:
+                self.change(1)
+            return 0 if good else -2147467262  # E_NOINTERFACE
 
-    def invoke(*_):
-        action()
-        return 0
-    kinds = [ctypes.WINFUNCTYPE(ctypes.c_long, P, P, P), ctypes.WINFUNCTYPE(ctypes.c_ulong, P),
-             ctypes.WINFUNCTYPE(ctypes.c_ulong, P), ctypes.WINFUNCTYPE(ctypes.c_long, P, P, P)]
-    functions = [kind(f) for kind, f in zip(kinds, (query, lambda _: 1, lambda _: 1, invoke))]
-    table = (P * 4)(*[ctypes.cast(f, P) for f in functions])
-    this = (P * 1)(ctypes.addressof(table))
-    KEEP.append((functions, table, this))
-    return ctypes.cast(this, P)
+        def invoke(*_):
+            self.action()
+            return 0
+        kinds = [ctypes.WINFUNCTYPE(ctypes.c_long, P, P, P), ctypes.WINFUNCTYPE(ctypes.c_ulong, P),
+                 ctypes.WINFUNCTYPE(ctypes.c_ulong, P), ctypes.WINFUNCTYPE(ctypes.c_long, P, P, P)]
+        self.functions = [kind(f) for kind, f in zip(kinds, (query, lambda _: self.change(1), lambda _: self.change(-1), invoke))]
+        self.table = (P * 4)(*[ctypes.cast(f, P) for f in self.functions])
+        self.this = (P * 1)(ctypes.addressof(self.table))
+        self.pointer = ctypes.cast(self.this, P)
+
+    def change(self, by):
+        with self.lock:
+            self.count += by
+            return self.count
+
+
+def forget():
+    """Let go of the oldest notifications. Their listeners go once Windows has let go of them too."""
+    while len(SHOWN) > KEEP:
+        toast, mark = SHOWN.pop(0)
+        try:
+            call(toast, 12, mark)
+        except OSError:
+            pass
+        release(toast)
+    held = {id(x) for x in LISTENERS[-1:]}  # The newest may not have been given to Windows yet.
+    LISTENERS[:] = [x for x in LISTENERS if x.count > 0 or id(x) in held]
 
 
 def layout(row):
@@ -98,25 +140,38 @@ def layout(row):
 
 
 def show(row, clicked):
-    made = P()
-    with Text(XML) as name:
-        ok(combase.RoActivateInstance(name, ctypes.byref(made)))
-    with Text(layout(row)) as text:
-        call(ask(made, "xml_io"), 6, text)
-    toast, notifier, setting, mark = P(), P(), ctypes.c_int(), ctypes.c_int64()
-    call(factory(TOAST, "toast_factory"), 6, ask(made, "xml"), ctypes.byref(toast))
-    with Text(APP) as app:
-        call(factory(MANAGER, "manager"), 7, app, ctypes.byref(notifier))
-    call(notifier, 8, ctypes.byref(setting))
-    if setting.value:
-        raise OSError(OFF.get(setting.value, "Windows doesn't allow notifications from the hub"))
-    call(toast, 11, listener(clicked), ctypes.byref(mark))
-    call(notifier, 6, toast)
-    KEEP.append((toast, notifier))
+    toast, setting, mark = P(), ctypes.c_int(), ctypes.c_int64()
+    with Used() as used:
+        made, notifier = used.new(), used.new()
+        with Text(XML) as name:
+            ok(combase.RoActivateInstance(name, ctypes.byref(made)))
+        used.append(ask(made, "xml_io"))
+        with Text(layout(row)) as text:
+            call(used[-1], 6, text)
+        used.append(factory(MANAGER, "manager"))
+        with Text(APP) as app:
+            call(used[-1], 7, app, ctypes.byref(notifier))
+        call(notifier, 8, ctypes.byref(setting))
+        if setting.value:
+            raise OSError(OFF.get(setting.value, "Windows doesn't allow notifications from the hub"))
+        used.append(ask(made, "xml"))
+        used.append(factory(TOAST, "toast_factory"))
+        call(used[-1], 6, used[-2], ctypes.byref(toast))
+        LISTENERS.append(Listener(clicked))
+        try:
+            call(toast, 11, LISTENERS[-1].pointer, ctypes.byref(mark))
+            call(notifier, 6, toast)
+        except OSError:
+            release(toast)
+            raise
+    SHOWN.append((toast, mark))
+    forget()
 
 
 def bring_forward(profile):
-    """The window of the browser that uses this profile. Such a browser has one hidden window named after the folder."""
+    """The window of the browser that uses this profile. Such a browser has one hidden window named after the folder.
+    True if there is a window. Windows may refuse to put it in front. Then the page follows the click when the user turns to it,
+    which is better than a second window."""
     user = ctypes.WinDLL("user32")
     user.FindWindowExW.restype, user.FindWindowExW.argtypes = P, [P, P, ctypes.c_wchar_p, ctypes.c_wchar_p]
     for name in ("GetWindowThreadProcessId", "IsWindowVisible", "IsIconic", "ShowWindow", "SetForegroundWindow"):
@@ -131,7 +186,10 @@ def bring_forward(profile):
         if found.value == owner.value and user.IsWindowVisible(window):
             if user.IsIconic(window):
                 user.ShowWindow(window, 9)  # SW_RESTORE
-            user.SetForegroundWindow(window)
+            if not user.SetForegroundWindow(window):
+                user.ShowWindow(window, 6)  # SW_MINIMIZE. Windows usually allows a window to come back from there.
+                user.ShowWindow(window, 9)
+                user.SetForegroundWindow(window)
             return True
     return False
 

@@ -29,7 +29,7 @@ class Hub:
         copies.tidy()
         self.engine = engine.Engine(self.store, self.task_done)
         self.tracker = quota.Tracker(self.store, self.quota_low, self.tidy)
-        self.goto, self.show = None, lambda: None  # hub.py knows how to open a window.
+        self.goto, self.clicks, self.show = None, 0, lambda: None  # hub.py knows how to open a window.
         popup.clicked = self.popup_clicked
         self.tidied = 0
         self.tidy()
@@ -61,8 +61,9 @@ class Hub:
                             text=words.say("quota_low", data["name"], f"{data['left']:g}", data["window"])))
 
     def popup_clicked(self, key, raised):
-        """The page goes there as soon as it is in front."""
-        self.goto = key
+        """The page goes there as soon as it is in front, and then says that it did. A newer click replaces an older one."""
+        self.clicks += 1
+        self.goto = dict(id=self.clicks, to=key)
         if not raised:
             self.show()
 
@@ -89,7 +90,7 @@ class Hub:
             popups = None
             problems.append(str(exc))
         try:
-            channels = [dict(name=c["name"], on=c.get("enabled", True), title=c.get("include_title", False), events=c.get("events", list(notify.EVENTS)),
+            channels = [dict(name=c["name"], on=bool(c.get("enabled", True)), title=c.get("include_title") is True, events=c.get("events", list(notify.EVENTS)),
                              last=notify.RESULTS.get(c["name"])) for c in notify.everyone()]
         except config.ConfigError as exc:
             channels = []
@@ -406,10 +407,14 @@ class Handler(BaseHTTPRequestHandler):
         if (method, path) == ("POST", "/api/ticket"):
             return 200, dict(ticket=self.server.access.ticket())
         if (method, path) == ("GET", "/api/state"):
-            if "looking" in query:
-                popup.looking(query["looking"] == ["1"])
-            goto, hub.goto = hub.goto, None
-            return 200, dict(hub.state(), goto=goto)
+            return 200, dict(hub.state(), goto=hub.goto)
+        if (method, path) == ("POST", "/api/looking"):
+            if not isinstance(data.get("page"), str) or len(data["page"]) > 60 or type(data.get("n")) is not int or type(data.get("now")) is not bool:
+                raise engine.Refused(400, "Nothing to change here")
+            popup.looking(data["page"], data["n"], data["now"])
+            if (goto := hub.goto) and goto["id"] == data.get("went"):
+                hub.goto = None
+            return 200, dict(done=True)
         if (method, path) == ("POST", "/api/shutdown"):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return 200, dict(closing=True)
@@ -480,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
             error = popup.test()
             return 200, dict(sent=not error, error=error)
         if (method, path) == ("POST", "/api/notify/test"):
-            row = next((c for c in notify.everyone() if c["name"] == data.get("name")), None)
+            row = notify.one(data.get("name"))
             if not row:
                 raise engine.Refused(404, "No such channel")
             error = notify.send(row, dict(event="test", title="AI Collaborator", text=words.say("test"), url=f"http://127.0.0.1:{hub.port}/"))

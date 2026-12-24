@@ -86,7 +86,8 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `POST /api/quota/refresh`, `/settings` | Reads usage now, changes the settings described in [QUOTA](QUOTA.md) |
 | `POST /api/quota/account` | Use the pending `member` and `at`, with `reason` set to `normal`, `reset`, `plan` or `switch`. For a switch, supply an `account` label. Both quota GET routes accept `accounts` as a URL-encoded JSON map of member ids to labels |
 | `POST /api/notify/test` | Send a real test to the channel identified by `name`. Ask the user first |
-| `POST /api/notify/set` | The user's choices for the chat app `name`: `on`, `events`, `title` |
+| `POST /api/notify/set` | The user's choices for the chat app `name`: `on`, `title` and single events, such as `{"events": {"done": false}}` |
+| `POST /api/looking` | The page says whether it is in front (`now`), with its own `page` id and a rising number `n`. `went` confirms the `goto` from `/api/state`, which a click on a pop-up sets |
 | `POST /api/popup`, `/api/popup/test` | The same choices for pop-ups on this computer, without a name. The test shows a real one |
 | `POST /api/shutdown` | Closes the hub |
 

@@ -181,12 +181,14 @@ function locked() {
 }
 // One way to send notices: a switch, a test and, while it is on, what it tells about.
 function noticeRow(c, path, who, label, titleLabel) {
-  const set = change => act(async e => { const id = e?.currentTarget?.id; try { await api(path === 'popup' ? path : path + '/set', { ...who, ...change }); } finally { await load(); await draw(true); if (id) document.getElementById(id)?.focus({ preventScroll: true }); } });
+  const set = change => act(async e => { const id = e?.currentTarget?.id; try { await api(path === 'popup' ? path : path + '/set', { ...who, ...change }); } finally {
+    await load(); const now = document.activeElement?.id || id; // Turning a box off for the request takes its focus away. The user may have moved on.
+    await draw(true); if (now) document.getElementById(now)?.focus({ preventScroll: true }); } });
   const box = (name, checked, text, change, extra) => el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `${path}-${c.name || ''}-${name}`, checked, ...extra, onchange: e => set(change(e.target.checked))(e) }), text);
   const test = act(async () => { const r = await api(path + '/test', who); toast(r.sent ? path === 'popup' ? T.popupSent : T.sent : say(r.error)); });
   return [el('div', { class: 'row top' }, box('on', c.on, el('b', {}, label), on => ({ on }), { role: 'switch' }), el('button', { onclick: test }, T.sendTest)),
-    c.on && el('div', { class: 'row kinds' }, Object.entries(T.noticeKinds).map(([k, text]) => box(k, c.events.includes(k), text, on => ({ events: Object.keys(T.noticeKinds).filter(x => x === k ? on : c.events.includes(x)) })))),
-    c.on && box('title', c.title, titleLabel, title => ({ title }))].filter(Boolean);
+    c.on && el('div', { class: 'row kinds' }, Object.entries(T.noticeKinds).map(([k, text]) => box(k, c.events.includes(k), text, on => ({ events: { [k]: on } })))),
+    c.on && c.titles !== false && box('title', c.title, titleLabel, title => ({ title }))].filter(Boolean);
 }
 function connections() {
   if (!state.unlocked) return locked();
@@ -682,7 +684,15 @@ function clock() {
   const utc = `UTC${off < 0 ? '−' : '+'}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
   $('#zone').textContent = /^(GMT|UTC)[+-]/.test(zone) ? utc : `${zone} · ${utc}`; $('#now').textContent = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
-async function load() { const q = $('#search').hidden ? '' : $('#search').value.trim(); [state, tasks] = await Promise.all([api('state' + (document.hasFocus?.() ? '?looking=1' : '')), api('tasks' + (favoritesOnly ? '?favorite=1'+(q?'&q='+encodeURIComponent(q):'') : q?'?q='+encodeURIComponent(q):''))]); }
+// Pop-ups about tasks wait while a page is in front. The hub hears it at once, not only with the next look at the state.
+const pageId = Math.random().toString(36).slice(2) + Date.now().toString(36); let looks = 0, went = 0;
+const inFront = (now = !!document.hasFocus?.()) => { if (now || looks) return api('looking', { page: pageId, n: ++looks, now, went }).catch(() => {}); };
+// A click on a pop-up. Only the page in front follows it.
+function followClick() {
+  const g = state.goto; if (!g || g.id === went || !document.hasFocus?.()) return;
+  went = g.id; inFront(true); if (location.hash.slice(1) !== g.to) location.hash = g.to;
+}
+async function load() { const q = $('#search').hidden ? '' : $('#search').value.trim(); [state, tasks] = await Promise.all([api('state'), api('tasks' + (favoritesOnly ? '?favorite=1'+(q?'&q='+encodeURIComponent(q):'') : q?'?q='+encodeURIComponent(q):''))]); }
 let drawing = 0, dockFor = null, firstVisit=true;
 // A page that refreshes by itself must not take a menu or a field away while it is in use.
 const busyHere = () => ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && view.contains(document.activeElement);
@@ -801,7 +811,7 @@ async function tick() {
       const recent=memory.get('last');
       if(!location.hash && !memory.get('draft-') && recent && tasks.some(t=>t.id===recent))location.hash=recent;
     }
-    if (state.goto != null) location.hash = state.goto; // A click on a pop-up
+    inFront(); followClick();
     if (unsent().length) sendSoon();
     await draw(); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
   catch (e) { ok = false; if (e.status === 401) noKey(); else if ($('#local').classList.contains('on')) toast(e.message); }
@@ -842,5 +852,5 @@ $('#find').onclick = e => { const s = $('#search'); s.hidden = !s.hidden; e.curr
 let searching = 0; $('#search').oninput = () => { drawHistory(); clearTimeout(searching); searching = setTimeout(tick, 250); };
 addEventListener('hashchange', () => { if (state?.members) canSend(); side(false); $('#rowMenu').hidePopover(); enter().then(tick); main.focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if (e.key === 'Escape') side(false); });
-addEventListener('blur', () => { if (state?.unlocked) api('state?looking=0').then(s => { if (s.goto != null) location.hash = s.goto; }).catch(() => {}); }); // Pop-ups wait only while the page is in front.
+addEventListener('blur', () => inFront(false)); addEventListener('focus', () => { inFront(true); tick(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

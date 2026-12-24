@@ -331,11 +331,26 @@ def settings(data=None):
 saving = threading.Lock()
 
 
+def picked(data):
+    """A choice about notices from the page: on, title and single events, such as {"events": {"done": false}}."""
+    events = data.get("events", {})
+    if any(type(data.get(k, True)) is not bool for k in ("on", "title")) or not isinstance(events, dict) \
+            or any(k not in EVENTS or type(v) is not bool for k, v in events.items()):
+        raise ConfigError("Check the notification settings")
+
+
+def merged(events, changes):
+    """Only the events that were changed, so that two quick clicks can't undo each other."""
+    return [e for e in EVENTS if changes.get(e, e in events)]
+
+
 def save_settings(changes):
-    """Change some settings and keep the rest of the user's file. Nothing is written if a value isn't allowed."""
+    """Change some settings and keep the rest of the user's file. Nothing is written if a value isn't allowed.
+    changes may be a function that gets the settings as they are now."""
     with saving:  # Two changes at once must both stay.
         old = _json("settings.json", {})
-        new = dict(old if isinstance(old, dict) else {}, **changes)
+        old = old if isinstance(old, dict) else {}
+        new = dict(old, **(changes(settings(old)) if callable(changes) else changes))
         settings(new)
         write_json("settings.json", new)
 

@@ -236,6 +236,17 @@ class EngineCase(Case):
 
 
 class EngineTest(EngineCase):
+    def test_it_is_busy_until_the_notice_is_out(self):
+        self.connect(cli("one"))
+        seen = []
+        self.engine.notify = lambda *a: seen.append((dict(self.engine.running), self.engine.busy()))
+        self.engine.create(dict(text="x", mode="solo", members=["one"]))
+        end = time.monotonic() + 20
+        while not seen or self.engine.busy():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.02)
+        self.assertEqual(seen, [({}, True)])
+
 
     def test_locked_until_connected(self):
         self.members(cli("one"))
@@ -674,48 +685,118 @@ class NotifyTest(Case):
 class PopupTest(Case):
     def setUp(self):
         super().setUp()
-        popup.looking(False)
-        shown = mock.patch.object(popup, "show", return_value=None)
-        self.show = shown.start()
-        self.addCleanup(shown.stop)
+        popup.looks.clear()
+        self.addCleanup(popup.looks.clear)
 
     def offer(self, event="done", title="Secret plan", url="http://127.0.0.1:1/#0123456789ab"):
-        self.show.reset_mock()
-        if thread := popup.offer(dict(event=event, text="One finished a task", url=url), title):
-            thread.join(5)
-        return self.show.call_args and self.show.call_args.args
+        return popup.offer(dict(event=event, text="One finished a task", url=url), title)
 
     def test_off_until_the_user_wants_them(self):
         self.assertIsNone(self.offer())
         config.save_settings({"popup": True, "popup_events": ["done", "quota_low"]})
-        self.assertEqual(self.offer(), ("0123456789ab", "One finished a task", words.say("look")))
+        self.assertEqual(self.offer(), ("0123456789ab", "One finished a task", popup.second_line()))
         self.assertIsNone(self.offer("failed"))
         config.save_settings({"popup_title": True})
-        self.assertEqual(self.offer()[2], "Secret plan")
+        for safe in (True, False):  # Where other accounts could read the title, it isn't shown.
+            with mock.patch.object(popup, "titles", return_value=safe):
+                self.assertEqual("Secret plan" in self.offer(), safe)
 
     def test_none_while_the_user_looks_at_the_hub(self):
         config.save_settings({"popup": True})
-        popup.looking(True)
+        popup.looking("a", 2, True)
+        popup.looking("a", 1, False)  # An older report that arrives late changes nothing.
         self.assertIsNone(self.offer())
         self.assertEqual(self.offer("quota_low", None, "http://127.0.0.1:1/#usage")[0], "usage")
-        popup.looking(False)
+        popup.looking("b", 1, False)  # Another window
+        self.assertIsNone(self.offer())
+        popup.looking("a", 3, False)
         self.assertTrue(self.offer())
 
     def test_chat_apps_and_popups_do_not_change_each_other(self):
         row = dict(name="chat", command=["x"], env=["A_URL"], events=["failed"])
         config.write_json("notify.json", {"channels": [row]})
         with mock.patch.object(popup, "problem", return_value=None):
-            popup.change(dict(on=True, events=["done"]))
+            popup.change(dict(on=True, events=dict(done=False)))
         self.assertEqual(notify.everyone(), [row])
         self.assertTrue(notify.change("chat", dict(on=False, title=True)))
         self.assertEqual(notify.everyone(), [dict(row, enabled=False, include_title=True)])
         self.assertEqual(notify.channels(), [])
-        self.assertEqual((popup.view()["on"], popup.view()["events"], popup.view()["title"]), (True, ["done"], False))
+        self.assertEqual((popup.view()["on"], popup.view()["events"], popup.view()["title"]), (True, ["needs_you", "failed", "quota_low"], False))
         self.assertFalse(notify.change("other", dict(on=True)))
-        for wrong in (dict(on="yes"), dict(events=["lunch"]), dict(events=None)):
+        for wrong in (dict(on="yes"), dict(title=1), dict(events=["done"]), dict(events=dict(lunch=True)), dict(events=dict(done=1)), dict(events=None)):
             for change in (popup.change, lambda data: notify.change("chat", data)):
                 with self.assertRaises(config.ConfigError), mock.patch.object(popup, "problem", return_value=None):
                     change(wrong)
+
+    def test_quick_choices_all_count(self):
+        config.write_json("notify.json", {"channels": [dict(name="chat", command=["x"])]})
+        jobs = [threading.Thread(target=change, args=(dict(events={e: False}),)) for e in config.EVENTS[:3]
+                for change in (popup.change, lambda data: notify.change("chat", data))]
+        for job in jobs:
+            job.start()
+        for job in jobs:
+            job.join(10)
+        self.assertEqual(popup.view()["events"], ["quota_low"])
+        self.assertEqual(notify.everyone()[0]["events"], ["quota_low"])
+
+    def test_two_chat_apps_with_one_name(self):
+        rows = [dict(name="chat", command=["x"], enabled=1), dict(name="chat", command=["y"])]  # Both worked before the page could change them.
+        config.write_json("notify.json", {"channels": rows})
+        self.assertEqual(notify.channels(), rows)
+        for action in (lambda: notify.one("chat"), lambda: notify.change("chat", dict(title=True))):
+            with self.assertRaisesRegex(config.ConfigError, "same name"):
+                action()
+        self.assertEqual(notify.everyone(), rows)
+
+    def test_keys_in_a_title_are_hidden(self):
+        config.save_settings({"popup": True, "popup_title": True})
+        config.write_json("notify.json", {"channels": [dict(name="chat", command=["x"], include_title=True)]})
+        key, sent = "sk-" + "b" * 30, []
+        with mock.patch.object(notify, "start", lambda what, *args: sent.append(args)), mock.patch.object(popup, "titles", return_value=True):
+            notify.publish(notify.task_notice("done", "k", dict(members=["one"]), f"Try {key}", {}, 1))
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn(key, str(sent))
+        self.assertEqual(str(sent).count("Try "), 2)
+
+    def test_a_notice_on_its_way_is_known(self):
+        go = threading.Event()
+        notify.start(go.wait, 10)
+        self.assertTrue(notify.busy())
+        go.set()
+        end = time.monotonic() + 5
+        while notify.busy():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(.01)
+
+    def test_closing_waits_for_the_last_notice(self):
+        busy, order = [True, True, False, False, True, False, False], []  # A new task starts just before it would close.
+        made = mock.Mock()
+        made.hub.engine.busy.side_effect = lambda: order.append("look") or busy.pop(0)
+        made.shutdown.side_effect = lambda: order.append("close")
+        with mock.patch.object(window, "wait_until_closed"), mock.patch.object(window, "is_open", return_value=False), \
+                mock.patch.object(notify, "busy", side_effect=[True, False, False]), mock.patch.object(hub.time, "sleep"):
+            hub.follow(made)
+        self.assertEqual(order[-1], "close")
+        self.assertEqual((busy, order.count("close")), ([], 1))
+
+    def test_apple_script_keeps_the_text_in_quotes(self):
+        self.assertEqual(popup.script('a "b" \\', "x\ny"), 'display notification "x y" with title "a \\"b\\" \\\\"')
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_a_click_reaches_the_listener_and_nothing_is_kept(self):
+        hits = []
+        one = toast.Listener(lambda: hits.append(1))
+        for name in ("clicked", "unknown", "agile"):
+            toast.ask(one.pointer, name)
+        with self.assertRaises(OSError):
+            toast.ask(one.pointer, "xml")
+        toast.call(one.pointer, 3, None, None)
+        self.assertEqual((hits, one.count), ([1], 3))
+        for _ in range(3):
+            toast.release(one.pointer)
+        with mock.patch.object(toast, "LISTENERS", [one, toast.Listener(None)]) as rows:
+            toast.forget()
+            self.assertNotIn(one, rows)
 
     def test_text_cannot_change_the_layout(self):
         from xml.dom import minidom
@@ -728,6 +809,7 @@ class PopupTest(Case):
         fake.write_text("""import json,sys
 for line in sys.stdin:
     row=json.loads(line)
+    if row["title"]=="silent":continue
     print(json.dumps(dict(id=row["id"],error="no" if row["title"]=="bad" else None)),flush=True)
     if row["title"]=="click":print(json.dumps(dict(id=row["id"],clicked=True,raised=False)),flush=True)
     if row["title"]=="end":break
@@ -738,6 +820,11 @@ for line in sys.stdin:
             self.assertIsNone(helper.show("b", "click", "x"))
             self.assertEqual(seen.get(timeout=10), ("b", False))
             self.assertIsNone(helper.show("c", "end", "x"))
+            helper.process.wait(10)
+            helper.process.stdin.close()
+            helper.process.stdout.close()
+            with mock.patch.object(popup, "SLOW", 1.5):
+                self.assertTrue(helper.show("e", "silent", "x"))  # It hangs, so it is ended.
             helper.process.wait(10)
             helper.process.stdin.close()
             helper.process.stdout.close()
@@ -790,15 +877,21 @@ class ServerTest(Case):
         config.write_json("notify.json", {"channels": [dict(name="chat", command=["x"])]})
         with mock.patch.object(popup, "problem", return_value=None):
             self.assertEqual(self.call("POST", "/api/popup", dict(on=True))[0], 200)
-        self.assertEqual(self.call("POST", "/api/notify/set", dict(name="chat", events=["failed"]))[0], 200)
+        self.assertEqual(self.call("POST", "/api/notify/set", dict(name="chat", events=dict(failed=False)))[0], 200)
         for path, body in (("popup", {}), ("popup", dict(name="x")), ("popup", dict(on=1)), ("notify/set", dict(name="chat")), ("notify/set", dict(name="chat", command=["y"]))):
             self.assertIn(self.call("POST", "/api/" + path, body)[0], (400, 409), (path, body))
         self.assertEqual(self.call("POST", "/api/notify/set", dict(name="other", on=True))[0], 404)
+        state = lambda: json.loads(self.call("GET", "/api/state")[1])
+        look = lambda **data: self.call("POST", "/api/looking", dict(dict(page="p", n=1, now=True), **data))[0]
+        self.server.hub.popup_clicked("0123456789ab", True)
         self.server.hub.popup_clicked("usage", True)
-        state = json.loads(self.call("GET", "/api/state?looking=1")[1])
-        self.assertEqual((state["goto"], state["popup"]["on"], state["channels"][0]["events"]), ("usage", True, ["failed"]))
-        self.assertIsNone(json.loads(self.call("GET", "/api/state?looking=0")[1])["goto"])  # Only once.
-        self.assertEqual(popup.looked, float("-inf"))
+        self.assertEqual((state()["goto"], state()["popup"]["on"], state()["channels"][0]["events"]), (dict(id=2, to="usage"), True, ["done", "needs_you", "quota_low"]))
+        self.assertEqual(look(went=1), 200)
+        self.assertEqual(state()["goto"]["to"], "usage")  # It waits until the page in front has followed this click.
+        self.assertEqual(look(n=2, went=2), 200)
+        self.assertIsNone(state()["goto"])
+        self.assertTrue(popup.watched())
+        self.assertEqual([look(page=5), look(n="3"), look(now="yes")], [400] * 3)
 
     def test_other_sites_are_refused(self):
         for key in (None, "", "1", "x" * 43):
@@ -1176,7 +1269,7 @@ class SecondReviewTest(WorkCase):
     def test_a_window_opened_again_keeps_the_hub(self):
         looks = iter([True, False])
         made = mock.MagicMock()
-        made.hub.engine.running = {}
+        made.hub.engine.busy.return_value = False
         with mock.patch.object(window, "wait_until_closed") as waits, mock.patch.object(window, "is_open", side_effect=lambda: next(looks)):
             hub.follow(made)
         self.assertEqual((waits.call_count, made.shutdown.call_count), (2, 1))

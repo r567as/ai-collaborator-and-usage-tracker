@@ -225,11 +225,9 @@ def follow(server):
     """The window is closed, so the hub closes too. A task that is still running is finished first."""
     while True:
         window.wait_until_closed()
-        while server.hub.engine.running:
-            time.sleep(1)
-        time.sleep(1)  # The notice about the last task starts just after it ends.
-        notify.finish()
-        if not window.is_open():  # It may have been opened again during the task.
+        while server.hub.engine.busy() or notify.busy():  # Each notice has a time limit of its own.
+            time.sleep(0.5)
+        if not window.is_open() and not server.hub.engine.busy():  # It may have been opened again, or a new task has started.
             break
     server.shutdown()
 
@@ -299,12 +297,15 @@ def main():
         return print("The hub is closing")
     if args.do == "popup":
         try:
-            error = popup.test() if args.do_what == "test" else popup.change(dict(on=args.do_what == "on"))
+            error = popup.test(False) if args.do_what == "test" else popup.change(dict(on=args.do_what == "on"))
         except config.ConfigError as exc:
             error = str(exc)
         return sys.exit(error) if error else print("Shown. Ask the user whether they saw it" if args.do_what == "test" else f"Pop-ups are {args.do_what}")
     if args.do == "notify-test":
-        row = next((c for c in notify.everyone() if c["name"] == args.name), None)
+        try:
+            row = notify.one(args.name)
+        except config.ConfigError as exc:
+            sys.exit(str(exc))
         error = notify.send(row, dict(event="test", title="AI Collaborator", text=words.say("test"), url="")) if row else "No such channel"
         return sys.exit(error) if error else print("Sent. Ask the user whether it arrived")
     members, problems = config.members()

@@ -125,12 +125,23 @@ async function notices() {
   await run("noticeRow({ ...state.popup, on: true }, 'popup', {}, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: false } })");
   await run("noticeRow(state.channels[0], 'notify', { name: 'chat' }, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: true } })");
   const sent = calls.filter(c => c.body).map(c => [c.url, JSON.stringify(c.body)]);
-  check('Pop-ups and chat apps are saved separately', JSON.stringify(sent) === JSON.stringify([['/api/popup', JSON.stringify({ events: kinds.slice(1) })], ['/api/notify/set', JSON.stringify({ name: 'chat', events: ['done', 'failed'] })]]), sent);
+  check('Pop-ups and chat apps are saved separately', JSON.stringify(sent) === JSON.stringify([['/api/popup', JSON.stringify({ events: { done: false } })], ['/api/notify/set', JSON.stringify({ name: 'chat', events: { done: true } })]]), sent);
+}
+
+async function clicks() {
+  const { run, calls } = page(); const at = () => run('location.hash');
+  run("state.goto = { id: 1, to: 'usage' }; document.hasFocus = () => false; followClick()");
+  check('A window in the background leaves a click on a pop-up alone', at() === '' && !calls.length, at());
+  run("document.hasFocus = () => true; followClick()"); await null;
+  check('The window in front follows it and says so', at() === 'usage' && calls.at(-1).url === '/api/looking' && calls.at(-1).body.went === 1, calls.at(-1));
+  run("location.hash = ''; followClick()");
+  check('It follows a click only once', at() === '', at());
 }
 
 async function controls() {
   languages();
   await notices();
+  await clicks();
   for (const lang of ['en', 'zh', 'ko', 'ja']) {
     const { run, select, calls } = page();
     run("lang='" + lang + "'; T=TEXT[lang]; words()");

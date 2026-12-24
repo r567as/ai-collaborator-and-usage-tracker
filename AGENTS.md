@@ -50,7 +50,7 @@ You need no other file for this. Write it in the user's language, fill in what `
 3. Which of them may change files and run commands in a folder you pick? The others stay read-only.
 4. May I send one short test message to each, and a second one to those that may change files? The coding API needs one more for its tools, and another if it may change files. This uses your plan or costs a little.
 5. For which of them do you want to see the remaining usage? For Claude Code this adds a status line to its own settings file, `~/.claude/settings.json`. May I do that?
-6. Do you want a pop-up on this computer when a task ends or needs you? And do you want a message in an app such as Slack or Telegram? The two are set separately.
+6. Do you want a pop-up on this computer when a task ends or needs you? And do you want a message in an app such as Slack or Telegram? The two are set separately. May I send one test for each that you want?
 7. What should every assistant know in every task? For example your language, how you like answers, what you work on, or what they should never do. I'll shorten your answer and save it in the hub's **Memory**. You can change it or turn it off at any time. Leave it out if nothing comes to mind.
 
 ### 3. Connect

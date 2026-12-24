@@ -105,6 +105,7 @@ class Engine:
     def __init__(self, store, notify=None):
         self.store, self.notify = store, notify or (lambda *a: None)
         self.lock, self.running, self.live, self.waits = threading.RLock(), {}, {}, {}
+        self.telling = 0  # Turns that have ended but whose notice isn't on its way yet
         self.closing = False
 
     # Who may work
@@ -472,18 +473,28 @@ class Engine:
         except Exception as exc:  # The task must never stay "running" because of a bug.
             note = f"The hub hit an error: {type(exc).__name__}"
         with self.lock:
-            try:
-                if note == pace.LONG:
-                    self.store.write("update plans set body=? where task=? and turn=?", json.dumps(setup), key, turn)
-                self.store.set_task(key, status, note)
-            finally:
-                job = self.running.pop(key)
-                self.waits.pop(key, None)
-            self.advance(key, status, job)
-            if key in self.running:
-                return
-        if status != "stopped":
-            self.notify(status, key, setup)
+            self.telling += 1
+        try:
+            with self.lock:
+                try:
+                    if note == pace.LONG:
+                        self.store.write("update plans set body=? where task=? and turn=?", json.dumps(setup), key, turn)
+                    self.store.set_task(key, status, note)
+                finally:
+                    job = self.running.pop(key)
+                    self.waits.pop(key, None)
+                self.advance(key, status, job)
+                if key in self.running:
+                    return
+            if status != "stopped":
+                self.notify(status, key, setup)
+        finally:
+            with self.lock:
+                self.telling -= 1
+
+    def busy(self):
+        with self.lock:
+            return bool(self.running or self.telling)
 
     def solo(self, run):
         run.ask(run.names[0], "answer", run.edit_rule(), access=run.access, write=True)

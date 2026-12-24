@@ -2,6 +2,8 @@
 // The hub writes its messages in English. This turns the ones people meet into the page's language.
 // $1 and $2 are the parts in brackets. A message that isn't listed stays in English.
 const SAID = [
+  [/^Two chat apps have the same name\. Rename one in local\/notify\.json$/, '有两个聊天软件重名，请在 local/notify.json 里改掉一个', '이름이 같은 채팅 앱이 두 개 있습니다. local/notify.json에서 하나의 이름을 바꾸세요', '同じ名前のチャットアプリが2つあります。local/notify.json で片方の名前を変えてください'],
+  [/^Check the notification settings$/, '请检查通知设置', '알림 설정을 확인하세요', '通知の設定を確認してください'],
   [/^The pop-up did not appear$/, '弹窗没有出现', '팝업 알림이 표시되지 않았습니다', 'ポップアップ通知を表示できませんでした'],
   [/^Pop-ups need Windows 10 or newer$/, '弹窗需要 Windows 10 或更新的系统', '팝업 알림은 Windows 10 이상에서 쓸 수 있습니다', 'ポップアップ通知には Windows 10 以降が必要です'],
   [/^Pop-ups need the program (.+)$/, '弹窗需要系统里有 $1 这个程序', '팝업 알림을 쓰려면 $1 프로그램이 필요합니다', 'ポップアップ通知には $1 が必要です'],
