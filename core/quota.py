@@ -105,10 +105,10 @@ def reset_between(old, new):
     due, now_due = stamp(old["resets_at"]), stamp(new["resets_at"])
     if due and old["at"] < due <= new["at"]:
         return due
-    if due and new["at"] < due <= new["at"] + accounts.SOON and new["value"] > old["value"] + 1:
-        return new["at"]  # The clocks of the provider and this computer can differ a little.
-    rise = new["value"] - old["value"]
+    rise = round(new["value"] - old["value"], 4)
     moved = not (due and now_due) or abs(now_due - due) >= accounts.MOVED
+    if due and new["at"] < due <= new["at"] + accounts.SOON and rise > 1 and (new["value"] >= 100 or moved):
+        return new["at"]  # The clocks of the provider and this computer can differ a little.
     return "early" if rise > 1 and (new["value"] >= 100 or rise >= 10 and moved) and not new.get("normal") else None
 
 
@@ -263,7 +263,8 @@ class Tracker:
             if row["kind"] != "percent" or due and due <= now:  # An old reading of a period that is over
                 continue
             if row["value"] > setting["quota_low"]:
-                self.store.write("delete from lows where member=? and name=?", key, row["name"])
+                if row["value"] >= min(100, setting["quota_low"] + 10):  # Not when a reading only goes up and down a little.
+                    self.store.write("delete from lows where member=? and name=?", key, row["name"])
                 continue
             told = self.store.rows("select until from lows where member=? and name=?", key, row["name"])
             again = not told or told[0]["until"] and stamp(told[0]["until"]) <= now  # Low once more, in a new period

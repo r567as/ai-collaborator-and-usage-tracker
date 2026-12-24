@@ -1535,7 +1535,7 @@ class Daily(base.EngineCase):
         self.assertEqual(self.wait(key)[0]["setup"]["rounds"], 3)
 
     def test_a_failed_step_can_be_given_up(self):
-        from core import actions, turns
+        from core import actions, copies, turns
         self.connect(base.cli("one", access={"read": ["fail"]}))
         task, rows = self.go(mode="solo", members=["one"])
         key, count = task["id"], len(rows)
@@ -1546,6 +1546,7 @@ class Daily(base.EngineCase):
         self.assertEqual((self.store.task(key)["status"], details()["abandoned"], len(self.store.messages(key))), ("stopped", True, count))
         actions.manage(self.engine, key, dict(abandon=False, turn=1))
         self.assertEqual((details()["abandoned"], len(details()["unfinished"])), (False, 1))
+        self.assertEqual([self.store.task(key)[k] for k in ("status", "note")], [task["status"], task["note"]])  # As before
         actions.manage(self.engine, key, dict(abandon=True, turn=1))
         self.connect(base.cli("one"))
         self.engine.reply(key, dict(text="something else"))  # A new message starts without it.
@@ -1556,6 +1557,12 @@ class Daily(base.EngineCase):
         self.store.set_task(key, "needs_you")
         actions.manage(self.engine, key, dict(abandon=True, turn=2))
         self.assertEqual((self.store.task(key)["status"], details()["abandoned"]), ("needs_you", True))
+        # After that decision nothing is left, although one worker had failed.
+        saved = self.store.changes(key)
+        self.store.save_changes(key, 2, dict(saved["body"], folder=str(self.project), failed=["one"], left=[], stamp=1), saved["id"])
+        with mock.patch.object(copies, "view", return_value={}):
+            self.engine.use(key, saved["id"], {}, dict(rejected=["a"]))
+        self.assertEqual(self.store.task(key)["status"], "stopped")
 
     def test_only_editors_take_over_a_step_that_edits(self):
         from core import turns
@@ -1903,6 +1910,9 @@ print('never gets here')
         read(now+900,80,9000)
         read(now+1000,9,9000)
         self.assertEqual(seen,[15,14,13,10,9])
+        for n,left in enumerate((21,19,22,18)):  # The reading only goes up and down a little.
+            read(now+1100+n*100,left,9000)
+        self.assertEqual(seen,[15,14,13,10,9])
 
     def test_a_question_reaches_the_user_before_the_pause(self):
         from core import activity,server
@@ -2070,6 +2080,7 @@ print('never gets here')
         self.assertIn(None,rows[0]["points"])
 
     def test_a_reset_a_little_early_is_the_planned_one(self):
+        from datetime import datetime,timezone
         from core import config,quota
         self.now, L = time.time(), self.limit
         self.connect(base.cli("one",quota={"command":["fake"]}))
@@ -2078,6 +2089,11 @@ print('never gets here')
         used=view["members"][0]["rows"][0]["used"]
         self.assertEqual((used["used"],[e["reason"] for e in view["events"] if e["reason"] in ("reset","suspected")]),(5,["reset"]))
         self.assertEqual(config.SETTINGS["quota_minutes"],10)
+        # A small rise just before it isn't the reset. It would count as a whole period of use.
+        at=lambda minute,value,due: dict(at=minute*60,value=value,kind="percent",resets_at=datetime.fromtimestamp(due*60,timezone.utc).isoformat())  # noqa: E731
+        rows=[at(710,26.6,720),at(717,28.1,720),at(721,98,1020)]
+        self.assertEqual([quota.reset_between(a,b) for a,b in zip(rows,rows[1:])],[None,720*60.0])
+        self.assertEqual(quota.spent(rows,0,9e5)["used"],2)
 
     def test_a_small_rise_is_not_a_possible_reset(self):
         from core import quota
@@ -2090,6 +2106,7 @@ print('never gets here')
         self.assertEqual(found(4.8,100),"early")  # Full again, with the same reset time
         self.assertEqual(found(49.2,99.1,then=later),"early")  # Used again before the next reading
         self.assertEqual(found(20,97,None,None),"early")
+        self.assertEqual(found(6.4,16.4,None,None),"early")  # Exactly ten points
         # Such a rise doesn't make the use in this period look incomplete.
         rows=[dict(at=at,value=value,resets_at=later,kind="percent") for at,value in ((1000,50),(2800,52),(4600,49))]
         self.assertEqual(quota.spent(rows,0,9000),dict(used=3,added=0,partial=False))

@@ -94,8 +94,13 @@ def abandon(engine, key, task, data):
     if task["status"] not in ("failed", "stopped", "needs_you") or store.pending(key, turn):
         raise Refused(409, "No unfinished step")
     plan, kept = store.plan(key, turn), store.changes(key)
+    if data["abandon"] and not plan.get("abandoned"):
+        plan["before"] = [task["status"], task["note"]]
+    before = None if data["abandon"] else plan.pop("before", None)
     plan["abandoned"] = data["abandon"]
     store.write("insert or replace into plans values(?,?,?)", key, turn, json.dumps(plan))
+    if before:
+        store.set_task(key, *before)
     # Files that still wait for the user, or a last review to decide on, keep the task open.
     if data["abandon"] and not (task["status"] == "needs_you" and (plan.get("outcome") or kept and kept["turn"] == turn and copies.waiting(kept["body"]))):
         store.set_task(key, "stopped", None)

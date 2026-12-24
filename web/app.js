@@ -356,7 +356,7 @@ function drawDock() {
   const f = form(), all = ready(), running = open?.status === 'running', few = short(f), folder = f.folder.trim();
   const team = f.mode === 'custom' ? [] : everyone(f).filter(id => member(id).connected && !(f.mode === 'compare' && f.dropped?.includes(id)));
   if (!team.includes(f.tuned)) f.tuned = team[0];
-  const sign = JSON.stringify([key(), f, all, running, !!open && asks(open), open?.queue, open?.messages?.at(-1)?.turn, optionsOpen, lang, loadingModels.has(f.tuned)]); if (sign === dockSign) return; dockSign = sign;
+  const sign = JSON.stringify([key(), f, all, running, !!open && asks(open), open?.queue, open?.messages?.at(-1)?.turn, optionsOpen, lang, loadingModels.has(f.tuned), state.browser]); if (sign === dockSign) return; dockSign = sign;
   const focus = document.activeElement?.id;
   const person = (i, role) => { const m = member(f.members[i]), solo = f.mode === 'solo', s = el('select', { id: 'person' + i, title: m.name, 'aria-label': solo ? T.members : role, disabled: running, onchange: e => put(i, e.target.value) }, options([...(m.connected ? [] : [[m.id, `${m.name} (${T.locked})`]]), ...all.map(x => [x.id, x.name])], m.id)); return el('span', { class: 'chip pick' }, face(m), !solo && el('small', {}, role), s); };
   const chip = id => {
@@ -769,7 +769,7 @@ async function draw(force) {
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
-  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.name, m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => [c, last?.error]), state.popup, popupTested]) : 'new' + ready().map(m => m.id);
+  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.name, m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => [c, last?.error]), state.popup, popupTested, state.browser]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];

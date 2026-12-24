@@ -2,7 +2,6 @@
 
 It is off until the user turns it on. Even then an assistant gets it only for a message where the user turned it on, or after
 the user allowed it with a button. One assistant uses it at a time. Everything is in local/browser."""
-import io
 import json
 import os
 from pathlib import Path
@@ -21,13 +20,15 @@ from . import config, copies, files, models, preflight, runner, window
 VERSION = "0.0.87"  # The version of @playwright/mcp this was tested with
 NAME = "hub_browser"
 MODES = ("solo", "review", "discuss", "custom")  # In the others several assistants work at once, and there is only one browser.
-IMAGES = (".png", ".jpg", ".jpeg")
 MOST = 10  # Screenshots kept from one answer
 YES = "Yes. You may now use the shared browser for this step."
 NO = "No. Work without the shared browser, and don't ask for it again."
 OPEN = "The window of the shared browser is still open. Close it, then go on"
+WAIT = 20  # Seconds a window may take to close
 lock = threading.Lock()
 owner = None  # Who has the browser: (task, slot), or "settings"
+opened = None  # The question whose button opened the window: (task, question id, when). A window the user opened in the settings isn't here.
+closing = None  # The thread that closes such a window
 
 
 def offered():
@@ -125,8 +126,8 @@ class Seat:
     def __init__(self, run, slot):
         self.run, self.mark, self.held, self.folder = run, (run.key, slot), False, None
 
-    def take(self, watch, signed_in):
-        """Wait until nobody else has the browser. signed_in: a window was opened for the user's sign-in."""
+    def take(self, watch):
+        """Wait until nobody else has the browser. This can take long, so the caller checks afterwards what is still allowed."""
         global owner
         while not self.held:
             with lock:
@@ -136,23 +137,27 @@ class Seat:
                 watch.begin("Waiting for the shared browser")
                 if self.run.stop.wait(.3):
                     raise runner.Stopped("Stopped")
-        # The user has signed in by now. The window has to close normally, or the browser doesn't keep the sign-in.
-        if not (shut() if signed_in else wait_closed(8)):
-            raise runner.NotReady(OPEN)
+        end = time.monotonic() + WAIT  # A window for a sign-in is closed after the answer. Any other belongs to the user.
+        while closing and closing.is_alive() or is_open():
+            if self.run.stop.wait(.2):
+                raise runner.Stopped("Stopped")
+            if time.monotonic() > end:
+                raise runner.NotReady(OPEN)
         if not self.folder:
             self.folder = tempfile.TemporaryDirectory(prefix="browser-", dir=files.directory("tasks", self.run.key), ignore_cleanup_errors=True)
             (Path(self.folder.name) / "shots").mkdir()
-        return self.folder.name
 
     def close(self):
-        """A window that waits for the user's sign-in stays open."""
+        """Can be called more than once. A window that waits for the user's sign-in stays open."""
         global owner
         if self.held:
             with lock:
                 if owner == self.mark:
                     owner = None
+            self.held = False
         if self.folder:
             self.folder.cleanup()
+            self.folder = None
 
 
 def entry(folder):
@@ -207,13 +212,15 @@ def connect(member, args, folder):
 def collect(run, row, text, code, folder):
     """Screenshots the assistant named become files of the answer. The marks leave it."""
     mark = re.compile(rf"^[ \t]*<shot-{code}>([^\r\n<>]{{1,200}})</shot-{code}>[ \t]*$\n?", re.M)
-    root = (Path(folder) / "shots").resolve()
+    root = Path(folder) / "shots"
+    if copies.linked(root):
+        return mark.sub("", text).strip()
     for name in list(dict.fromkeys(mark.findall(text)))[:MOST]:
         path = root / re.split(r"[\\/]", name.strip())[-1]
         try:
-            if path.suffix.lower() in IMAGES and path.is_file() and not copies.linked(path) and path.resolve().parent == root:
-                data = path.read_bytes()
-                files.record(run.store, path.name, "added", io.BytesIO(data), len(data), run.key, row)
+            if files.regular(path) and files.picture(path):
+                with path.open("rb") as stream:
+                    files.record(run.store, path.name, "added", stream, path.stat().st_size, run.key, row)
         except (files.Invalid, OSError):
             pass  # One picture that can't be kept must not cost the answer.
     return mark.sub("", text).strip()
@@ -221,31 +228,54 @@ def collect(run, row, text, code, folder):
 
 # Its window and its profile
 
+def browser_process():
+    """On macOS and Linux: the process that has the profile open. None if nobody has. 0 if that can't be found out.
+    A browser that crashed leaves its lock behind, and the system may have given the number to another program since."""
+    try:
+        pid = int(os.readlink(profile() / "SingletonLock").rpartition("-")[2])
+    except (OSError, ValueError):
+        return None
+    try:
+        found = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return pid if str(profile()) in found else None
+
+
 def is_open():
-    return window.is_open(profile())
+    return window.is_open(profile()) if os.name == "nt" else browser_process() is not None
 
 
-def wait_closed(seconds):
-    end = time.monotonic() + seconds
-    while is_open():
-        if time.monotonic() > end:
-            return False
-        time.sleep(.2)
-    return True
-
-
-def shut(seconds=15):
+def ask_to_close():
     """Close the window as its own button does, so that the browser saves the sign-in."""
-    if is_open():
-        try:
-            if os.name == "nt":
-                from . import toast
-                toast.close_windows(str(profile()))
-            else:
-                os.kill(int(os.readlink(profile() / "SingletonLock").rpartition("-")[2]), signal.SIGTERM)
-        except (OSError, ValueError):
-            pass
-    return wait_closed(seconds)
+    try:
+        if os.name == "nt":
+            from . import toast
+            toast.close_windows(str(profile()))
+        elif pid := browser_process():
+            os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass  # The user is asked to close it.
+
+
+def finished(task, question=None):
+    """The user has answered or stopped the task, so the window that a button there opened isn't needed any more."""
+    global opened, closing
+    with lock:
+        if not opened or opened[0] != task or question not in (None, opened[1]):
+            return
+        since, opened = opened[2], None
+
+        def close():
+            while not is_open() and time.monotonic() < since + 10:  # It may only be coming up.
+                time.sleep(.2)
+            if is_open():
+                ask_to_close()
+            end = time.monotonic() + WAIT
+            while is_open() and time.monotonic() < end:
+                time.sleep(.2)
+        closing = threading.Thread(target=close, daemon=True)
+        closing.start()
 
 
 def show(url=None):
@@ -266,6 +296,7 @@ def show(url=None):
 
 def login(engine, data):
     """The button on a question that names a page to sign in to. Only the address saved with that question is opened."""
+    global opened
     from .engine import Refused
     task, ident, index = data.get("task"), data.get("id"), data.get("index")
     rows = engine.store.rows("select body,slot,turn from questions where id=? and task=? and reply is null", ident, task) if type(ident) is int and isinstance(task, str) else []
@@ -275,12 +306,14 @@ def login(engine, data):
     with lock:
         if owner is not None and owner != (task, rows[0]["slot"]):
             raise Refused(409, "Another task is using the shared browser. Wait for it or stop it")
+        mine = opened or not is_open()  # In a window that the user opened, the page is one more tab, and it stays open.
         show(body[index]["login_url"])
+        opened = (task, ident, time.monotonic()) if mine else None
 
 
 def change(data):
     """The buttons in the settings."""
-    global owner
+    global owner, opened
     from .engine import Refused
     action = data.get("action")
     if action not in ("on", "off", "open", "clear") or not offered():
@@ -295,6 +328,7 @@ def change(data):
         if owner is not None:
             raise Refused(409, "Another task is using the shared browser. Wait for it or stop it")
         if action == "open":
+            opened = None
             return show()
         owner = "settings"
     try:

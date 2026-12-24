@@ -242,7 +242,7 @@ class Engine:
             result = []
             for row in rows:
                 body = json.loads(row["body"])
-                result.append(dict(id=row["id"], text=body["text"], issue=row["issue"],
+                result.append(dict(id=row["id"], text=body["text"], browser=body.get("browser") is True, issue=row["issue"],
                                    files=len(body.get("attachments", [])), priority=bool(row['priority']), sending=urgent==row["id"]))
             return result
 
@@ -418,6 +418,7 @@ class Engine:
             if job:
                 job.pop("next", None)
                 job["stop"].set()
+            browsing.finished(key)
             return bool(job)
 
     def close(self):
@@ -799,8 +800,11 @@ class Engine:
             finally:
                 self.store.save_changes(key, row["turn"], pack, row["id"])
             task = self.store.task(key)
-            if not copies.waiting(pack) and task["status"] == "needs_you" and row["turn"] == self.store.turn(key) and not pack.get("failed") and not self.paused(key, task):
-                self.store.set_task(key, "done", None)
+            if not copies.waiting(pack) and task["status"] == "needs_you" and row["turn"] == self.store.turn(key) and not self.paused(key, task):
+                if not pack.get("failed"):
+                    self.store.set_task(key, "done", None)
+                elif self.store.plan(key, row["turn"]).get("abandoned"):  # The user has given up on the rest.
+                    self.store.set_task(key, "stopped", None)
         return dict(copies.view(pack), id=row["id"])
 
 

@@ -493,7 +493,7 @@ for (const [k, list] of Object.entries({
  "browserRisk": ["On those sites an assistant can act as you. It is told to ask before it posts, buys or deletes, but nothing enforces that. Sign in only where that is fine.", "在这些网站上，成员能以你的身份操作。协作台要求它发布、购买、删除前先问你，但没有办法强制。请只登录你能接受这一点的网站。", "멤버는 해당 사이트에서 내 계정으로 작업할 수 있습니다. 게시, 구매, 삭제 전에 물어보도록 지시하지만 강제할 수는 없습니다. 그래도 괜찮은 사이트에만 로그인하세요.", "これらのサイトでは、メンバーがあなたとして操作できます。投稿、購入、削除の前に確認するよう指示しますが、強制はできません。それでも問題のないサイトだけにログインしてください。"],
  "browserOpen": ["Open to sign in", "打开并登录", "열어서 로그인", "開いてログイン"],
  "browserClear": ["Clear all sign-ins", "清除全部登录", "모든 로그인 삭제", "ログインをすべて消去"],
- "browserClearAsk": ["Clear every sign-in in the shared browser? You would have to sign in again.", "清除专用浏览器里的全部登录？下次要重新登录。", "전용 브라우저의 모든 로그인을 삭제할까요? 다음에 다시 로그인해야 합니다.", "専用ブラウザのログインをすべて消去しますか？次回は再ログインが必要です。"],
+ "browserClearAsk": ["Clear every sign-in in the shared browser? Its bookmarks, history and settings go as well.", "清除专用浏览器里的全部登录？里面的书签、浏览记录和设置也会一起清掉。", "전용 브라우저의 모든 로그인을 삭제할까요? 북마크, 방문 기록, 설정도 함께 삭제됩니다.", "専用ブラウザのログインをすべて消去しますか？ブックマーク、履歴、設定も一緒に消えます。"],
  "browserCleared": ["All sign-ins cleared", "已清除全部登录", "모든 로그인을 삭제했습니다", "ログインをすべて消去しました"],
  "browserMissing": [x => `Still missing on this computer: ${x}. Your AI can set it up:`, x => `这台电脑还缺：${x}。可以让你的 AI 装好：`, x => `이 컴퓨터에 아직 없는 것: ${x}. AI에게 설치를 맡길 수 있습니다:`, x => `このパソコンに足りないもの：${x}。AI に設定を頼めます：`],
  "browserParts": [{ node: "Node.js", browser: "Edge or Chrome", playwright: "Playwright MCP" }, { node: "Node.js", browser: "Edge 或 Chrome", playwright: "Playwright MCP" }, { node: "Node.js", browser: "Edge 또는 Chrome", playwright: "Playwright MCP" }, { node: "Node.js", browser: "Edge または Chrome", playwright: "Playwright MCP" }],

@@ -170,7 +170,13 @@ def shared_browser(args):
             sys.exit("Only the user decides about the shared browser")
         from core import engine
         try:
-            call("/api/browser", dict(action=args.do_what)) if access.find() else browsing.change(dict(action=args.do_what))
+            if access.find():
+                call("/api/browser", dict(action=args.do_what))
+            else:
+                with lock.FileLock("hub.lock"):  # A hub that is starting, closing or busy may be using the browser.
+                    browsing.change(dict(action=args.do_what))
+        except lock.Busy:
+            sys.exit("The hub is running but didn't answer. Wait a moment, then try again")
         except (engine.Refused, runner.RunError) as exc:
             sys.exit(str(exc))
     node = config.program("node")

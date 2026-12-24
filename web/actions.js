@@ -47,7 +47,7 @@ function drawOutbox(task) {
     } finally { await tick(); }
   });
   box.replaceChildren(...rows.map(row => {
-    const label = row.text + (row.files ? ' · '+T.attach+' × '+row.files : '');
+    const label = row.text + (row.files ? ' · '+T.attach+' × '+row.files : '') + (row.browser ? ' · '+T.browser : '');
     const menu = el('div',{class:'proposalMenu queueMenu',popover:'auto'});
     const option = (title,fn) => el('button',{type:'button',class:'proposalItem',onclick:()=>{
       menu.hidePopover();
@@ -581,7 +581,7 @@ function taskMarkdown(t) {
     const subject=subjects.map(n=>' ↩ #'+n).join('');
     const name=m.who==='user'?T.you:member(m.who).name;
     md.push('## #'+m.id+' · '+name+' · '+(ROLES()[m.role]||T.you)+' · '+new Date(m.started*1000).toISOString()+subject,m.text||m.error||statusName(m.status),
-      ...(t.asked||[]).filter(q=>q.message===m.id).flatMap(q=>q.body.map((f,i)=>'> '+f.question.replaceAll('\n',' ')+'\n>\n> → '+(wantsLeave(q)?answerOf(q):q.reply?.[i]||T.notAnswered).replaceAll('\n',' '))));
+      ...(t.asked||[]).filter(q=>q.message===m.id).flatMap(q=>q.body.map((f,i)=>'> '+f.question.replaceAll('\n',' ')+'\n>\n> → '+(wantsLeave(q)||asksBrowser(q)?[answerOf(q),f.note].filter(Boolean).join(' · '):q.reply?.[i]||T.notAnswered).replaceAll('\n',' '))));
   }
   return md.join('\n\n');
 }

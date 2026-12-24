@@ -216,6 +216,7 @@ def answer(engine, key, data):
         else:
             store.write("update questions set body=? where id=?", json.dumps(q["body"]), q["id"])
             store.write("update questions set reply=? where id=?", json.dumps(values), q["id"])
+    browsing.finished(key, q["id"])
 
 
 def resume(engine, key, data, answering=None, values=None):
@@ -234,6 +235,7 @@ def resume(engine, key, data, answering=None, values=None):
             raise Refused(409, "No unfinished step")
         plan = store.plan(key, turn)
         plan.pop("abandoned", None)
+        plan.pop("before", None)
         plan.pop("long", None)  # The user chose to go on, so the working time starts again.
         if plan["folder"] and (check_folder(plan["folder"], False) != plan["folder"] or
                                plan.get("root") and plan["root"] != copies.same(plan["folder"])):
@@ -452,6 +454,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 f.write(config.redact(run.join(rows, 1 << 40, whole=True)))
             before += "\nFull allowed transcript for reference if needed: " + str(path)
         while True:
+            if browsing.state(run, slot, name, member):  # Waiting for the browser can take long, so everything is checked after it.
+                web.take(watch)
             # A new call after a question, retry or stage report uses the latest setting.
             if role == "answer" and lasting(plan, slot) and not plan.get("rework"):
                 with run.engine.lock:
@@ -464,10 +468,10 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             if not current.get("can_edit", False) and access == "edit":
                 raise runner.NotReady(f"{member['name']} hasn't passed the file change check")
             token = secrets.token_hex(8)
-            watch.code, follow, signed_in = token, "", False
+            watch.code, follow = token, ""
             for q in store.rows("select * from questions where task=? and turn=? and slot=? and reply is not null order by id",run.key,run.turn,slot):
                 questions = json.loads(q["body"])
-                first, signed_in = questions[0], any("login_url" in x for x in questions)
+                first = questions[0]
                 if first.get("granted") and (q["who"] != name or access != "edit" and role != "preflight"):
                     continue
                 answers = json.loads(q["reply"])
@@ -480,6 +484,10 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
             offer = may_ask(run, current, role, access, slot)
             surf = browsing.state(run, slot, name, current)
+            if not surf:
+                web.close()
+            elif not web.held:
+                surf = False
             extra = activity.instruction(token, offer) + (browsing.ASK if surf is None else browsing.rules(token) if surf else "") + follow
             if part > 1:
                 extra += (f"\nThis is round {part} of your work on this step. Your last stage report says where things stand. Go on from there and don't start over. "
@@ -506,8 +514,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 if staged:
                     active["_attachment_dir"] = staged.name
                 if surf:
-                    active["_shared_browser"] = web.take(watch, signed_in)
-                    start = time.time()
+                    active["_shared_browser"] = web.folder.name
                 text = runner.run(active, config.redact(prompt), here, access, model, run.stop, effort=effort)
             finally:
                 usage_reports.append(watch.tokens)
@@ -574,12 +581,12 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
         store.end_message(row,"failed",text=saved or left_behind(watch),error=config.redact(error))
         raise
     finally:
+        web.close()  # First, because saving can fail, and nobody else could use the browser then.
         details = dict(tokens=activity.token_totals(usage_reports), model=watch.model, waited=watch.waited, **ending)
         store.write("update calls set details=? where id=?", json.dumps(details), row)
         with run.engine.lock:
             run.engine.live.pop(row,None)
             if role == "answer" and lasting(plan, slot):
                 run.engine.running[run.key].pop("writing", None)
-        web.close()
         if staged:
             staged.cleanup()

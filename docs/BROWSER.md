@@ -25,15 +25,17 @@ Two things give it to an assistant, and both are up to the user:
 
 It works in Assign, Do + review, Discuss without anonymous mode, and Custom. Compare and Parallel don't offer it, because several assistants work at once there and there is only one browser. Claude Code, Codex and Antigravity can use it, and so can an API with [Codex tools](CONNECT.md#codex-tools-for-an-api).
 
-One assistant uses it at a time and the others wait. It works without a window. When a page needs a sign-in, the assistant asks, and the button on that question opens a window at the page. The hub closes the window after the answer. Screenshots the assistant picks are saved with the task.
+One assistant uses it at a time and the others wait. It works without a window. When a page needs a sign-in, the assistant asks, and the button on that question opens a window at the page. The hub closes that window after the answer, or when the user stops the task. A window opened in the settings is never closed by the hub. Screenshots the assistant picks are saved with the task.
 
 ## The risk
 
 **On a site where the user is signed in, an assistant can do what the user can do there.** The hub tells it to ask before it posts, buys, deletes or changes a setting. Nothing enforces that, and a page may contain text that tries to steer the assistant. So the user should sign in only where that is acceptable, and not to a bank, their main mailbox or a password manager.
 
-The hub does enforce a few things. `core/browser_server.py` stands between the assistant and Playwright MCP. It passes on only the tools for looking at pages and using them, and only `http` and `https` addresses. Running code, reading network requests and uploading files are left out. Pages on this computer and in the local network can be opened.
+The hub does enforce a few things. `core/browser_server.py` stands between the assistant and Playwright MCP. It passes on only the tools for looking at pages and using them, and an assistant can only open `http` and `https` addresses. Where a link or a redirect leads after that is up to the browser. Running code, reading network requests and uploading files are left out. Pages on this computer and in the local network can be opened.
 
-The sign-ins are in `local/browser/profile`. An assistant that may run commands could reach that folder, like any other file of the user's account. **Clear all sign-ins** deletes it. Sites may still list the session until the user signs out there.
+The sign-ins are in `local/browser/profile`. An assistant that may run commands could reach that folder, like any other file of the user's account. **Clear all sign-ins** deletes the whole folder, also with bookmarks, history and settings of that browser. Sites may still list the session until the user signs out there.
+
+For Antigravity the hub normally forbids all MCP servers in read-only work. During a step with the browser it has to lift that, so other servers that the user's own Antigravity settings already allow can be used in that step too.
 
 ## If something fails
 

@@ -1,6 +1,6 @@
 """Stands between an assistant and Playwright MCP for the shared browser. core/browsing.py puts it into the assistant's command.
 
-It passes on only the tools in ALLOWED, whatever the assistant's own settings say. Left out are the tools that run code, read
+It passes on only the requests in METHODS and the tools in ALLOWED, whatever the assistant's own settings say. Left out are the tools that run code, read
 request headers with sign-ins in them, or upload files. The server works in a folder of its own, so it can't write into the project.
 
     python browser_server.py node cli.js browser.exe profile output"""
@@ -16,14 +16,19 @@ ALLOWED = {"browser_" + name for name in (
     "hover", "drag", "handle_dialog", "wait_for", "resize", "emulate_media", "console_messages", "close")}
 
 
+METHODS = {"initialize", "ping", "tools/list", "tools/call", "notifications/initialized", "notifications/cancelled", "notifications/progress", "notifications/roots/list_changed"}
+
+
 def refusal(message):
     """Why a request must not reach the browser, or None."""
     if message.get("method") != "tools/call":
         return None
-    params = message.get("params") if isinstance(message.get("params"), dict) else {}
-    if params.get("name") not in ALLOWED:
+    params = message.get("params")
+    if not isinstance(params, dict) or not isinstance(params.get("name"), str) or not isinstance(params.get("arguments", {}), dict):
+        return "This request isn't valid"
+    if params["name"] not in ALLOWED:
         return "The hub doesn't offer this browser tool"
-    given = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    given = params.get("arguments", {})
     given.pop("filename", None)  # The server names its files itself.
     if (url := given.get("url")) is not None and url != "about:blank":
         try:
@@ -78,6 +83,10 @@ def main(node, cli, browser, profile, output):
             except ValueError:
                 continue
             if not isinstance(message, dict):  # A batch could hide a call.
+                continue
+            if "method" in message and not (isinstance(message["method"], str) and message["method"] in METHODS):
+                if "id" in message:
+                    answer(dict(jsonrpc="2.0", id=message["id"], error=dict(code=-32601, message="Not available here")))
                 continue
             if why := refusal(message):
                 if "id" in message:

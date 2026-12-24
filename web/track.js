@@ -213,7 +213,7 @@ function trackCards(q, data) {
     // The time of the last reading is at the top of the page. A card repeats it only if its own is older.
     const notes = [seen > 0 && (!data.live || data.last - seen > 120) && T.lastRead(when(seen)), rows.some(r => r.used?.partial) && T.partialShort].filter(Boolean).join(' · ');
     return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
-      main && rows.length > 1 && el('small', { class: 'part' }, T.limitOf(say(main.name))),
+      main && el('small', { class: 'part' }, T.limitOf(say(main.name))), // Also on a card with one limit, so the cards next to each other line up.
       main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
       (notes || main) && el('small', { class: 'gapLine', title: notes ? T.partial : '' }, notes), // Its line stays free, so the cards next to each other line up.
       plan && el('small', { class: 'part' }, data.live ? T.leftNow : T.leftEnd),
@@ -232,6 +232,7 @@ async function track() {
   const change = name => act(async e => { if(name==='quota_minutes' && (!e.currentTarget.value || !e.currentTarget.checkValidity())) { if(e.currentTarget.value)e.currentTarget.reportValidity();return; } await api('quota/settings', { [name]: name === 'quota_auto' ? e.currentTarget.checked : +e.currentTarget.value }); document.activeElement?.blur(); await reload(); });
   const pick = (name, values, text) => el('select', { onchange: change(name) }, options([...new Set([...values, set[name]])].sort((x, y) => x - y).map(v => [v, text(v)]), set[name]));
   const charts = data.members.flatMap(q => q.rows.filter(r => r.points?.some(Boolean) && (r.state !== 'gone' || r.old)).map(r => [q, r]));
+  if (!charts.some(([, r]) => r.kind === 'percent')) quotaFilter = 0; // Without a chart nobody could change what the table shows.
   const word = next && (next.source === 'reset' ? T.beforeReset(next.who.map(id => member(id).name).join(T.comma)) : next.source === 'retry' ? T.retry : '');
   return el('div', { class: 'page broad track' }, el('div', { class: 'row trackHead' }, rangeBar(),
       el('button',{type:'button',class:'backUsage push',onclick:()=>go('usage')},icon('chevron'),T.backUsage)),
@@ -468,6 +469,7 @@ function trendLines(series,data,width,plot) {
     if(points.length<=200)for(const p of points){const [cx,cy]=spot(p);area.append(svg('circle',{class:'reading',cx,cy,r:2.25,stroke:s.color}));}
     points.forEach((p,i)=>{ // A deposit
       if(!i||!(p[1]-points[i-1][1]>1e-9))return;
+      if((data.events||[]).some(e=>e.reason==='plan'&&e.member===s.member.id&&e.at>points[i-1][0]&&e.at<=p[0]))return; // Another plan starts with another balance.
       const [px,py]=spot(p),mark=svg('path',{class:'added',d:`M${px} ${(py-9).toFixed(1)}l5.2 8h-10.400z`,fill:s.color}),title=svg('title',{});
       title.textContent='+'+amountText(p[1]-points[i-1][1],s.unit);mark.append(title);area.append(mark);
     });
@@ -483,18 +485,19 @@ function trendLines(series,data,width,plot) {
   return {area,box};
 }
 function dayBars(series,data,width,plot={}) {
-  const days=[...new Set(series.flatMap(s=>Object.keys(s.row.days||{})))];
+  const read=series.flatMap(s=>(s.points||[]).filter(p=>p&&p[0]>=(data.since||0)).map(p=>localInput(p[0]).slice(0,10)));
+  const days=[...series.flatMap(s=>Object.keys(s.row.days||{})),...read]; // A day with readings and no use is a zero, not a gap.
   if(!days.length)return null;
-  if(data.since)for(let t=data.since+1;t<data.until;t+=DAY/2)days.push(localInput(t).slice(0,10));
+  if(data.since)for(const d=new Date(data.since*1000);d/1000<data.until;d.setDate(d.getDate()+1),d.setHours(0,0,0,0))days.push(localInput(d/1000).slice(0,10));
   const all=[...new Set(days)].sort(), axes=scales(series,true), {box,area,y,floor}=frame(axes,width);
-  const slot=box.pw/all.length, bar=Math.max(.8,Math.min(13,slot*.72/series.length)), space=series.length>1?Math.max(.3,Math.min(2,bar*.16)):0;
+  const slot=box.pw/all.length, bar=Math.min(13,slot*.72/series.length), space=series.length>1?Math.min(2,bar*.16):0;
   const labels=new Set([0,.25,.5,.75,1].map(n=>Math.round(n*(all.length-1))));
   all.forEach((date,i)=>{
     let left=box.l+i*slot+(slot-bar*series.length-space*(series.length-1))/2;
     for(const s of series) {
       const amount=s.row.days?.[date], top=amount>0&&y[s.unit](amount);
       if(amount>0) {
-        const one=svg('rect',{x:left.toFixed(1),y:Math.min(top,floor-.5).toFixed(1),width:bar.toFixed(1),height:Math.max(.5,floor-top).toFixed(1),rx:Math.min(2,bar/3).toFixed(1),fill:barColor(s)}),title=svg('title',{});
+        const one=svg('rect',{x:left.toFixed(2),y:Math.min(top,floor-.5).toFixed(1),width:bar.toFixed(2),height:Math.max(.5,floor-top).toFixed(1),rx:Math.min(2,bar/3).toFixed(1),fill:barColor(s)}),title=svg('title',{});
         title.textContent=[s.label,date,amountText(amount,s.unit)].join(' · ');one.append(title);area.append(one);
       }
       left+=bar+space;
@@ -557,7 +560,10 @@ function overview(data,charts) {
 
 // Every reading. The columns follow the period that the chart shows. The CSV always has all of them.
 const tablePlace={hide:false,top:0,left:0,count:75};
-const stampText=t=>new Date(t*1000).toLocaleString(LOCALE[lang],{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:memory.get('zone')||undefined});
+const stampText=t=>{
+  const text=(at,more)=>new Date(at*1000).toLocaleString(LOCALE[lang],{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,timeZone:memory.get('zone')||undefined,...more}), plain=text(t);
+  return plain===text(t-3600)||plain===text(t+3600)?text(t,{timeZoneName:'shortOffset'}):plain; // The hour that comes twice when the clocks go back
+};
 function tableColumns(members,rows) {
   const all=members.flatMap(q=>q.rows.filter(inFilter).map(r=>({id:q.id+'/'+r.name,who:q.id,row:r}))).filter(c=>rows.some(r=>c.id in r.values));
   return [...all.filter(c=>c.row.kind==='percent'),...all.filter(c=>c.row.kind!=='percent')];

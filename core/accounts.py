@@ -83,7 +83,8 @@ def limit_change(old,new,at):
     passed = at-old["at"]
 
     week = bool(long) and long>=7*DAY
-    drop = "drop" if week and was-left>30 else None  # From one reading to the next. Five hours can be used up in one.
+    rise = round(left-was,4)
+    drop = "drop" if week and rise<-30 else None  # From one reading to the next. Five hours can be used up in one.
     if planned and at+SOON>=planned:
         if not reset or reset<planned+MOVED:  # Nothing says yet that it has begun again.
             return drop
@@ -91,11 +92,11 @@ def limit_change(old,new,at):
         # and so does a long one that has lost a lot right after it began.
         return "moved" if long and reset<planned+long-spare or week and 100-left>30 and at-planned<=QUICK else None
     rolling = planned and reset and reset-planned>max(60,passed/2) and abs((reset-at)-(planned-old["at"]))<300  # The reset stays equally far away.
-    if planned and left-was>=10 and not (rolling and left<100):  # A rolling limit gets back what was used earlier.
+    if planned and rise>=10 and not (rolling and left<100):  # A rolling limit gets back what was used earlier.
         return "jump"
     if planned and reset and not rolling:
         # The less the value says, the more the reset has to move. A period that hasn't begun moves along with the clock.
-        far = MOVED if abs(left-was)>=3 else 3600 if abs(left-was)>=1 else max(3600,spare)
+        far = MOVED if abs(rise)>=3 else 3600 if abs(rise)>=1 else max(3600,spare)
         unused = was>=100 and planned<reset<=planned+passed+max(LATE,min(spare,3600)) and (not long or planned>=old["at"]+long-max(spare,LATE))
         if abs(reset-planned)>=far and not unused:
             return "moved"
@@ -128,7 +129,7 @@ def changes(before,rows,at,was,plan,twice=lambda row: False):
         if row["kind"]!="percent":  # A balance goes up and down. The history has the difference.
             continue
         from .quota import stamp
-        kind = limit_change(old,row,at) or ("again" if row["value"]-old["value"]>=10 and not old["resets_at"] and twice(row) else None)
+        kind = limit_change(old,row,at) or ("again" if round(row["value"]-old["value"],4)>=10 and not old["resets_at"] and twice(row) else None)
         if kind:
             why.append(dict(kind=kind,name=name,before=old["value"],after=row["value"],due=stamp(old["resets_at"]),reset=stamp(row.get("resets_at"))))
     return why
@@ -162,7 +163,7 @@ class Past:
         found.update(self.held.get(row["name"],{}))
         mine = [found[x] for x in sorted(found) if unit_of(found[x])==unit_of(row)]
         since = max(plan,at-long+min(max(long/10,3600),long/3))
-        return any(b["value"]-a["value"]>=10 and b["at"]>since for a,b in zip(mine,mine[1:]))
+        return any(round(b["value"]-a["value"],4)>=10 and b["at"]>since for a,b in zip(mine,mine[1:]))
 
     def why(self,rows,at):
         why = changes(self.last,rows,at,self.plan,told(rows),lambda row: self.twice(row,at))
