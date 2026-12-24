@@ -26,7 +26,9 @@ SECRET = re.compile(r"((?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16}|gh
 CLI_FIELDS = {"command", "access", "model_args", "output", "answer_path", "env", "env_remove", "env_keep", "effort_args"}
 API_FIELDS = {"style", "base_url", "key_env", "max_tokens"}
 COMMON = {"id", "name", "kind", "models", "timeout", "quota", "color", "enabled", "notes", "efforts"}
-SETTINGS = {"port": 8765, "quota_auto": True, "quota_minutes": 30, "quota_low": 20, "quota_basis": 0, "history_chars": 40000, "language": "auto"}
+EVENTS = ("done", "needs_you", "failed", "quota_low")  # What a notice can be about
+SETTINGS = {"port": 8765, "quota_auto": True, "quota_minutes": 30, "quota_low": 20, "quota_basis": 0, "history_chars": 40000, "language": "auto",
+            "popup": False, "popup_events": list(EVENTS), "popup_title": False}
 
 
 class ConfigError(Exception):
@@ -316,8 +318,11 @@ def settings(data=None):
     for name, (low, high) in limits.items():
         if type(row[name]) is not int or not low <= row[name] <= high:
             raise ConfigError(f"settings.json: {name} must be {low} to {high}")
-    if type(row["quota_auto"]) is not bool:
-        raise ConfigError("settings.json: quota_auto must be true or false")
+    for name in ("quota_auto", "popup", "popup_title"):
+        if type(row[name]) is not bool:
+            raise ConfigError(f"settings.json: {name} must be true or false")
+    if not isinstance(row["popup_events"], list) or any(x not in EVENTS for x in row["popup_events"]):
+        raise ConfigError("settings.json: popup_events may only have " + ", ".join(EVENTS))
     if row["language"] not in ("auto", "en", "zh", "ko", "ja"):
         raise ConfigError("settings.json: language must be auto, en, zh, ko or ja")
     return row

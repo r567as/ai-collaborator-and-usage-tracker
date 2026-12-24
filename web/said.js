@@ -2,6 +2,13 @@
 // The hub writes its messages in English. This turns the ones people meet into the page's language.
 // $1 and $2 are the parts in brackets. A message that isn't listed stays in English.
 const SAID = [
+  [/^The pop-up did not appear$/, '弹窗没有出现', '팝업 알림이 표시되지 않았습니다', 'ポップアップ通知を表示できませんでした'],
+  [/^Pop-ups need Windows 10 or newer$/, '弹窗需要 Windows 10 或更新的系统', '팝업 알림은 Windows 10 이상에서 쓸 수 있습니다', 'ポップアップ通知には Windows 10 以降が必要です'],
+  [/^Pop-ups need the program (.+)$/, '弹窗需要系统里有 $1 这个程序', '팝업 알림을 쓰려면 $1 프로그램이 필요합니다', 'ポップアップ通知には $1 が必要です'],
+  [/^Windows has notifications from the hub turned off$/, 'Windows 关闭了协作台的通知，请到系统设置的“通知”里打开', 'Windows에서 이 프로그램의 알림이 꺼져 있습니다. 시스템 설정의 알림에서 켜세요', 'Windows でこのアプリの通知がオフになっています。設定の「通知」でオンにしてください'],
+  [/^Windows has notifications turned off$/, 'Windows 的通知总开关关着，请到系统设置的“通知”里打开', 'Windows 알림이 꺼져 있습니다. 시스템 설정의 알림에서 켜세요', 'Windows の通知がオフになっています。設定の「通知」でオンにしてください'],
+  [/^Notifications are turned off by your organization$/, '你的单位关闭了通知', '조직에서 알림을 꺼 두었습니다', '組織の設定で通知がオフになっています'],
+  [/^Windows doesn't allow notifications from the hub$/, 'Windows 不允许协作台发通知', 'Windows에서 이 프로그램의 알림을 허용하지 않습니다', 'Windows がこのアプリの通知を許可していません'],
   [/^This assistant has queued messages$/, '这位成员还有排队消息。请等消息发完或移除后再切换。', '대기 중인 메시지를 보내거나 삭제한 후 전환하세요', '待機中のメッセージを送信または削除してから切り替えてください'],
   [/^Choose an API member$/, '请选一位 API 成员', 'API 멤버를 선택하세요', 'API メンバーを選択してください'],
   [/^Check the Codex connection first$/, '请先验证编程 API', '먼저 Codex 연결을 확인하세요', '先に Codex 接続をテストしてください'],

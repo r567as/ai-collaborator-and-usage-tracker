@@ -179,10 +179,21 @@ function locked() {
     el('ol', { class: 'steps' }, el('li', {}, el('div', {}, T.step1)), el('li', {}, el('div', {}, T.step2, el('div', { class: 'copybox' }, el('code', {}, prompt), el('button', { class: 'primary', onclick: copy(prompt) }, T.copy)))), el('li', {}, el('div', {}, T.step3))),
     problems(), state.members.length > 0 && el('h2', {}, T.found), state.members.length > 0 && people(), state.members.length > 0 && el('p', { class: 'small' }, T.checkNote));
 }
+// One way to send notices: a switch, a test and, while it is on, what it tells about.
+function noticeRow(c, path, who, label, titleLabel) {
+  const set = change => act(async e => { const id = e?.currentTarget?.id; try { await api(path === 'popup' ? path : path + '/set', { ...who, ...change }); } finally { await load(); await draw(true); if (id) document.getElementById(id)?.focus({ preventScroll: true }); } });
+  const box = (name, checked, text, change, extra) => el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `${path}-${c.name || ''}-${name}`, checked, ...extra, onchange: e => set(change(e.target.checked))(e) }), text);
+  const test = act(async () => { const r = await api(path + '/test', who); toast(r.sent ? path === 'popup' ? T.popupSent : T.sent : say(r.error)); });
+  return [el('div', { class: 'row top' }, box('on', c.on, el('b', {}, label), on => ({ on }), { role: 'switch' }), el('button', { onclick: test }, T.sendTest)),
+    c.on && el('div', { class: 'row kinds' }, Object.entries(T.noticeKinds).map(([k, text]) => box(k, c.events.includes(k), text, on => ({ events: Object.keys(T.noticeKinds).filter(x => x === k ? on : c.events.includes(x)) })))),
+    c.on && box('title', c.title, titleLabel, title => ({ title }))].filter(Boolean);
+}
 function connections() {
   if (!state.unlocked) return locked();
-  return el('div', { class: 'page' }, problems(), people(), state.members.some(m => !m.connected) && el('p', { class: 'small' }, T.checkNote), el('h2', {}, T.notices),
-    el('section', { class: 'card' }, state.channels.length ? state.channels.map(c => el('div', { class: 'row top' }, el('b', {}, c.name), el('button', { onclick: act(async () => { const r = await api('notify/test', { name: c.name }); toast(r.sent ? T.sent : say(r.error)); }) }, T.sendTest))) : el('p', { class: 'small' }, T.noNotices)),
+  return el('div', { class: 'page' }, problems(), people(), state.members.some(m => !m.connected) && el('p', { class: 'small' }, T.checkNote), 
+    state.popup && el('h2', {}, T.popups), state.popup && el('section', { class: 'card notices' }, state.popup.problem ? el('p', { class: 'small' }, say(state.popup.problem)) : [
+      ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote)]),
+    el('h2', {}, T.chatApps), el('section', { class: 'card notices' }, state.channels.map(c => el('div', { class: 'notices' }, noticeRow(c, 'notify', { name: c.name }, c.name, T.chatTitle))), el('p', { class: 'small' }, state.channels.length ? T.chatMore : T.noNotices)),
     el('h2', {}, T.look), el('section', { class: 'card' }, followTheme()));
 }
 
@@ -671,7 +682,7 @@ function clock() {
   const utc = `UTC${off < 0 ? '−' : '+'}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
   $('#zone').textContent = /^(GMT|UTC)[+-]/.test(zone) ? utc : `${zone} · ${utc}`; $('#now').textContent = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
-async function load() { const q = $('#search').hidden ? '' : $('#search').value.trim(); [state, tasks] = await Promise.all([api('state'), api('tasks' + (favoritesOnly ? '?favorite=1'+(q?'&q='+encodeURIComponent(q):'') : q?'?q='+encodeURIComponent(q):''))]); }
+async function load() { const q = $('#search').hidden ? '' : $('#search').value.trim(); [state, tasks] = await Promise.all([api('state' + (document.hasFocus?.() ? '?looking=1' : '')), api('tasks' + (favoritesOnly ? '?favorite=1'+(q?'&q='+encodeURIComponent(q):'') : q?'?q='+encodeURIComponent(q):''))]); }
 let drawing = 0, dockFor = null, firstVisit=true;
 // A page that refreshes by itself must not take a menu or a field away while it is in use.
 const busyHere = () => ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && view.contains(document.activeElement);
@@ -717,7 +728,7 @@ async function draw(force) {
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
-  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(c => c.name)]) : 'new' + ready().map(m => m.id);
+  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];
@@ -751,7 +762,7 @@ async function draw(force) {
   if (dockFor !== at + key()) { dockFor = at + key(); $('#text').value = drafts[key()] ?? memory.get('draft-'+key()) ?? ''; mention($('#text').value); $('#folderRow').hidden = true; optionsOpen = false; dockSign = ''; }
   if (!$('#dock').hidden) refresh(); else { drawMembers(); drawTitle(); }
   drawHistory(); drawNotes(); tasksBar(); if (redrawn) foldCheck(); scrollAfterLayout?.();
-  if (jumpPending && key()===jumpPending.task) { const p=jumpPending; jumpPending=null; if(document.getElementById('reply-'+p.id))jumpTo(p.task,p.id); } $('#new').disabled = !state.unlocked; $('#bell').classList.toggle('on', state.channels.length > 0);
+  if (jumpPending && key()===jumpPending.task) { const p=jumpPending; jumpPending=null; if(document.getElementById('reply-'+p.id))jumpTo(p.task,p.id); } $('#new').disabled = !state.unlocked; $('#bell').classList.toggle('on', !!state.popup?.on || state.channels.some(c => c.on));
   const tab = at === 'task' ? '' : at === 'track' ? 'usage' : at;
   for (const b of document.querySelectorAll('[data-go]')) b.dataset.go === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   $('#back').hidden = ['', 'task'].includes(at) || !state.unlocked;
@@ -790,6 +801,7 @@ async function tick() {
       const recent=memory.get('last');
       if(!location.hash && !memory.get('draft-') && recent && tasks.some(t=>t.id===recent))location.hash=recent;
     }
+    if (state.goto != null) location.hash = state.goto; // A click on a pop-up
     if (unsent().length) sendSoon();
     await draw(); dailyModels(); modelNews(); if (state.running.length) wait = 1200; } }
   catch (e) { ok = false; if (e.status === 401) noKey(); else if ($('#local').classList.contains('on')) toast(e.message); }
@@ -830,4 +842,5 @@ $('#find').onclick = e => { const s = $('#search'); s.hidden = !s.hidden; e.curr
 let searching = 0; $('#search').oninput = () => { drawHistory(); clearTimeout(searching); searching = setTimeout(tick, 250); };
 addEventListener('hashchange', () => { if (state?.members) canSend(); side(false); $('#rowMenu').hidePopover(); enter().then(tick); main.focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if (e.key === 'Escape') side(false); });
+addEventListener('blur', () => { if (state?.unlocked) api('state?looking=0').then(s => { if (s.goto != null) location.hash = s.goto; }).catch(() => {}); }); // Pop-ups wait only while the page is in front.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

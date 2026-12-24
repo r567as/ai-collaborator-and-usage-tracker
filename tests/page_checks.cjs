@@ -116,8 +116,21 @@ function languages() {
   for (const [system, want] of [['ko-KR', 'ko'], ['ja', 'ja'], ['zh-TW', 'zh'], ['fr-FR', 'en'], ['en-GB', 'en']]) check('Computer language ' + system, run(`navigator.language = '${system}'; pickLang()`) === want, want);
 }
 
+async function notices() {
+  const { run, calls, transport } = page();
+  const kinds = ['done', 'needs_you', 'failed', 'quota_low'], chat = { name: 'chat', on: true, title: false, events: ['failed'] };
+  transport.reply = async url => url.startsWith('/api/state') ? run('state') : [];
+  run(`state.popup = ${JSON.stringify({ on: false, events: kinds, title: false, problem: null })}; state.channels = [${JSON.stringify(chat)}]; location.hash = '#connections'; draw = async () => {}`);
+  check('A switch that is off hides its choices', run("noticeRow(state.popup, 'popup', {}, 'x', 'y').length") === 1 && run("noticeRow(state.channels[0], 'notify', { name: 'chat' }, 'x', 'y').length") === 3, 'rows');
+  await run("noticeRow({ ...state.popup, on: true }, 'popup', {}, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: false } })");
+  await run("noticeRow(state.channels[0], 'notify', { name: 'chat' }, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: true } })");
+  const sent = calls.filter(c => c.body).map(c => [c.url, JSON.stringify(c.body)]);
+  check('Pop-ups and chat apps are saved separately', JSON.stringify(sent) === JSON.stringify([['/api/popup', JSON.stringify({ events: kinds.slice(1) })], ['/api/notify/set', JSON.stringify({ name: 'chat', events: ['done', 'failed'] })]]), sent);
+}
+
 async function controls() {
   languages();
+  await notices();
   for (const lang of ['en', 'zh', 'ko', 'ja']) {
     const { run, select, calls } = page();
     run("lang='" + lang + "'; T=TEXT[lang]; words()");

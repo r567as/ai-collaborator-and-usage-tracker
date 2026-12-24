@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import accounts, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, preflight, processes, quota, store, words
+from . import accounts, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, popup, preflight, processes, quota, store, words
 
 WEB = config.ROOT / "web"
 FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/text.js": ("text.js", "text/javascript"),
@@ -29,6 +29,8 @@ class Hub:
         copies.tidy()
         self.engine = engine.Engine(self.store, self.task_done)
         self.tracker = quota.Tracker(self.store, self.quota_low, self.tidy)
+        self.goto, self.show = None, lambda: None  # hub.py knows how to open a window.
+        popup.clicked = self.popup_clicked
         self.tidied = 0
         self.tidy()
         self.checking, self.listing = threading.Lock(), threading.Lock()
@@ -58,6 +60,12 @@ class Hub:
         notify.publish(dict(event=event, title="AI Collaborator", url=f"http://127.0.0.1:{self.port}/#usage",
                             text=words.say("quota_low", data["name"], f"{data['left']:g}", data["window"])))
 
+    def popup_clicked(self, key, raised):
+        """The page goes there as soon as it is in front."""
+        self.goto = key
+        if not raised:
+            self.show()
+
     def state(self):
         members, problems = config.members()
         try:
@@ -76,12 +84,13 @@ class Hub:
                              edit_set_up=m["kind"] == "cli" and "edit" in m["access"],
                              quota="missing" if not quota_state else "unsupported" if "unsupported" in quota_state else "skipped" if "skip" in quota_state else "ready"))
         try:
-            config.settings()
+            popups = popup.view()
         except config.ConfigError as exc:
+            popups = None
             problems.append(str(exc))
         try:
-            channels = [dict(name=c["name"], events=c.get("events", list(notify.EVENTS)), last=notify.RESULTS.get(c["name"]))
-                        for c in notify.channels()]
+            channels = [dict(name=c["name"], on=c.get("enabled", True), title=c.get("include_title", False), events=c.get("events", list(notify.EVENTS)),
+                             last=notify.RESULTS.get(c["name"])) for c in notify.everyone()]
         except config.ConfigError as exc:
             channels = []
             problems.append(str(exc))
@@ -90,7 +99,7 @@ class Hub:
             and q.turn=(select max(turn) from messages where task=t.id)) waiting
             from tasks t where removed=0 and status in ('running','needs_you','failed') order by updated desc""")
         news = {m["id"]: found for m in members if (found := models.news(m, lists))}
-        return dict(news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels,
+        return dict(news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels, popup=popups,
                     folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), running=list(self.engine.running),
                     memory=bool(memory["on"] and memory["text"]))
 
@@ -397,7 +406,10 @@ class Handler(BaseHTTPRequestHandler):
         if (method, path) == ("POST", "/api/ticket"):
             return 200, dict(ticket=self.server.access.ticket())
         if (method, path) == ("GET", "/api/state"):
-            return 200, hub.state()
+            if "looking" in query:
+                popup.looking(query["looking"] == ["1"])
+            goto, hub.goto = hub.goto, None
+            return 200, dict(hub.state(), goto=goto)
         if (method, path) == ("POST", "/api/shutdown"):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return 200, dict(closing=True)
@@ -455,8 +467,20 @@ class Handler(BaseHTTPRequestHandler):
         if (method, path) == ("POST", "/api/flows/delete"):
             hub.store.delete_flow(str(data.get("name")))
             return 200, hub.store.flows()
+        if (method, path) in (("POST", "/api/popup"), ("POST", "/api/notify/set")):
+            picked = {k: v for k, v in data.items() if k != "name" or path == "/api/popup"}
+            if not picked or set(picked) - {"on", "events", "title"}:
+                raise engine.Refused(400, "Nothing to change here")
+            if path == "/api/popup":
+                popup.change(picked)
+            elif not notify.change(data.get("name"), picked):
+                raise engine.Refused(404, "No such channel")
+            return 200, dict(done=True)
+        if (method, path) == ("POST", "/api/popup/test"):
+            error = popup.test()
+            return 200, dict(sent=not error, error=error)
         if (method, path) == ("POST", "/api/notify/test"):
-            row = next((c for c in notify.channels() if c["name"] == data.get("name")), None)
+            row = next((c for c in notify.everyone() if c["name"] == data.get("name")), None)
             if not row:
                 raise engine.Refused(404, "No such channel")
             error = notify.send(row, dict(event="test", title="AI Collaborator", text=words.say("test"), url=f"http://127.0.0.1:{hub.port}/"))

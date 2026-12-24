@@ -13,6 +13,7 @@ python hub.py quota [id]         read remaining usage once
 python hub.py notify-test <name> send a test notice
 python hub.py ask <id> "task"    give a task to an assistant through the running hub. Use - to read a private or long task from standard input
 python hub.py memory             show the memory that goes with every task. Add "text" to replace it, or - to read the text from standard input
+python hub.py popup on           turn on pop-ups on this computer. off turns them off, test shows one
 python hub.py stop               close the running hub
 """
 import argparse
@@ -31,7 +32,7 @@ import webbrowser
 if sys.version_info < (3, 10):
     sys.exit("AI Collaborator needs Python 3.10 or newer")
 
-from core import access, check, codex_route, config, lock, models, notify, quota, runner, window, words
+from core import access, check, codex_route, config, lock, models, notify, popup, quota, runner, window, words
 
 KNOWN = {"claude": "Claude Code", "codex": "Codex CLI", "agy": "Antigravity CLI", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI",
          "opencode": "OpenCode", "aider": "Aider", "goose": "Goose", "ollama": "Ollama (local models)", "lms": "LM Studio (local models)"}
@@ -205,7 +206,8 @@ def start(args):
     threading.Thread(target=server.hub.tracker.loop, daemon=True).start()
     print(f"AI Collaborator is running at {address}\n" + ("" if server.hub.engine.ready() else "It is locked until an assistant passes the check. See AGENTS.md\n")
           + ("Close the window to close it" if args.app else "Press Ctrl+C to close it"), flush=True)
-    shown = False if args.no_browser else show_page(address, server.access.ticket())
+    server.hub.show = lambda: show_page(address, server.access.ticket())
+    shown = False if args.no_browser else server.hub.show()
     if args.app:
         if shown:
             threading.Thread(target=follow, args=(server,), daemon=True).start()
@@ -225,6 +227,8 @@ def follow(server):
         window.wait_until_closed()
         while server.hub.engine.running:
             time.sleep(1)
+        time.sleep(1)  # The notice about the last task starts just after it ends.
+        notify.finish()
         if not window.is_open():  # It may have been opened again during the task.
             break
     server.shutdown()
@@ -236,7 +240,7 @@ def main():
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="do")
-    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "notify-test", "ask", "memory", "stop"):
+    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "popup", "notify-test", "ask", "memory", "stop"):
         p = sub.add_parser(name)
         if name == "start":
             p.add_argument("--port", type=int)
@@ -256,6 +260,8 @@ def main():
             p.add_argument("names", nargs="+", metavar="NAME", help="the name of a variable, never the key itself")
         elif name == "notify-test":
             p.add_argument("name")
+        elif name == "popup":
+            p.add_argument("do_what", choices=("on", "off", "test"), help="pop-ups on this computer. The kinds of notices are on the page")
         elif name == "memory":
             p.add_argument("text", nargs="?", help="the new text, or - to read it from standard input. It replaces the old one, which stays on the page as an older version")
         elif name == "ask":
@@ -291,8 +297,14 @@ def main():
     if args.do == "stop":
         call("/api/shutdown", {})
         return print("The hub is closing")
+    if args.do == "popup":
+        try:
+            error = popup.test() if args.do_what == "test" else popup.change(dict(on=args.do_what == "on"))
+        except config.ConfigError as exc:
+            error = str(exc)
+        return sys.exit(error) if error else print("Shown. Ask the user whether they saw it" if args.do_what == "test" else f"Pop-ups are {args.do_what}")
     if args.do == "notify-test":
-        row = next((c for c in notify.channels() if c["name"] == args.name), None)
+        row = next((c for c in notify.everyone() if c["name"] == args.name), None)
         error = notify.send(row, dict(event="test", title="AI Collaborator", text=words.say("test"), url="")) if row else "No such channel"
         return sys.exit(error) if error else print("Sent. Ask the user whether it arrived")
     members, problems = config.members()

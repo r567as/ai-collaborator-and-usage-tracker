@@ -50,7 +50,7 @@ You need no other file for this. Write it in the user's language, fill in what `
 3. Which of them may change files and run commands in a folder you pick? The others stay read-only.
 4. May I send one short test message to each, and a second one to those that may change files? The coding API needs one more for its tools, and another if it may change files. This uses your plan or costs a little.
 5. For which of them do you want to see the remaining usage? For Claude Code this adds a status line to its own settings file, `~/.claude/settings.json`. May I do that?
-6. Do you want a message in an app such as Slack or Telegram when a task ends?
+6. Do you want a pop-up on this computer when a task ends or needs you? And do you want a message in an app such as Slack or Telegram? The two are set separately.
 7. What should every assistant know in every task? For example your language, how you like answers, what you work on, or what they should never do. I'll shorten your answer and save it in the hub's **Memory**. You can change it or turn it off at any time. Leave it out if nothing comes to mind.
 
 ### 3. Connect
@@ -71,7 +71,7 @@ For an API, put in the model names now. Changing them later locks it again.
 
 **Usage.** If the user said no for a member, write `"quota": {"skip": true}` and don't ask again. If they said yes, follow [docs/QUOTA.md](docs/QUOTA.md). If there is no permitted way, write `"quota": {"unsupported": "the reason"}`. That is a normal result. Never estimate numbers.
 
-**Notifications.** If the user wants them, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
 **Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, no guesses and nothing you know about them from elsewhere. Leave out keys, passwords and anything that is true for one task only. If the first line below shows a text already, keep it and add to it. The second line replaces the whole text and shows what was saved:
 

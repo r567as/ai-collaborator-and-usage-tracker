@@ -24,7 +24,8 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 | `core/notes.py` | Key facts, handoff card and memory |
 | `core/copies.py` | Copies of the project for parallel work, and putting the changes back |
 | `core/quota.py` | Usage readings, history, forecasts, low usage notice |
-| `core/notify.py` | Notices |
+| `core/notify.py` | Notices, and the chat apps they go to |
+| `core/popup.py`, `core/toast.py` | Pop-ups on this computer. `toast.py` runs as a program of its own on Windows |
 | `core/store.py` | SQLite |
 | `core/processes.py` | Keeps a program and everything it starts together, so all of it can be ended |
 | `core/words.py` | Notices and system messages in four languages |
@@ -85,6 +86,8 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `POST /api/quota/refresh`, `/settings` | Reads usage now, changes the settings described in [QUOTA](QUOTA.md) |
 | `POST /api/quota/account` | Use the pending `member` and `at`, with `reason` set to `normal`, `reset`, `plan` or `switch`. For a switch, supply an `account` label. Both quota GET routes accept `accounts` as a URL-encoded JSON map of member ids to labels |
 | `POST /api/notify/test` | Send a real test to the channel identified by `name`. Ask the user first |
+| `POST /api/notify/set` | The user's choices for the chat app `name`: `on`, `events`, `title` |
+| `POST /api/popup`, `/api/popup/test` | The same choices for pop-ups on this computer, without a name. The test shows a real one |
 | `POST /api/shutdown` | Closes the hub |
 
 For creation, reply, queue, act, resume, answer and rework, reuse one `request_id` for retries of the same request. Choose 12–80 letters, digits, underscores or hyphens. A changed request with that id returns 409. Use a new id for each new intent.

@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import http.client
 import json
 import os
+import queue
 from pathlib import Path
 import re
 import shutil
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # Programs started by the tests leave no cache in the source folder.
 sys.path.insert(0, str(ROOT))
 import hub  # noqa: E402
-from core import access, activity, check, config, copies, engine, files, live, lock, models, notes, notify, quota, runner, server, store, window, words  # noqa: E402
+from core import access, activity, check, config, copies, engine, files, live, lock, models, notes, notify, popup, quota, runner, server, store, toast, window, words  # noqa: E402
 
 FAKE = str(ROOT / "tests/fake_ai.py")
 
@@ -670,6 +671,82 @@ class NotifyTest(Case):
             notify.channels()
 
 
+class PopupTest(Case):
+    def setUp(self):
+        super().setUp()
+        popup.looking(False)
+        shown = mock.patch.object(popup, "show", return_value=None)
+        self.show = shown.start()
+        self.addCleanup(shown.stop)
+
+    def offer(self, event="done", title="Secret plan", url="http://127.0.0.1:1/#0123456789ab"):
+        self.show.reset_mock()
+        if thread := popup.offer(dict(event=event, text="One finished a task", url=url), title):
+            thread.join(5)
+        return self.show.call_args and self.show.call_args.args
+
+    def test_off_until_the_user_wants_them(self):
+        self.assertIsNone(self.offer())
+        config.save_settings({"popup": True, "popup_events": ["done", "quota_low"]})
+        self.assertEqual(self.offer(), ("0123456789ab", "One finished a task", words.say("look")))
+        self.assertIsNone(self.offer("failed"))
+        config.save_settings({"popup_title": True})
+        self.assertEqual(self.offer()[2], "Secret plan")
+
+    def test_none_while_the_user_looks_at_the_hub(self):
+        config.save_settings({"popup": True})
+        popup.looking(True)
+        self.assertIsNone(self.offer())
+        self.assertEqual(self.offer("quota_low", None, "http://127.0.0.1:1/#usage")[0], "usage")
+        popup.looking(False)
+        self.assertTrue(self.offer())
+
+    def test_chat_apps_and_popups_do_not_change_each_other(self):
+        row = dict(name="chat", command=["x"], env=["A_URL"], events=["failed"])
+        config.write_json("notify.json", {"channels": [row]})
+        with mock.patch.object(popup, "problem", return_value=None):
+            popup.change(dict(on=True, events=["done"]))
+        self.assertEqual(notify.everyone(), [row])
+        self.assertTrue(notify.change("chat", dict(on=False, title=True)))
+        self.assertEqual(notify.everyone(), [dict(row, enabled=False, include_title=True)])
+        self.assertEqual(notify.channels(), [])
+        self.assertEqual((popup.view()["on"], popup.view()["events"], popup.view()["title"]), (True, ["done"], False))
+        self.assertFalse(notify.change("other", dict(on=True)))
+        for wrong in (dict(on="yes"), dict(events=["lunch"]), dict(events=None)):
+            for change in (popup.change, lambda data: notify.change("chat", data)):
+                with self.assertRaises(config.ConfigError), mock.patch.object(popup, "problem", return_value=None):
+                    change(wrong)
+
+    def test_text_cannot_change_the_layout(self):
+        from xml.dom import minidom
+        page = minidom.parseString(toast.layout(dict(title="<a> & 'b'", text="</text><actions/>", image="file:///C:/it's/i.png")))
+        self.assertEqual([t.firstChild.data for t in page.getElementsByTagName("text")], ["<a> & 'b'", "</text><actions/>"])
+        self.assertFalse(page.getElementsByTagName("actions"))
+
+    def test_the_helper_reports_errors_and_clicks(self):
+        fake = self.project / "fake.py"
+        fake.write_text("""import json,sys
+for line in sys.stdin:
+    row=json.loads(line)
+    print(json.dumps(dict(id=row["id"],error="no" if row["title"]=="bad" else None)),flush=True)
+    if row["title"]=="click":print(json.dumps(dict(id=row["id"],clicked=True,raised=False)),flush=True)
+    if row["title"]=="end":break
+""", "utf8")
+        seen, helper = queue.Queue(), popup.Helper()
+        with mock.patch.object(popup, "HELPER", fake), mock.patch.object(popup, "clicked", lambda *a: seen.put(a)):
+            self.assertEqual(helper.show("a", "bad", "x"), "no")
+            self.assertIsNone(helper.show("b", "click", "x"))
+            self.assertEqual(seen.get(timeout=10), ("b", False))
+            self.assertIsNone(helper.show("c", "end", "x"))
+            helper.process.wait(10)
+            helper.process.stdin.close()
+            helper.process.stdout.close()
+            self.assertIsNone(helper.show("d", "again", "x"))  # It starts again if it has ended.
+            helper.process.stdin.close()
+            helper.process.wait(10)
+            helper.process.stdout.close()
+
+
 class PortTest(Case):
     def test_a_port_that_another_program_has(self):
         with socket.socket() as other:
@@ -708,6 +785,20 @@ class ServerTest(Case):
         data = reply.read()
         web.close()
         return reply.status, data, reply.headers
+
+    def test_notification_settings(self):
+        config.write_json("notify.json", {"channels": [dict(name="chat", command=["x"])]})
+        with mock.patch.object(popup, "problem", return_value=None):
+            self.assertEqual(self.call("POST", "/api/popup", dict(on=True))[0], 200)
+        self.assertEqual(self.call("POST", "/api/notify/set", dict(name="chat", events=["failed"]))[0], 200)
+        for path, body in (("popup", {}), ("popup", dict(name="x")), ("popup", dict(on=1)), ("notify/set", dict(name="chat")), ("notify/set", dict(name="chat", command=["y"]))):
+            self.assertIn(self.call("POST", "/api/" + path, body)[0], (400, 409), (path, body))
+        self.assertEqual(self.call("POST", "/api/notify/set", dict(name="other", on=True))[0], 404)
+        self.server.hub.popup_clicked("usage", True)
+        state = json.loads(self.call("GET", "/api/state?looking=1")[1])
+        self.assertEqual((state["goto"], state["popup"]["on"], state["channels"][0]["events"]), ("usage", True, ["failed"]))
+        self.assertIsNone(json.loads(self.call("GET", "/api/state?looking=0")[1])["goto"])  # Only once.
+        self.assertEqual(popup.looked, float("-inf"))
 
     def test_other_sites_are_refused(self):
         for key in (None, "", "1", "x" * 43):

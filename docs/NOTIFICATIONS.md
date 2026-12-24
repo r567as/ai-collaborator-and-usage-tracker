@@ -1,8 +1,33 @@
-# Notifications in other apps
+# Notifications
 
-The hub can tell the user when a task ends or usage runs low. No service is connected out of the box, so the user's assistant writes a small script for the app they use.
+The hub can tell the user when a task ends, needs them or fails, and when usage runs low. There are two ways, and each has its own settings under **Connections**: whether it is on, which events it tells about, and whether it shows the task's title. A change to one never changes the other.
 
-## How it works
+| | Pop-ups on this computer | Chat apps |
+| --- | --- | --- |
+| Good for | Working in another window | Being away from the computer |
+| Setup | One switch | The user's assistant writes a small script |
+| Where the text goes | It stays on the computer | To the service |
+
+## Pop-ups on this computer
+
+They are off until the user turns them on, on the page or with your help:
+
+```
+python hub.py popup on
+python hub.py popup test
+```
+
+- They use the system's own notifications. Nothing is installed.
+- There is no pop-up about a task while the user looks at the hub. Low usage is always shown.
+- A pop-up stays in the notification centre. On Windows, a click opens the task as long as the hub is running.
+- On a locked screen, Windows may hide the text, depending on its settings. With Do Not Disturb, pop-ups go to the notification centre without appearing.
+- macOS uses `osascript` and Linux uses `notify-send`. Neither has been tested yet, and a click does nothing there.
+
+The page saves the choices in `local/settings.json` as `popup`, `popup_events` and `popup_title`.
+
+## Chat apps
+
+No service is connected out of the box, so the user's assistant writes a small script for the app they use.
 
 `local/notify.json`:
 
@@ -28,13 +53,14 @@ For each event the hub runs the command once and passes JSON on standard input:
 - Webhook addresses and tokens belong in `local/.env`, typed by the user. `env` names the ones this script gets as environment variables. It gets no other key of the hub.
 - Exit code 0 means sent. Otherwise print a short reason to standard error, without the address or token.
 - The text is in the computer's language if the hub has it, otherwise in English. `"language": "ko"` in `local/settings.json` sets it (`auto`, `en`, `zh`, `ko` or `ja`). The page has its own menu.
+- The page changes `enabled`, `events` and `include_title` for the user and leaves the rest of the entry alone.
 - There is no retry, so a message can't arrive twice.
 - The text never contains the task or the answer. Add `"include_title": true` to a channel to include the task's first 70 characters. That text then goes to the service, so ask the user.
 - The link shows the task only in a browser where this run of the hub is already open. Otherwise the page says how to open the hub.
 
 [examples/notify_webhook.py](../examples/notify_webhook.py) works for Slack as it is. For most other services, copy it and change `ADDRESS` and `body()`.
 
-## Setting one up
+### Setting one up
 
 1. Ask the user which app, and check the official page below. Services change.
 2. Tell the user what to create and which line to add to `local/.env`. Don't ask them to paste it in chat.

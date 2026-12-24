@@ -119,7 +119,7 @@ Sending the whole conversation again would use more of your plan after every ans
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
 - **Errors and repeats:** in step-by-step work, a step that fails is tried again up to three times. If an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
-- **Notifications:** your assistant can connect Slack, Discord, Telegram, WeChat Work and others. [What is easy and what isn't](docs/NOTIFICATIONS.md)
+- **Notifications:** turn on pop-ups on your computer under **Connections**. For your phone, your assistant can connect Slack, Discord, Telegram, WeChat Work and others. Both have their own settings: which events they tell you about, and whether they show the task's title. [What is easy and what isn't](docs/NOTIFICATIONS.md)
 
 #### Files and follow-ups
 

@@ -21,6 +21,8 @@ WORDS = {
                 "{0}: 심각한 문제가 해결되지 않아 멈췄습니다", "{0} が停止しました：重大な問題が残っています"),
     "failed": ("A task by {0} failed", "{0} 的任务失败了", "{0}: 작업에 실패했습니다", "{0} のタスクが失敗しました"),
     "quota_low": ("{0} has {1}% left ({2})", "{0} 还剩 {1}%（{2}）", "{0}: {1}% 남았습니다({2})", "{0} の残りは {1}% です（{2}）"),
+    "look": ("Click to see it", "点击查看", "클릭해서 보기", "クリックして見る"),
+    "look_usage": ("Click to see the usage", "点击查看用量", "클릭해서 사용량 보기", "クリックして使用量を見る"),
     "test": ("Test message from AI Collaborator", "AI 协作台的测试消息", "AI Collaborator의 테스트 메시지입니다", "AI Collaborator からのテストメッセージです"),
     "busy": ("The hub is already starting or closing. Try again in a moment", "协作台正在启动或关闭，请稍后再试",
              "AI Collaborator가 시작되거나 종료되는 중입니다. 잠시 후 다시 시도하세요", "AI Collaborator は起動中か終了中です。少し待ってからもう一度お試しください"),
