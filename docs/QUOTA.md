@@ -63,29 +63,28 @@ The hub runs readers while it is open, and only for connected members: when it s
 The user can change these settings on the tracking page. They are saved in `local/settings.json`:
 
 ```json
-{"quota_auto": true, "quota_minutes": 30, "quota_low": 20, "quota_basis": 0}
+{"quota_auto": true, "quota_minutes": 10, "quota_low": 20, "quota_basis": 0}
 ```
 
 | Setting | Meaning |
 | --- | --- |
 | `quota_auto` | `false` reads only when the user asks |
-| `quota_minutes` | Time between readings in minutes. The page accepts integers from 5 to 240. Older settings files can still use up to 1440 |
+| `quota_minutes` | Time between readings in minutes, 10 unless you change it. The page accepts integers from 5 to 240. Older settings files can still use up to 1440 |
 | `quota_low` | The percentage at which a low usage notice goes out. The page also warns you before you send a task to an assistant at or below it |
 | `quota_basis` | How many recent hours the forecast looks at. `0` means the whole period |
 
 ## Separate account histories
 
-Disabling an assistant pauses its readings and keeps its history. When the usage changes unexpectedly, the hub puts the new readings on hold and asks what happened. For a plan it offers a reset card or another reset, a plan change, a different account, and an ordinary fluctuation. For a balance it offers a top-up instead of the first two. When the names or units are different, the reader may have to be adapted. The page then gives the user a text for their coding AI, which finds the steps in [AGENTS.md](../AGENTS.md#when-the-form-of-a-plan-changes). It asks when
+Disabling an assistant pauses its readings and keeps its history. When the usage changes unexpectedly, the hub puts the new readings on hold and asks what happened. For a plan it offers a reset card or another reset, a plan change, a different account, and an ordinary fluctuation. When the names or units are different, the reader may have to be adapted. The page then gives the user a text for their coding AI, which finds the steps in [AGENTS.md](../AGENTS.md#when-the-form-of-a-plan-changes). It asks when
 
 | What changes | When it asks |
 | --- | --- |
-| A limit goes up too early | By 10 points or more, over a minute before the planned reset. A limit without a reset time counts when it begins again twice within one period |
+| A limit goes up too early | By 10 points or more, over five minutes before the planned reset. A limit without a reset time counts when it begins again twice within one period |
 | A reset time moves | By 15 minutes if the value changes by 3 points or more, by an hour if it changes by 1 or 2, and otherwise by an hour and a tenth of the period. After a planned reset, when the new period ends too early to have begun then |
-| A long limit falls quickly | By 30 points within an hour, or 60 within two, for a limit of a week or longer. Also right after a planned reset |
+| A long limit falls quickly | By more than 30 points from one reading to the next, for a limit of a week or longer. Also when that much is gone within two hours of a planned reset |
 | The plan or the list of limits | The reader reports another plan, one name is replaced by a new one, a unit changes, or a limit comes or goes. The last one needs a reader that says `complete`, and only counts while the plan is unknown |
-| A balance | It goes up by a tenth or more, or loses three quarters within two hours. Gains below 1 and losses below 10 don't count |
 
-It doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock, because the period hasn't begun or the limit is a rolling one. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.
+It doesn't ask about a balance that goes up or down. The history shows the difference between two readings. It also doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock, because the period hasn't begun or the limit is a rolling one. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.
 
 The question opens by itself, once for each change and at most five times a day. It waits while you write, while another window is open, such as the news about models, and while the hub isn't in front. It doesn't open by itself for a disabled assistant. If you close it, **To confirm** stays next to **Models and usage**, and you can answer there or on the tracking page. Until then the new readings aren't in the history. A second change gets a question of its own. After each answer, the hub looks at the readings that are still on hold again, compared with the account and plan you named. The difference across a reset or a plan change doesn't count as use. If a unit changes, the values in the old one stay as a series of their own, such as `Credit (USD)`.
 

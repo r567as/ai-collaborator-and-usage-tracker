@@ -11,7 +11,7 @@ def active(store):
 
 
 DAILY = 5  # How often a day the page may ask by itself, for all assistants together
-SOON, MOVED, LATE, QUICK, DAY = 60, 15*60, 45*60, 2*3600, 86400  # LATE: how old a value can be that a program passes on
+SOON, MOVED, LATE, QUICK, DAY = 5*60, 15*60, 45*60, 2*3600, 86400  # SOON: how early a planned reset may come. LATE: how old a value can be that a program passes on
 FORM = {"limits","unit"}  # Other names or units. The reader may have to be adapted, so the page asks in another way.
 
 
@@ -82,16 +82,15 @@ def limit_change(old,new,at):
     spare = long/10 if long else 0  # Months differ in length, and some programs report values that are a little old.
     passed = at-old["at"]
 
-    def quick(lost,time):
-        """Whether a limit of a week or more lost more than hard work explains: 30 points in an hour, 60 in two."""
-        return bool(long) and long>=7*DAY and time<=QUICK and lost>=max(30,time/120)
+    week = bool(long) and long>=7*DAY
+    drop = "drop" if week and was-left>30 else None  # From one reading to the next. Five hours can be used up in one.
     if planned and at+SOON>=planned:
         if not reset or reset<planned+MOVED:  # Nothing says yet that it has begun again.
-            return "drop" if quick(was-left,passed) else None
+            return drop
         # It has begun again as planned. A period that ends too early for that belongs to someone else,
         # and so does a long one that has lost a lot right after it began.
-        return "moved" if long and reset<planned+long-spare or quick(100-left,at-planned) else None
-    rolling = planned and reset and reset-planned>max(SOON,passed/2) and abs((reset-at)-(planned-old["at"]))<300  # The reset stays equally far away.
+        return "moved" if long and reset<planned+long-spare or week and 100-left>30 and at-planned<=QUICK else None
+    rolling = planned and reset and reset-planned>max(60,passed/2) and abs((reset-at)-(planned-old["at"]))<300  # The reset stays equally far away.
     if planned and left-was>=10 and not (rolling and left<100):  # A rolling limit gets back what was used earlier.
         return "jump"
     if planned and reset and not rolling:
@@ -100,16 +99,7 @@ def limit_change(old,new,at):
         unused = was>=100 and planned<reset<=planned+passed+max(LATE,min(spare,3600)) and (not long or planned>=old["at"]+long-max(spare,LATE))
         if abs(reset-planned)>=far and not unused:
             return "moved"
-    return "drop" if quick(was-left,passed) else None
-
-
-def balance_change(old,new,at):
-    was, left = old["value"], new["value"]
-    more = round(left-was,4)
-    if more>=max(1,round(abs(was)/10,4)):
-        return "added"
-    # Most of a small balance is spent quickly. A debt says nothing.
-    return "drop" if was>0 and -more>=max(10,round(was*.75,4)) and at-old["at"]<=QUICK else None
+    return drop
 
 
 def changes(before,rows,at,was,plan,twice=lambda row: False):
@@ -135,14 +125,12 @@ def changes(before,rows,at,was,plan,twice=lambda row: False):
         if unit_of(old)!=unit_of(row):
             why.append(dict(kind="unit",name=name,before=old["value"],after=row["value"],units=[old["unit"],row.get("unit")]))
             continue
-        if row["kind"]=="percent":
-            from .quota import stamp
-            kind = limit_change(old,row,at) or ("again" if row["value"]-old["value"]>=10 and not old["resets_at"] and twice(row) else None)
-            more = dict(due=stamp(old["resets_at"]),reset=stamp(row.get("resets_at")))
-        else:
-            kind, more = balance_change(old,row,at), dict(unit=row["unit"])
+        if row["kind"]!="percent":  # A balance goes up and down. The history has the difference.
+            continue
+        from .quota import stamp
+        kind = limit_change(old,row,at) or ("again" if row["value"]-old["value"]>=10 and not old["resets_at"] and twice(row) else None)
         if kind:
-            why.append(dict(kind=kind,name=name,before=old["value"],after=row["value"],**more))
+            why.append(dict(kind=kind,name=name,before=old["value"],after=row["value"],due=stamp(old["resets_at"]),reset=stamp(row.get("resets_at"))))
     return why
 
 
@@ -231,7 +219,7 @@ def decide(store,data):
     reason, member = data.get("reason"), data.get("member")
     with store.lock,store.db:
         queue = [held(r) for r in store.rows("select * from pending where member=? order by at",member)]
-        if reason not in ("reset","plan","switch","topup","form","normal") or not queue or data.get("at")!=queue[0]["at"]:
+        if reason not in ("reset","plan","switch","form","normal") or not queue or data.get("at")!=queue[0]["at"]:
             raise Refused(409,"Check the pending reading")
         first, label, clear = queue[0], active(store).get(member,""), reason=="plan"
         if reason=="form" and not any(w["kind"] in FORM for w in first["why"]):
@@ -275,7 +263,7 @@ def events(store,series,readings,choices,since,until):
     from .quota import fits,reset_between
     selected = {**active(store),**choices}
     marks = [r for r in store.rows("select * from marks where at>=? and at<? order by at",since,until) if r["label"]==selected.get(r["member"],"")]
-    manual = {(r["member"],r["at"]) for r in marks if r["reason"]!="topup"}
+    manual = {(r["member"],r["at"]) for r in marks}
     schedule = {}
     for r in readings:
         schedule.setdefault(r["member"],[]).append(r)

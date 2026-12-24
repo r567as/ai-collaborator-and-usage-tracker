@@ -84,7 +84,7 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `GET /api/quota?from=...&to=...` | Usage between two times in Unix seconds, up to 366 days. Without them, today. `moods` separates subscription limits from currency balances. The live `totals` summarize recorded replies and reported tokens, excluding copied branch history |
 | `GET /api/quota.csv?from=...&to=...` | The readings as CSV |
 | `POST /api/quota/refresh`, `/settings` | Reads usage now, changes the settings described in [QUOTA](QUOTA.md) |
-| `POST /api/quota/account` | Use the pending `member` and `at`, with `reason` set to `normal`, `reset`, `plan`, `switch`, `topup` or `form`. `form` means that the reader was adapted, and drops what it printed before. For a switch, supply an `account` label. It settles the readings up to the next change. Both quota GET routes accept `accounts` as a URL-encoded JSON map of member ids to labels |
+| `POST /api/quota/account` | Use the pending `member` and `at`, with `reason` set to `normal`, `reset`, `plan`, `switch` or `form`. `form` means that the reader was adapted, and drops what it printed before. For a switch, supply an `account` label. It settles the readings up to the next change. Both quota GET routes accept `accounts` as a URL-encoded JSON map of member ids to labels |
 | `POST /api/quota/prompt` | Claims the next question the page may open by itself, as `member` and `at`, or nothing. `changes` in `/api/state` holds all open questions |
 | `POST /api/notify/test` | Send a real test to the channel identified by `name`. Ask the user first |
 | `POST /api/notify/set` | The user's choices for the chat app `name`: `on`, `title` and single events, such as `{"events": {"done": false}}` |

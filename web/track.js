@@ -280,7 +280,6 @@ function changeLines(item,name=say) {
   const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(name(w.name)):
     w.kind==='limits'?T.limitsNew(w.before.map(names).join(T.comma),w.after.map(names).join(T.comma)):
     w.kind==='unit'?name(w.name)+' · '+w.units.map((u,i)=>num([w.before,w.after][i])+(u?' '+u:'%')).join(' → '):
-    w.unit?name(w.name)+' · '+num(w.before)+' → '+num(w.after)+' '+w.unit:
     name(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.kind==='jump'&&w.due?' · '+T.dueWas(when(w.due)):'');
   return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>name(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
 }
@@ -298,14 +297,13 @@ function usageQuestion(who,all) {
     el('div',{class:'row'},name,chipBtn(T.newAccount,async()=>{ if(!name.value.trim())return name.focus(); await send('switch',name.value.trim())(); })),el('small',{},T.accountNote));
   const other=el('button',{type:'button','aria-expanded':'false',onclick:()=>{targets.hidden=!targets.hidden;other.setAttribute('aria-expanded',String(!targets.hidden));}});
   // A balance has no reset and no plan. Older entries don't say what changed.
-  const form=item.why.some(w=>['limits','unit'].includes(w.kind)), rest=item.why.filter(w=>!['limits','unit'].includes(w.kind)), money=rest.length?rest.every(w=>w.unit):!form&&item.rows.length>0&&item.rows.every(r=>r.kind==='amount');
-  const less=money&&rest.length>0&&rest.every(w=>w.after<w.before), more=money&&!less||rest.some(w=>w.unit&&w.after>w.before);
-  const reasons=[...(form?[['form',T.becauseForm]]:[]),...(form&&!rest.length||money?[]:[['reset',T.becauseReset]]),...(money?[]:[['plan',T.becausePlan]]),...(more?[['topup',T.becauseTopup]]:[]),...(less?[['normal',T.becauseSpent]]:[])];
+  const form=item.why.some(w=>['limits','unit'].includes(w.kind)), rest=item.why.filter(w=>!['limits','unit'].includes(w.kind));
+  const reasons=[...(form?[['form',T.becauseForm]]:[]),...(form&&!rest.length?[]:[['reset',T.becauseReset]]),['plan',T.becausePlan]];
   other.textContent=(reasons.length+1)+'　'+T.becauseSwitch;
-  close=openAlone((form?T.formAsk:money?T.balanceAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
+  close=openAlone((form?T.formAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
     form&&el('div',{class:'formHelp'},el('p',{},T.formHelp),el('button',{type:'button',class:'primary',onclick:e=>copy(T.formPrompt(state.folder,`${member(who).name} (id: ${who})`,[...changeLines(item,x=>x).children].map(x=>x.textContent).join('; ')))(e)},T.formCopy)),
     el('div',{class:'choices'},reasons.map(([k,text],i)=>choice((i+1)+'　'+text,send(k))),other,targets),
-    el('div',{class:'row'},!less&&el('button',{type:'button',class:'link',onclick:send('normal')},form?T.formFine:T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
+    el('div',{class:'row'},el('button',{type:'button',class:'link',onclick:send('normal')},form?T.formFine:T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
     item.more>0&&el('p',{class:'small'},T.changeMore(item.more)+(item.form&&!form?' · ⚠ '+T.formIssue:''))],
     // Left for later. It has been seen, so it doesn't open by itself again.
     ()=>{ usageAsk=null; if(!answered&&all.pending[who]?.at===item.at)api('quota/prompt',{member:who,at:item.at}).catch(()=>{}); },

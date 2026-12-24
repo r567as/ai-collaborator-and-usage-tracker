@@ -155,7 +155,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 
 - Each call uses your own plan or key. The step count by the send button is an estimate. Questions and retries can add calls.
 - Tested on Windows 11 with Python 3.12, with Claude Code, Codex, Antigravity and the DeepSeek API. Other APIs follow their documentation but haven't been tried yet. It is written to run on macOS and Linux too, but that hasn't been tested yet.
-- Version 0.1.0 is an early test version. Expect some bugs. It is a personal project. Issues are welcome, but answers may take a while.
+- Version 0.1.1 is an early test version. Expect some bugs. It is a personal project. Issues are welcome, but answers may take a while.
 - The page speaks English, Simplified Chinese, Korean and Japanese. It follows your computer's language and uses English for any other. You can change it at the top right.
 - It isn't affiliated with any AI provider. Product names belong to their owners.
 
@@ -279,7 +279,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 - 已在 Windows 11 和 Python 3.12 上用 Claude Code、Codex、Antigravity 和 DeepSeek API 测试。其他 API 的接法是按官方文档写的，还没实测。代码也考虑了 macOS 和 Linux，同样还没实测。
 - 界面支持英文、简体中文、韩文和日文，跟随电脑的语言，其他语言显示英文，也可以在右上角切换。
 - 少数不常见的报错和详细文档目前只有英文。
-- 0.1.0 是早期测试版，可能有 bug。这是个人项目，欢迎提问题，但回复可能会慢。
+- 0.1.1 是早期测试版，可能有 bug。这是个人项目，欢迎提问题，但回复可能会慢。
 - 与任何 AI 服务商都没有关联，产品名称归各自所有者。
 
 ## 한국어
@@ -402,7 +402,7 @@ Codex가 없어도 AI Collaborator를 쓸 수 있습니다. API로 연결한 모
 - Windows 11과 Python 3.12에서 Claude Code, Codex, Antigravity, DeepSeek API로 테스트했습니다. 다른 API는 공식 문서에 따라 만들었지만 아직 실제로 테스트하지 않았습니다. macOS와 Linux에서도 돌아가도록 작성했지만 역시 테스트 전입니다.
 - 화면은 영어, 중국어 간체, 한국어, 일본어를 지원하고 컴퓨터의 언어를 따릅니다. 그 밖의 언어에서는 영어로 표시됩니다. 오른쪽 위에서 바꿀 수 있습니다.
 - 자세한 문서는 영어로 되어 있습니다. 사용 중인 AI에게 물어보면 한국어로 설명해 줍니다.
-- 0.1.0은 초기 테스트 버전이라 버그가 있을 수 있습니다. 개인 프로젝트입니다. 이슈는 환영하지만 답변이 늦을 수 있습니다.
+- 0.1.1은 초기 테스트 버전이라 버그가 있을 수 있습니다. 개인 프로젝트입니다. 이슈는 환영하지만 답변이 늦을 수 있습니다.
 - 어떤 AI 회사와도 관련이 없습니다. 제품 이름은 각 권리자의 소유입니다.
 
 ## 日本語
@@ -525,7 +525,7 @@ Codex がなくても AI Collaborator は使えます。APIで接続したモデ
 - Windows 11 と Python 3.12 で、Claude Code、Codex、Antigravity、DeepSeek API を使ってテストしました。ほかのAPIは公式の説明に沿って作りましたが、まだ実際には試していません。macOS と Linux でも動くように書いていますが、こちらも未テストです。
 - 画面は英語、中国語（簡体字）、韓国語、日本語に対応し、パソコンの言語に合わせます。それ以外の言語では英語になります。右上で切り替えられます。
 - 詳しい説明書は英語です。お使いのAIに聞けば、日本語で説明してくれます。
-- 0.1.0 は初期のテスト版です。不具合があるかもしれません。個人のプロジェクトです。Issue は歓迎しますが、返事に時間がかかることがあります。
+- 0.1.1 は初期のテスト版です。不具合があるかもしれません。個人のプロジェクトです。Issue は歓迎しますが、返事に時間がかかることがあります。
 - どのAI企業とも関係はありません。製品名はそれぞれの権利者に帰属します。
 
 ## License

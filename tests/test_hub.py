@@ -1137,7 +1137,7 @@ class ReleaseTest(WorkCase):
                                 ("한국어", "테스트 버전"), ("日本語", "テスト版")):
             with self.subTest(language=language):
                 section = readme.split("## " + language + "\n", 1)[1].split("\n## ", 1)[0]
-                self.assertTrue(any("0.1.0" in line and label in line for line in section.splitlines()))
+                self.assertTrue(any("0.1.1" in line and label in line for line in section.splitlines()))
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_page(self):

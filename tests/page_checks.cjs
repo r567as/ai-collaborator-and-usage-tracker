@@ -158,13 +158,10 @@ async function usageQuestions() {
   transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
   run('closeSheet()'); await settle(); await run('askUsage()');
   check('Then it comes too', sent('/api/models/seen').length === 1 && title().startsWith('B'), title());
-  run("usageQuestion('b',{active:{},known:{},pending:{b:{at:7,rows:[],count:1,more:0,why:[{kind:'added',name:'Credit',unit:'USD',before:5,after:50}]}}})");
-  const words = run("document.querySelector('#sheetBody').textContent");
-  check('A balance is asked about in its own words', title().includes('balance') && words.includes('5 → 50 USD') && words.includes('topped up') && !words.includes('reset card'), words);
   run("state.folder='C:/hub';usageQuestion('b',{active:{},known:{},pending:{b:{at:8,rows:[],count:1,more:0,why:[{kind:'limits',before:['7 days'],after:['30 days']}]}}})");
   const help = run("document.querySelector('#sheetBody').textContent");
   check('Other names or units send the user to their coding AI', title().includes('form') && help.includes('AGENTS.md') && !help.includes('reset card') && help.includes('plan changed'), help);
-  for (const l of ['en', 'zh', 'ko', 'ja']) check('Every kind of change has words in ' + l, run("T=TEXT." + l + ";changeLines({rows:[],why:[{kind:'plan',before:'plus',after:'pro'},{kind:'limits',before:['7 days'],after:['30 days']},{kind:'window',name:'5 hours',on:false},{kind:'unit',name:'x',before:1,after:2,units:[null,'USD']},{kind:'again',name:'7 days',before:1,after:90},{kind:'drop',name:'7 days',before:90,after:1,due:9e8},{kind:'drop',name:'Credit',unit:'USD',before:9,after:1}]}).textContent").search(/undefined|null|NaN/) < 0, l);
+  for (const l of ['en', 'zh', 'ko', 'ja']) check('Every kind of change has words in ' + l, run("T=TEXT." + l + ";changeLines({rows:[],why:[{kind:'plan',before:'plus',after:'pro'},{kind:'limits',before:['7 days'],after:['30 days']},{kind:'window',name:'5 hours',on:false},{kind:'unit',name:'x',before:1,after:2,units:[null,'USD']},{kind:'again',name:'7 days',before:1,after:90},{kind:'drop',name:'7 days',before:90,after:1,due:9e8}]}).textContent").search(/undefined|null|NaN/) < 0, l);
   run('T=TEXT.en');
   run("state.changes.pending.b.form=true;var week=[{name:'7 days',kind:'percent',value:80,length:604800,period:20,used:{used:3},at:1000,mood:'fine'}];var cards=()=>trackCards({id:'b',rows:week,moods:{percent:'fine'}},{live:true,last:1000,now:1000})[0].textContent+modelCard({...state.members[1]},{id:'b',state:'ready',mood:'fine',rows:week}).textContent");
   check('Both usage pages mark a member whose usage has another form', run("cards().split(T.formIssue).length") === 3 && !run('cards()').includes(run('T.moods.fine')), run('cards()'));
@@ -196,9 +193,6 @@ async function usageQuestions() {
   const late = run("link[0].onclick({currentTarget:link[0]})"); await settle(); run("closeSheet();newsAt=null;state.news={b:{added:['x'],gone:[],efforts:[]}};modelNews()"); answer({}); await settle();
   check('A late answer does not close the news', run('opened') && title() === run('T.newsTitle') && sent('/api/models/seen').length === news, title());
   run('closeSheet()'); check('The news says what was shown', sent('/api/models/seen').at(-1).body.news.b.added[0] === 'x', sent('/api/models/seen').at(-1));
-  run("usageQuestion('b',{active:{},known:{},pending:{b:{at:14,rows:[],count:1,more:0,why:[{kind:'drop',name:'Credit',unit:'USD',before:50,after:5}]}}})");
-  const lost = run("document.querySelector('#sheetBody').textContent");
-  check('Money that is gone is not called a top-up', lost.includes('expired') && !lost.includes('topped up') && !lost.includes('reset card'), lost);
   run("T=TEXT.zh"); check('Names that read the same are shown as they are', run("changeLines({rows:[],why:[{kind:'limits',before:['5 hours'],after:['5 hour']}]}).textContent").includes('5 hours → 5 hour'), run("changeLines({rows:[],why:[{kind:'limits',before:['5 hours'],after:['5 hour']}]}).textContent")); run('T=TEXT.en');
   check('Values in an earlier unit are not on the cards', run("quotaGroups({rows:[{name:'Credit',kind:'amount',value:5},{name:'Credit (USD)',kind:'amount',value:9,old:true}]})[0].rows.length") === 1, 0);
 }

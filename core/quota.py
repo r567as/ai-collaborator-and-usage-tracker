@@ -105,6 +105,8 @@ def reset_between(old, new):
     due = stamp(old["resets_at"])
     if due and old["at"] < due <= new["at"]:
         return due
+    if due and new["at"] < due <= new["at"] + accounts.SOON and new["value"] > old["value"] + 1:
+        return new["at"]  # The clocks of the provider and this computer can differ a little.
     return "early" if new["value"] > old["value"] + 1 and not new.get("normal") else None
 
 
