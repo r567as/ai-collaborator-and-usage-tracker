@@ -143,6 +143,10 @@ def titles():
     return os.name == "nt" or sys.platform == "darwin"
 
 
+def system():
+    return "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "linux"
+
+
 def test(clickable=True):
     return show("connections", words.say("test"), second_line(clickable=clickable))
 
@@ -172,4 +176,4 @@ def change(data):
 
 def view():
     setting = config.settings()
-    return dict(on=setting["popup"], events=setting["popup_events"], title=setting["popup_title"], titles=titles(), problem=problem(), error=last["error"])
+    return dict(on=setting["popup"], events=setting["popup_events"], title=setting["popup_title"], titles=titles(), problem=problem(), error=last["error"], system=system())

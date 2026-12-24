@@ -194,7 +194,7 @@ function connections() {
   if (!state.unlocked) return locked();
   return el('div', { class: 'page' }, problems(), people(), state.members.some(m => !m.connected) && el('p', { class: 'small' }, T.checkNote), 
     state.popup && el('h2', {}, T.popups), state.popup && el('section', { class: 'card notices' }, state.popup.problem ? el('p', { class: 'small' }, say(state.popup.problem)) : [
-      ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote)]),
+      ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote), state.popup.on && el('p', { class: 'small' }, T.popupHelp[state.popup.system])]),
     el('h2', {}, T.chatApps), el('section', { class: 'card notices' }, state.channels.map(c => el('div', { class: 'notices' }, noticeRow(c, 'notify', { name: c.name }, c.name, T.chatTitle))), el('p', { class: 'small' }, state.channels.length ? T.chatMore : T.noNotices)),
     el('h2', {}, T.look), el('section', { class: 'card' }, followTheme()));
 }

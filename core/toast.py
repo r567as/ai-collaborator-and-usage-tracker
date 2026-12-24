@@ -8,12 +8,24 @@ interface. The numbers come from windows.ui.notifications.idl and windows.data.x
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import threading
 import uuid
 from xml.sax.saxutils import escape, quoteattr
 
 APP, NAME = "AICollaborator.Hub", "AI Collaborator"  # What Windows calls the program, without spaces, and the name it shows above the pop-up
+PLACE = "Software\\Classes\\AppUserModelId\\" + APP
+ENTRY = """$ErrorActionPreference = 'Stop'
+function Entry($do, $more) {
+    $all = @{hDefKey = [uint32]2147483649; sSubKeyName = $env:HUB_KEY} + $more
+    $done = Invoke-CimMethod -Namespace root/default -ClassName StdRegProv -MethodName $do -Arguments $all
+    if ($done.ReturnValue -ne 0) { exit 1 }
+}
+Entry CreateKey @{}
+Entry SetStringValue @{sValueName = 'DisplayName'; sValue = $env:HUB_NAME}
+Entry SetStringValue @{sValueName = 'IconUri'; sValue = $env:HUB_ICON}
+"""
 XML = "Windows.Data.Xml.Dom.XmlDocument"
 TOAST = "Windows.UI.Notifications.ToastNotification"
 MANAGER = "Windows.UI.Notifications.ToastNotificationManager"
@@ -200,12 +212,22 @@ def bring_forward(profile):
 
 def register():
     """Tell Windows the name behind the pop-ups. Without this entry it accepts them, reports no error and shows nothing.
-    It is for this user only: HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\AICollaborator.Hub"""
-    import winreg
+    It is for this user only: HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\AICollaborator.Hub
+
+    Python from the Microsoft Store and some AI desktop apps get a private copy of the registry that Windows doesn't look at.
+    So Windows' own management service writes the entry. If that service doesn't work, the hub writes it itself."""
     icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "icon.png")
-    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Software\\Classes\\AppUserModelId\\" + APP) as key:
-        for name, value in (("DisplayName", NAME), ("IconUri", icon)):
-            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}  # A newer PowerShell leaves its own modules in there.
+    program = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    try:
+        subprocess.run([program, "-NoProfile", "-NonInteractive", "-Command", ENTRY], check=True, timeout=10,
+                       env=dict(env, HUB_KEY=PLACE, HUB_NAME=NAME, HUB_ICON=icon), stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, PLACE) as key:
+            for name, value in (("DisplayName", NAME), ("IconUri", icon)):
+                winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
 
 
 def say(**row):

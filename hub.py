@@ -300,7 +300,7 @@ def main():
             error = popup.test(False) if args.do_what == "test" else popup.change(dict(on=args.do_what == "on"))
         except config.ConfigError as exc:
             error = str(exc)
-        return sys.exit(error) if error else print("Shown. Ask the user whether they saw it" if args.do_what == "test" else f"Pop-ups are {args.do_what}")
+        return sys.exit(error) if error else print("Sent. Ask the user whether they saw it. If not, see \"If a pop-up doesn't appear\" in AGENTS.md" if args.do_what == "test" else f"Pop-ups are {args.do_what}")
     if args.do == "notify-test":
         try:
             row = notify.one(args.name)

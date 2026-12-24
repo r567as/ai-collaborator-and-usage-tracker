@@ -800,15 +800,21 @@ class PopupTest(Case):
             self.assertNotIn(one, rows)
 
     def test_windows_learns_the_name_first(self):
-        """Without this entry Windows accepts a pop-up and shows nothing."""
-        winreg = mock.MagicMock()
-        with mock.patch.dict(sys.modules, winreg=winreg):
-            toast.register()
-        self.assertTrue(winreg.CreateKey.call_args.args[1].endswith("AppUserModelId\\" + toast.APP))
+        """Without this entry Windows accepts a pop-up and shows nothing. Its own service writes it, because a Python
+        from the Microsoft Store would write to a private copy."""
         self.assertNotIn(" ", toast.APP)
-        values = {c.args[1]: c.args[4] for c in winreg.SetValueEx.call_args_list}
-        self.assertEqual(values["DisplayName"], "AI Collaborator")
-        self.assertTrue(Path(values["IconUri"]).is_file())
+        winreg = mock.MagicMock()
+        with mock.patch.dict(sys.modules, winreg=winreg), mock.patch.dict(os.environ, PSModulePath="x"), mock.patch.object(toast.subprocess, "run") as run:
+            toast.register()
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["HUB_KEY"], env["HUB_NAME"]), ("Software\\Classes\\AppUserModelId\\" + toast.APP, "AI Collaborator"))
+            self.assertTrue(Path(env["HUB_ICON"]).is_file())
+            self.assertNotIn("PSMODULEPATH", {k.upper() for k in env})
+            self.assertFalse(winreg.CreateKey.called)
+            run.side_effect = toast.subprocess.TimeoutExpired("powershell", 10)
+            toast.register()  # The service doesn't work here, so the hub writes it itself.
+        self.assertEqual(winreg.CreateKey.call_args.args[1], toast.PLACE)
+        self.assertEqual({c.args[1]: c.args[4] for c in winreg.SetValueEx.call_args_list}["DisplayName"], "AI Collaborator")
 
     def test_an_old_helper_leaves_the_new_one_alone(self):
         helper = popup.Helper()

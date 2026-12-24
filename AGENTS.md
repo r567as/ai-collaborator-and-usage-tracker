@@ -71,7 +71,7 @@ For an API, put in the model names now. Changing them later locks it again.
 
 **Usage.** If the user said no for a member, write `"quota": {"skip": true}` and don't ask again. If they said yes, follow [docs/QUOTA.md](docs/QUOTA.md). If there is no permitted way, write `"quota": {"unsupported": "the reason"}`. That is a normal result. Never estimate numbers.
 
-**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. If not, the app you run in may have kept the entry that Windows needs to itself: let the user start the hub with `start.bat` and press the test button under **Settings**. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. No error doesn't mean that it was visible. If they didn't see it, go through [If a pop-up doesn't appear](#if-a-pop-up-doesnt-appear). On a Mac, read that part before the first test. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
 **Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, no guesses and nothing you know about them from elsewhere. Leave out keys, passwords and anything that is true for one task only. If the first line below shows a text already, keep it and add to it. The second line replaces the whole text and shows what was saved:
 
@@ -117,9 +117,31 @@ You are done when `python hub.py status` says `"unlocked": true` and `still_to_d
 | `HTTP 404` | `base_url` or the model name is wrong |
 | An empty or odd answer | Set `output` and `answer_path`, or write a small adapter, see [CONNECT](docs/CONNECT.md#an-adapter-script) |
 | `locked_because` in `status` | The connection was edited. Ask the user, then run its test |
+| A pop-up doesn't appear | See [below](#if-a-pop-up-doesnt-appear) |
 | The page says it isn't signed in | Run `python hub.py` again. It opens a new window for the running hub |
 
 Try a fix at most three times. Each test costs the user something. If it still fails, stop and tell them what you tried.
+
+### If a pop-up doesn't appear
+
+The hub prepares everything it can by itself. What is left are settings that belong to the user. Tell them where to find each one and let them change it, then run `python hub.py popup test` again.
+
+**Windows 10 and 11.** Normally nothing has to be set up.
+
+1. Ask the user to open the notification centre (`Win + N`, on Windows 10 `Win + A`). If the test is in there, Windows received it and only kept it from appearing. Turn off Do Not Disturb, called Focus assist on Windows 10. It can also turn itself on during a full-screen program, a game or a presentation.
+2. Under **Settings → System → Notifications**, notifications must be on, and so must **AI Collaborator** in the list, with banners allowed. It is in the list after the first test.
+3. If the notification centre is empty, close the hub, let the user open it with `start.bat` and press the test button under **Settings** on the page.
+4. If that doesn't help either, look for the entry that Windows needs, from a normal PowerShell window of the user and not from your own shell, which may see a private copy: `reg query HKCU\Software\Classes\AppUserModelId\AICollaborator.Hub`. If it is missing, PowerShell or Windows Management Instrumentation (WMI) is probably blocked on this computer, often by a company. Python from python.org can write the entry without them. Python from the Microsoft Store can't.
+
+**macOS.** Pop-ups come from the system's Script Editor, so the user has to allow its notifications once. Without that, macOS shows nothing and reports no error.
+
+1. The user opens Script Editor, runs `display notification "test"` and allows notifications when macOS asks.
+2. Under **System Settings → Notifications**, Script Editor must be allowed. If the hub was started from a terminal, look for that program in the list too.
+3. Focus must be off.
+
+**Linux.** The hub needs the program `notify-send` and a desktop that shows notifications. On Debian and Ubuntu it is in the package `libnotify-bin`, on Fedora in `libnotify`. Ask before you install it. There are normally no pop-ups over SSH, in a container or in WSL. On Windows, run the hub with Python for Windows instead of WSL.
+
+If it still doesn't work, tell the user and offer a [chat app](docs/NOTIFICATIONS.md#chat-apps) instead.
 
 ### When the form of a plan changes
 
