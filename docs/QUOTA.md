@@ -42,7 +42,7 @@ Not acceptable: opening login files, copying tokens or cookies, scraping a web p
 ```
 
 - Use `windows` for limits that reset and `balances` for money or credits. One of them is enough.
-- `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. The hub then notices when a 5 hour limit appears or disappears next to a 7 day limit.
+- `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. The hub then notices when one appears or disappears.
 - `left_percent` is what is **left**, from 0 to 100. Many tools report what is used, so check.
 - `resets_at` and `as_of` are optional and need a time zone. Use `as_of` when the numbers are older than the call.
 - On failure, print a short reason to standard error and end with a code other than 0. Don't print old or invented numbers.
@@ -74,14 +74,17 @@ The user can change these settings on the tracking page. They are saved in `loca
 
 ## Separate account histories
 
-Disabling an assistant pauses its readings and keeps its history. When a plan limit changes unexpectedly, the hub puts the new readings on hold and asks what happened: a reset card or another reset, a plan change, a different account, or an ordinary fluctuation. It asks when
+Disabling an assistant pauses its readings and keeps its history. When the usage changes unexpectedly, the hub puts the new readings on hold and asks what happened. For a plan it offers a reset card or another reset, a plan change, a different account, and an ordinary fluctuation. For a balance it offers a top-up instead of the first two. When the names or units are different, the reader may have to be adapted. The page then gives the user a text for their coding AI, which finds the steps in [AGENTS.md](../AGENTS.md#when-the-form-of-a-plan-changes). It asks when
 
-- a limit goes up by at least 10 points more than a minute before its planned reset
-- the reset of a 7 day limit moves by at least 15 minutes and the value changes by at least 1 point
-- the reader reports another plan
-- a 5 hour limit appears or disappears next to a 7 day limit. This needs a reader that says `complete`, and only counts while the plan is unknown
+| What changes | When it asks |
+| --- | --- |
+| A limit goes up too early | By 10 points or more, over a minute before the planned reset. A limit without a reset time counts when it begins again twice within one period |
+| A reset time moves | By 15 minutes or more, and the value by 1 point or more. After a planned reset, when the new period ends too early to have begun then |
+| A long limit falls quickly | By 30 points or more within two hours, for a limit of a day or longer |
+| The plan or the list of limits | The reader reports another plan, none of the known limits is left, a unit changes, or a limit comes or goes. The last one needs a reader that says `complete`, and only counts while the plan is unknown |
+| A balance | It goes up by a tenth or more, or loses three quarters within two hours. Changes below 1 don't count |
 
-None of these proves that the account changed, and not every change can be noticed. Balances never lead to a question.
+It doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock because the period hasn't begun. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.
 
 The question opens by itself, once for each change and at most five times a day. It waits while you write or while another window is open, such as the news about models. If you close it, **To confirm** stays next to **Models and usage**, and you can answer there or on the tracking page. Until then the new readings aren't in the history. A second change gets a question of its own. The difference across a reset or a plan change doesn't count as use.
 

@@ -366,3 +366,4 @@ main>header :is(.icon,#lang).framed:not(.on){border-color:transparent}
 .todo{margin-left:auto;padding:2px 8px;border-radius:99px;background:var(--warn-bg);color:var(--warn);font-size:11.5px;font-weight:600;white-space:nowrap}
 .changes{margin:0;padding-left:18px;line-height:1.7;font-variant-numeric:tabular-nums}.usageChange{display:grid;gap:8px}
 #sheetBody .choices,.targets{display:grid;gap:8px}.targets[hidden]{display:none}#sheetBody .choices button:not(.chip){text-align:left;white-space:normal;height:auto;min-height:40px;padding:8px 14px}.targets{padding-left:18px}.targets input{flex:1;min-width:160px}
+.formHelp{display:grid;gap:10px;justify-items:start;background:var(--warn-bg);border-radius:12px;padding:12px 14px}

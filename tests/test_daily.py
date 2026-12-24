@@ -1790,22 +1790,68 @@ print('never gets here')
 
     def test_when_a_usage_change_is_asked_about(self):
         from core import accounts
-        now, L, day = time.time(), self.limit, 86400
+        now, L, hour, day = time.time(), self.limit, 3600, 86400
         week = lambda value, due=3*day, **more: L(value,"7 days",due,**more)  # noqa: E731
-        cases = [([L(60)],[L(69)],[]), ([L(60)],[L(70)],["jump"]), ([L(60,due=None)],[L(95,due=None)],[]),
-                 ([L(20,due=50)],[L(100,due=18000)],[]), ([L(20,due=90)],[L(100,due=18000)],["jump"]),  # 50 seconds are close enough to the planned reset.
-                 ([week(60)],[week(59,3*day+960)],["moved"]), ([week(60)],[week(59,3*day+840)],[]), ([week(60)],[week(60.5,5*day)],[]),
-                 ([L(60)],[L(50,due=5400)],[]), ([week(60)],[week(95,5*day)],["moved"]),
-                 ([L(95)],[L(5)],[]), ([dict(name="Credit",kind="amount",value=5,unit="USD")],[dict(name="Credit",kind="amount",value=500,unit="USD")],[]),
-                 ([week(60,plan="plus")],[week(60,plan="pro")],["plan"]), ([week(60,plan="plus")],[week(60)],[]),
-                 ([week(60,complete=True)],[week(60,complete=True),L(90)],["window"]), ([week(60),L(90)],[week(60,complete=True)],["window"]),
-                 ([week(60)],[week(60),L(90)],[]), ([week(60,plan="pro",complete=True)],[week(60,plan="pro",complete=True),L(90)],[])]
-        for n,(old,new,kinds) in enumerate(cases):
-            with self.subTest(n):
-                self.assertFalse(accounts.stage(self.store,f"m{n}",now-1,old))
+        money = lambda value, unit="USD", name="Credit": dict(name=name,kind="amount",value=value,unit=unit)  # noqa: E731
+        half, night = 1800, 10*hour
+        cases = [  # seconds between the readings, before, after, what it asks about
+            # A limit that goes up too early
+            (half,[L(60)],[L(69)],[]), (half,[L(60)],[L(70)],["jump"]), (night,[week(60)],[week(75)],["jump"]),
+            (half,[L(20,due=50)],[L(100,due=5*hour)],[]), (half,[L(20,due=90)],[L(100,due=5*hour)],["jump"]),
+            # A reset that moves
+            (half,[week(60)],[week(59,3*day+960)],["moved"]), (half,[week(60)],[week(59,3*day+840)],[]), (half,[week(60)],[week(60.5,5*day)],[]),
+            (half,[week(60)],[week(95,5*day)],["jump"]), (half,[L(60)],[L(50,due=2.5*hour)],["moved"]), (half,[L(60)],[L(50,due=half)],["moved"]),
+            # A period that hasn't begun, and a rolling one
+            (half,[L(100,due=5*hour-half)],[L(98,due=5*hour-420)],[]), (half,[week(100,7*day-half)],[week(99,7*day-60)],[]),
+            (half,[week(100,7*day-half)],[week(70,2*day)],["moved"]), (half,[week(100,2*day)],[week(80,5*day)],["moved"]),
+            (half,[L(60,due=2*hour)],[L(55,due=2*hour+half)],[]),
+            # After the planned reset
+            (night,[L(20,due=-9*hour)],[L(90,due=2*hour)],[]), (night,[week(20,-hour)],[week(90,7*day-hour)],[]), (night,[week(20,-hour)],[week(90,2*day)],["moved"]),
+            (9*day,[week(20,-8*day)],[week(90,6*day)],[]), (half,[L(9,"30 days",-60)],[L(99,"30 days",28*day)],[]),
+            # A limit that falls quickly. Five hours can be used up in one.
+            (half,[L(95)],[L(5)],[]), (half,[week(80)],[week(50)],["drop"]), (half,[week(80)],[week(51)],[]), (night,[week(80)],[week(40)],[]),
+            # No reset time
+            (half,[L(60,due=None)],[L(95,due=None)],[]),
+            # The plan and the list of limits
+            (half,[week(60,plan="plus")],[week(60,plan="pro")],["plan"]), (half,[week(60,plan="plus")],[week(60)],[]),
+            (half,[week(60,complete=True)],[week(60,complete=True),L(90)],["window"]), (half,[week(60),L(90)],[week(60,complete=True)],["window"]),
+            (half,[week(60)],[week(60),L(90)],[]), (half,[week(60,plan="pro",complete=True)],[week(60,plan="pro",complete=True),L(90)],[]),
+            (half,[week(60),L(90)],[L(80,"30 days")],["limits"]), (half,[week(60),L(90)],[L(90)],[]),
+            # Balances
+            (half,[money(100)],[money(110)],["added"]), (half,[money(100)],[money(109)],[]), (half,[money(0)],[money(5)],["added"]), (half,[money(.2)],[money(1.1)],[]),
+            (half,[money(20)],[money(5)],["drop"]), (half,[money(20)],[money(6)],[]), (night,[money(20)],[money(1)],[]),
+            (half,[money(20)],[money(20,"CNY")],["unit"]), (half,[money(20)],[money(20,name="Wallet")],["limits"]), (half,[week(60),money(50)],[week(59),money(20)],[])]
+        for n,(gap,old,new,kinds) in enumerate(cases):
+            with self.subTest(n,old=old,new=new):
+                self.assertFalse(accounts.stage(self.store,f"m{n}",now-gap,old))
                 self.assertEqual(accounts.stage(self.store,f"m{n}",now,new),bool(kinds))
                 found = accounts.state(self.store)["pending"].get(f"m{n}",dict(why=[]))
                 self.assertEqual([w["kind"] for w in found["why"]],kinds)
+
+    def test_a_limit_without_a_reset_time(self):
+        from core import accounts
+        now, days = time.time(), lambda value: [self.limit(value,"7 days",None)]
+        for ago,value in ((6,40),(5,20),(4,100),(3,60)):  # It may begin again once in seven days.
+            self.assertFalse(accounts.stage(self.store,"one",now-ago*86400,days(value)))
+        self.assertTrue(accounts.stage(self.store,"one",now,days(100)))
+        self.assertEqual(accounts.state(self.store)["pending"]["one"]["why"][0]["kind"],"again")
+
+    def test_a_reading_that_left_a_limit_out(self):
+        from core import accounts
+        now, week = time.time(), lambda value: self.limit(value,"7 days",3*86400)
+        accounts.stage(self.store,"one",now-3000,[self.limit(60),week(50)])
+        self.assertFalse(accounts.stage(self.store,"one",now-2000,[week(49)]))
+        self.assertTrue(accounts.stage(self.store,"one",now-1000,[self.limit(95),week(48)]))  # Compared with the last one that had it
+
+    def test_a_low_limit_is_told_even_on_hold(self):
+        from core import quota
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        seen=[];tracker=quota.Tracker(self.store,lambda *a:seen.append(a[0]))
+        member=tracker.readable()[0]
+        for ago,value in ((60,80),(0,10)):
+            with mock.patch.object(quota,"read",return_value=([self.limit(value,"7 days",3*86400)],None)):
+                tracker.one(member,time.time()-ago,"auto")
+        self.assertEqual((seen,len(self.store.rows("select * from pending"))),(["quota_low"],1))
 
     def test_two_changes_get_two_questions(self):
         from core import accounts
@@ -1822,6 +1868,16 @@ print('never gets here')
         accounts.decide(self.store,dict(member="one",at=now-200,reason="plan"))
         self.assertEqual((self.store.newest()[0]["value"],accounts.plan_of(self.store,"one","")),(86,"pro"))
         self.assertFalse(accounts.stage(self.store,"one",now-50,[L(85,plan="pro")]))
+
+    def test_an_adapted_reader_needs_no_second_answer(self):
+        from core import accounts
+        now, L = time.time(), self.limit
+        self.connect(base.cli("one"))
+        for ago,row in ((500,L(60)),(400,L(59,"primary")),(300,L(58,"primary")),(200,L(57)),(100,L(90))):
+            accounts.stage(self.store,"one",now-ago,[row])
+        accounts.decide(self.store,dict(member="one",at=now-400,reason="form"))
+        item=accounts.state(self.store)["pending"]["one"]
+        self.assertEqual(([w["kind"] for w in item["why"]],item["count"]),(["jump"],1))
 
     def test_readings_held_by_the_first_version(self):
         from core import accounts

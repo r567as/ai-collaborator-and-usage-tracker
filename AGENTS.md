@@ -121,6 +121,15 @@ You are done when `python hub.py status` says `"unlocked": true` and `still_to_d
 
 Try a fix at most three times. Each test costs the user something. If it still fails, stop and tell them what you tried.
 
+### When the form of a plan changes
+
+The page sends the user to you when the limits or balances of an assistant suddenly have other names or units. Either the plan is a different one now, or its program reports the usage in another way.
+
+1. Read [docs/QUOTA.md](docs/QUOTA.md). Run the command under `quota` in `local/members.json` yourself. It reads usage and sends no message to a model. Compare its output with what the user told you.
+2. If names, units and values are right, change nothing and say so.
+3. If not, correct the reader. One that you or the user wrote stays in `local/`. For one in `adapters/`, follow [Changing the hub](#changing-the-hub). Keep the old names for limits that are still the same, such as `5 hours` and `7 days`, so that their history goes on. Never estimate a value.
+4. Tell the user what changed. The question stays open until they answer it, under **Models and usage**. The first choice is for a reader that is right again, the others are for a new plan or another account. That answer is theirs to give.
+
 ## Giving tasks
 
 Only when the hub is running and the user has asked for it:

@@ -242,8 +242,7 @@ class Tracker:
             self.latest[key] = dict(at=at, tried=now, error=None)
         self.store.add_reading(now, source, key, every, data=at)
         if old.get("at") != at and at <= now + 300:
-            if accounts.stage(self.store,key,at,rows):
-                return
+            accounts.stage(self.store,key,at,rows)  # What is left now is low or not, whoever it belongs to.
         for row in rows:
             mark = (key, row["name"])
             if row["kind"] != "percent":

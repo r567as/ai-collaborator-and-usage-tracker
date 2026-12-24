@@ -273,7 +273,10 @@ const accountName=(who,all)=>member(who).name+(all.known[who]?.length>1?' · '+(
 function changeLines(item) {
   const amount=r=>num(r.value)+(r.kind==='percent'?'%':' '+(r.unit||''));
   const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(say(w.name)):
-    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'% · '+(w.kind==='moved'?T.dueMoved(when(w.due),when(w.reset)):T.dueWas(when(w.due)));
+    w.kind==='limits'?T.limitsNew(w.before.map(say).join(T.comma),w.after.map(say).join(T.comma)):
+    w.kind==='unit'?say(w.name)+' · '+w.units.map((u,i)=>num([w.before,w.after][i])+(u?' '+u:'%')).join(' → '):
+    w.unit?say(w.name)+' · '+num(w.before)+' → '+num(w.after)+' '+w.unit:
+    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.due?' · '+T.dueWas(when(w.due)):'');
   return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>say(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
 }
 let usageAsk=null, claimed=null;
@@ -285,10 +288,15 @@ function usageQuestion(who,all) {
   const choice=(text,fn)=>el('button',{type:'button',onclick:fn},text), now=all.active[who]||'';
   const targets=el('div',{class:'targets',hidden:true},(all.known[who]||['']).filter(x=>x!==now).map(x=>choice(x||T.firstAccount,send('switch',x))),
     el('div',{class:'row'},name,chipBtn(T.newAccount,async()=>{ if(!name.value.trim())return name.focus(); await send('switch',name.value.trim())(); })),el('small',{},T.accountNote));
-  const other=el('button',{type:'button','aria-expanded':'false',onclick:()=>{targets.hidden=!targets.hidden;other.setAttribute('aria-expanded',String(!targets.hidden));}},'3　'+T.becauseSwitch);
-  openSheet(T.changeAsk(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
-    el('div',{class:'choices'},choice('1　'+T.becauseReset,send('reset')),choice('2　'+T.becausePlan,send('plan')),other,targets),
-    el('div',{class:'row'},el('button',{type:'button',class:'link',onclick:send('normal')},T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
+  const other=el('button',{type:'button','aria-expanded':'false',onclick:()=>{targets.hidden=!targets.hidden;other.setAttribute('aria-expanded',String(!targets.hidden));}});
+  // A balance has no reset and no plan. Older entries don't say what changed.
+  const form=item.why.some(w=>['limits','unit'].includes(w.kind)), rest=item.why.filter(w=>!['limits','unit'].includes(w.kind)), money=rest.length>0&&rest.every(w=>w.unit);
+  const reasons=[...(form?[['form',T.becauseForm]]:[]),...(form&&!rest.length||money?[]:[['reset',T.becauseReset]]),...(money?[]:[['plan',T.becausePlan]]),...(rest.some(w=>w.unit)?[['topup',T.becauseTopup]]:[])];
+  other.textContent=(reasons.length+1)+'　'+T.becauseSwitch;
+  openSheet((form?T.formAsk:money?T.balanceAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
+    form&&el('div',{class:'formHelp'},el('p',{},T.formHelp),el('button',{type:'button',class:'primary',onclick:e=>copy(T.formPrompt(state.folder,member(who).name,[...changeLines(item).children].map(x=>x.textContent).join('; ')))(e)},T.formCopy)),
+    el('div',{class:'choices'},reasons.map(([k,text],i)=>choice((i+1)+'　'+text,send(k))),other,targets),
+    el('div',{class:'row'},!form&&el('button',{type:'button',class:'link',onclick:send('normal')},T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
     item.more>0&&el('p',{class:'small'},T.changeMore(item.more))]);
   usageAsk={who,at:item.at};sheet.addEventListener('close',()=>{usageAsk=null;},{once:true});
 }

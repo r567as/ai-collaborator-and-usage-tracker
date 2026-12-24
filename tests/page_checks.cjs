@@ -156,6 +156,14 @@ async function usageQuestions() {
   transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
   run('closeSheet()'); await settle(); await run('askUsage()');
   check('Then it comes too', sent('/api/models/seen').length === 1 && title().startsWith('B'), title());
+  run("usageQuestion('b',{active:{},known:{},pending:{b:{at:7,rows:[],count:1,more:0,why:[{kind:'added',name:'Credit',unit:'USD',before:5,after:50}]}}})");
+  const words = run("document.querySelector('#sheetBody').textContent");
+  check('A balance is asked about in its own words', title().includes('balance') && words.includes('5 → 50 USD') && words.includes('topped up') && !words.includes('reset card'), words);
+  run("state.folder='C:/hub';usageQuestion('b',{active:{},known:{},pending:{b:{at:8,rows:[],count:1,more:0,why:[{kind:'limits',before:['7 days'],after:['30 days']}]}}})");
+  const help = run("document.querySelector('#sheetBody').textContent");
+  check('Other names or units send the user to their coding AI', title().includes('form') && help.includes('AGENTS.md') && !help.includes('reset card') && help.includes('plan changed'), help);
+  for (const l of ['en', 'zh', 'ko', 'ja']) check('Every kind of change has words in ' + l, run("T=TEXT." + l + ";changeLines({rows:[],why:[{kind:'plan',before:'plus',after:'pro'},{kind:'limits',before:['7 days'],after:['30 days']},{kind:'window',name:'5 hours',on:false},{kind:'unit',name:'x',before:1,after:2,units:[null,'USD']},{kind:'again',name:'7 days',before:1,after:90},{kind:'drop',name:'7 days',before:90,after:1,due:9e8},{kind:'drop',name:'Credit',unit:'USD',before:9,after:1}]}).textContent").search(/undefined|null|NaN/) < 0, l);
+  run('T=TEXT.en');
   run('delete state.changes.pending.b;state.changes.ask=false'); await run('askUsage()');
   check('It closes once it has been answered in another window', !run('opened'), title());
 }

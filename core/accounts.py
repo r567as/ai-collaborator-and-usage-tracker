@@ -11,7 +11,8 @@ def active(store):
 
 
 DAILY = 5  # How often a day the page may ask by itself, for all assistants together
-WEEK, SOON, MOVED = 604800, 60, 15*60
+SOON, MOVED, QUICK, DAY = 60, 15*60, 2*3600, 86400
+FORM = {"limits","unit"}  # Other names or units. The reader may have to be adapted, so the page asks in another way.
 
 
 def held(row):
@@ -57,51 +58,87 @@ def plan_of(store,member,label):
     return next((r["plan"] for r in store.rows("select plan from tiers where member=? and label=?",member,label)),None)
 
 
-def changes(old,rows,at,plan):
-    """Why a reading may belong to another plan or account, or None of it. old: the reading before, as held() returns it."""
+def limit_change(old,new,at):
+    """What is odd about a limit in percent, or None. old and new are its last two readings."""
     from .quota import length,stamp
-    before = {r["name"]:r for r in old["rows"] if r["kind"]=="percent"}
-    now = {r["name"]:r for r in rows if r["kind"]=="percent"}
-    why = []
-    if old["plan"] and plan and old["plan"]!=plan:
-        why.append(dict(kind="plan",before=old["plan"],after=plan))
-    elif not (old["plan"] and plan):
-        for name in now.keys() & before.keys():
-            short = name.removesuffix("7 days")+"5 hours"
-            if name.endswith("7 days") and now[name].get("complete") and (short in now)!=(short in before):
-                why.append(dict(kind="window",name=short,on=short in now))
+    was, left, planned, reset, long = old["value"], new["value"], stamp(old["resets_at"]), stamp(new["resets_at"]), length(old["name"])
+    spare = long/10 if long else 0  # Months differ in length, and some programs report values that are a little old.
+    if planned and at+SOON>=planned:
+        # It has begun again as planned. A period that ends too early for that belongs to someone else.
+        return "moved" if long and reset and planned+MOVED<=reset<planned+long-spare else None
+    if planned and left-was>=10:
+        return "jump"
+    if planned and reset and abs(reset-planned)>=MOVED and abs(left-was)>=1:
+        # A period that hasn't begun moves along with the clock, and so do rolling ones.
+        waiting = was>=100 and reset>planned and (not long or planned>=old["at"]+long-spare)
+        rolling = abs((reset-at)-(planned-old["at"]))<300
+        return None if waiting or rolling else "moved"
+    if long and long>=DAY and was-left>=30 and at-old["at"]<=QUICK:
+        return "drop"
+    return None
+
+
+def balance_change(old,new,at):
+    was, left = old["value"], new["value"]
+    if left-was>=max(1,abs(was)/10):
+        return "added"
+    return "drop" if was-left>=max(1,abs(was)*.75) and at-old["at"]<=QUICK else None
+
+
+def changes(before,rows,at,was,plan,twice=lambda row: False):
+    """Why a reading may belong to another plan or account. An empty list if nothing is odd.
+    before: the newest reading of every limit and balance, with its time. was, plan: the names of the plan, if known.
+    twice(row): whether a limit without a reset time has already begun again in this period."""
+    why, now = [], {r["name"]:r for r in rows}
+    newest = max((r["at"] for r in before.values()),default=0)
+    last = {n for n,r in before.items() if r["at"]==newest and r["kind"]=="percent"}
+    limits = {n for n,r in now.items() if r["kind"]=="percent"}
+    if was and plan and was!=plan:
+        why.append(dict(kind="plan",before=was,after=plan))
+    elif before and now and not any(n in now and r["at"]>=newest-DAY for n,r in before.items()):
+        why.append(dict(kind="limits",before=[n for n,r in before.items() if r["at"]==newest],after=[*now]))
+    elif not (was and plan) and last and limits and any(now[n].get("complete") for n in limits):
+        why += [dict(kind="window",name=n,on=n in limits) for n in [*(x for x in now if x in limits-last),*sorted(last-limits)]]
     for name,row in now.items():
-        if name not in before:
+        old = before.get(name)
+        if not old:
             continue
-        was, left = before[name]["value"], row["value"]
-        planned, reset = stamp(before[name]["resets_at"]), stamp(row["resets_at"])
-        if planned and at+SOON>=planned:  # It has begun again as planned.
+        if (old["kind"],old["unit"])!=(row["kind"],row.get("unit")):
+            why.append(dict(kind="unit",name=name,before=old["value"],after=row["value"],units=[old["unit"],row.get("unit")]))
             continue
-        if length(name)==WEEK and planned and reset and abs(reset-planned)>=MOVED and abs(left-was)>=1:
-            kind = "moved"
-        elif planned and left-was>=10:
-            kind = "jump"
+        if row["kind"]=="percent":
+            from .quota import stamp
+            kind = limit_change(old,row,at) or ("again" if row["value"]-old["value"]>=10 and not old["resets_at"] and twice(row) else None)
+            more = dict(due=stamp(old["resets_at"]),reset=stamp(row.get("resets_at")))
         else:
-            continue
-        why.append(dict(kind=kind,name=name,before=was,after=left,due=planned,reset=reset))
+            kind, more = balance_change(old,row,at), dict(unit=row["unit"])
+        if kind:
+            why.append(dict(kind=kind,name=name,before=old["value"],after=row["value"],**more))
     return why
 
 
 def stage(store,member,at,rows):
     """Save a reading, or hold it back until the user has said what happened. Returns whether it is on hold."""
+    from .quota import length
     with store.lock:
         label = active(store).get(member,"")
-        waiting = store.rows("select * from pending where member=? order by at desc limit 1",member)
-        if waiting:
-            old = held(waiting[0])
-        else:
-            last = [r for r in store.newest() if r["member"]==member and r["kind"]=="percent"]
-            newest = max((r["at"] for r in last),default=0)
-            old = dict(rows=[r for r in last if r["at"]==newest],plan=plan_of(store,member,label))
+        was, waiting = plan_of(store,member,label), [held(r) for r in store.rows("select * from pending where member=? order by at",member)]
+        past = {}  # Every value in order, those on hold too
+        for r in store.rows("select * from quota where member=? and account=? and at<? order by at",member,label,at):
+            past.setdefault(r["name"],[]).append(r)
+        for body in waiting:
+            was = body["plan"]
+            for r in body["rows"]:
+                past.setdefault(r["name"],[]).append(dict(dict(unit=None,resets_at=None),**r,at=body["at"]))
+
+        def twice(row):
+            long = length(row["name"])
+            mine = [r for r in past[row["name"]] if long and r["at"]>at-long*.9]
+            return any(b["value"]-a["value"]>=10 for a,b in zip(mine,mine[1:]))
         plan = next((r["plan"] for r in rows if r.get("plan")),None)
-        why = changes(old,rows,at,plan)
+        why = changes({n:r[-1] for n,r in past.items()},rows,at,was,plan,twice)
         if waiting or why:
-            body = dict(rows=rows,why=why,plan=plan if why else plan or old["plan"])
+            body = dict(rows=rows,why=why,plan=plan if why else plan or was)
             store.write("insert or ignore into pending values(?,?,?)",member,at,json.dumps(body))
             return True
         store.add_quota(member,rows,at)
@@ -115,7 +152,7 @@ def decide(store,data):
     reason, member = data.get("reason"), data.get("member")
     with store.lock,store.db:
         rows = [held(r) for r in store.rows("select * from pending where member=? order by at",member)]
-        if reason not in ("reset","plan","switch","normal") or not rows or data.get("at")!=rows[0]["at"]:
+        if reason not in ("reset","plan","switch","topup","form","normal") or not rows or data.get("at")!=rows[0]["at"]:
             raise Refused(409,"Check the pending reading")
         label, fresh = active(store).get(member,""), reason=="plan"
         if reason=="switch":
@@ -126,7 +163,8 @@ def decide(store,data):
             fresh = bool(label) and not store.rows("select 1 from accounts where member=? and label=?",member,label)
             store.db.execute("update accounts set active=0 where member=?",(member,))
             store.db.execute("insert or replace into accounts values(?,?,1)",(member,label))
-        end = next((i for i,r in enumerate(rows) if i and r["why"]),len(rows))
+        # Once the reader is adapted, its names or units may change once more. That needs no second question.
+        end = next((i for i,r in enumerate(rows) if i and r["why"] and not (reason=="form" and {w["kind"] for w in r["why"]}<=FORM)),len(rows))
         for row in rows[:end]:
             store.insert_quota(member,row["rows"],row["at"],label)
             store.db.execute("delete from pending where member=? and at=?",(member,row["at"]))
