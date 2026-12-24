@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import http.client
+import io
 import json
 import os
 import queue
@@ -797,6 +798,25 @@ class PopupTest(Case):
         with mock.patch.object(toast, "LISTENERS", [one, toast.Listener(None)]) as rows:
             toast.forget()
             self.assertNotIn(one, rows)
+
+    def test_an_old_helper_leaves_the_new_one_alone(self):
+        helper = popup.Helper()
+        old, new = mock.Mock(stdout=io.StringIO("")), mock.Mock()
+        helper.waiting = {n: dict(process=p, told=threading.Event()) for n, p in ((1, old), (2, new))}
+        helper.listen(old)
+        self.assertEqual([r["told"].is_set() for r in helper.waiting.values()], [True, False])
+
+    def test_a_click_that_fails_does_not_end_the_helper(self):
+        helper, seen = popup.Helper(), []
+        process = mock.Mock(stdout=io.StringIO('{"id":1,"clicked":true,"raised":true}\n' * 2))
+        helper.waiting = {1: dict(key="k", process=process, told=threading.Event())}
+
+        def fails(*args):
+            seen.append(args)
+            raise OSError
+        with mock.patch.object(popup, "clicked", fails):
+            helper.listen(process)
+        self.assertEqual(len(seen), 2)
 
     def test_text_cannot_change_the_layout(self):
         from xml.dom import minidom

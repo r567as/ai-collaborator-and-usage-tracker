@@ -43,6 +43,7 @@ Not acceptable: opening login files, copying tokens or cookies, scraping a web p
 
 - Use `windows` for limits that reset and `balances` for money or credits. One of them is enough.
 - `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. The hub then notices when one appears or disappears.
+- End the name of a limit with its length, such as `5 hours`, `7 days`, `1 week` or `Gemini: 30 days`. The forecast and some of the questions about unusual changes need it.
 - `left_percent` is what is **left**, from 0 to 100. Many tools report what is used, so check.
 - `resets_at` and `as_of` are optional and need a time zone. Use `as_of` when the numbers are older than the call.
 - On failure, print a short reason to standard error and end with a code other than 0. Don't print old or invented numbers.
@@ -79,9 +80,9 @@ Disabling an assistant pauses its readings and keeps its history. When the usage
 | What changes | When it asks |
 | --- | --- |
 | A limit goes up too early | By 10 points or more, over a minute before the planned reset. A limit without a reset time counts when it begins again twice within one period |
-| A reset time moves | By 15 minutes or more, and the value by 1 point or more. After a planned reset, when the new period ends too early to have begun then |
+| A reset time moves | By 15 minutes or more together with the value, or by an hour or more and a tenth of the period without it. After a planned reset, when the new period ends too early to have begun then, or a long one is down to 70% within two hours |
 | A long limit falls quickly | By 30 points or more within two hours, for a limit of a day or longer |
-| The plan or the list of limits | The reader reports another plan, none of the known limits is left, a unit changes, or a limit comes or goes. The last one needs a reader that says `complete`, and only counts while the plan is unknown |
+| The plan or the list of limits | The reader reports another plan, one name is replaced by a new one, a unit changes, or a limit comes or goes. The last one needs a reader that says `complete`, and only counts while the plan is unknown |
 | A balance | It goes up by a tenth or more, or loses three quarters within two hours. Changes below 1 don't count |
 
 It doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock because the period hasn't begun. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.

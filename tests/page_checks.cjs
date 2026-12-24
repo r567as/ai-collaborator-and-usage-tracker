@@ -164,7 +164,20 @@ async function usageQuestions() {
   check('Other names or units send the user to their coding AI', title().includes('form') && help.includes('AGENTS.md') && !help.includes('reset card') && help.includes('plan changed'), help);
   for (const l of ['en', 'zh', 'ko', 'ja']) check('Every kind of change has words in ' + l, run("T=TEXT." + l + ";changeLines({rows:[],why:[{kind:'plan',before:'plus',after:'pro'},{kind:'limits',before:['7 days'],after:['30 days']},{kind:'window',name:'5 hours',on:false},{kind:'unit',name:'x',before:1,after:2,units:[null,'USD']},{kind:'again',name:'7 days',before:1,after:90},{kind:'drop',name:'7 days',before:90,after:1,due:9e8},{kind:'drop',name:'Credit',unit:'USD',before:9,after:1}]}).textContent").search(/undefined|null|NaN/) < 0, l);
   run('T=TEXT.en');
+  run("state.changes.pending.b.form=true;var week=[{name:'7 days',kind:'percent',value:80,length:604800,period:20,used:{used:3},at:1000,mood:'fine'}];var cards=()=>trackCards({id:'b',rows:week,moods:{percent:'fine'}},{live:true,last:1000,now:1000})[0].textContent+modelCard({...state.members[1]},{id:'b',state:'ready',mood:'fine',rows:week}).textContent");
+  check('Both usage pages mark a member whose usage has another form', run("cards().split(T.formIssue).length") === 3 && !run('cards()').includes(run('T.moods.fine')), run('cards()'));
+  run('state.changes.pending.b.form=false'); check('Other questions leave the cards as they are', !run('cards()').includes(run('T.formIssue')), run('cards()'));
+  run("state.changes.pending.b.why=why;usageQuestion('b',state.changes)");
+  transport.reply = async () => { throw Object.assign(Error('Choose another account'), { status: 400 }); };
+  run("var link=[];const each=n=>{if(n?.onclick)link.push(n);for(const c of n?.childNodes||n?.children||[])each(c)};each(document.querySelector('#sheetBody'))");
+  await run("link[0].onclick({currentTarget:link[0]})"); await settle();
+  check('An answer that is refused leaves the window open', run('opened'), run('link.length'));
+  transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
   run('delete state.changes.pending.b;state.changes.ask=false'); await run('askUsage()');
+  run("state.changes.pending.a.at=9;state.changes.ask=true;claimed=null"); const asks = sent('/api/quota/prompt').length;
+  await Promise.all([run('askUsage()'), run('askUsage()'), run('askUsage()')]);
+  check('Several looks at once use up one question', sent('/api/quota/prompt').length === asks + 1, sent('/api/quota/prompt').length - asks);
+  run('closeSheet();delete state.changes.pending.a;state.changes.ask=false'); await run('askUsage()');
   check('It closes once it has been answered in another window', !run('opened'), title());
 }
 

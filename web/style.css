@@ -364,6 +364,7 @@ main>header :is(.icon,#lang).framed:not(.on){border-color:transparent}
 /* Notification settings */
 .notices{display:grid;gap:13px}.notices>.notices{padding-bottom:14px;border-bottom:1px solid var(--line)}.notices .kinds{gap:9px 20px}.notices p{margin:0}.notices .row.top{flex-wrap:nowrap}.notices .row.top b{overflow-wrap:anywhere}
 .todo{margin-left:auto;padding:2px 8px;border-radius:99px;background:var(--warn-bg);color:var(--warn);font-size:11.5px;font-weight:600;white-space:nowrap}
-.changes{margin:0;padding-left:18px;line-height:1.7;font-variant-numeric:tabular-nums}.usageChange{display:grid;gap:8px}
+.changes{margin:0;padding-left:18px;line-height:1.7;font-variant-numeric:tabular-nums}.usageChange{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:12px 18px}.usageChange+.usageChange{margin-top:8px}
 #sheetBody .choices,.targets{display:grid;gap:8px}.targets[hidden]{display:none}#sheetBody .choices button:not(.chip){text-align:left;white-space:normal;height:auto;min-height:40px;padding:8px 14px}.targets{padding-left:18px}.targets input{flex:1;min-width:160px}
 .formHelp{display:grid;gap:10px;justify-items:start;background:var(--warn-bg);border-radius:12px;padding:12px 14px}
+button.mood.danger,.card button.mood.danger:not(.primary){min-height:0;height:auto;padding:3px 10px;font-size:12px;border:1px solid currentColor;border-radius:20px;background:var(--bad-bg);color:var(--bad);cursor:pointer}

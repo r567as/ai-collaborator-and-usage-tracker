@@ -60,7 +60,7 @@ def parse(text):
     extra = dict(plan=plan) if (plan := plan_name(data.get("plan"))) else {}
     if data.get("complete") is True:
         extra["complete"] = True
-    return [dict(r, **extra) if r["kind"] == "percent" else r for r in rows], moment(data.get("as_of"))
+    return [dict(r, **extra) for r in rows], moment(data.get("as_of"))
 
 
 def read(member):
@@ -106,6 +106,15 @@ def reset_between(old, new):
     return "early" if new["value"] > old["value"] + 1 else None
 
 
+def same_unit(old, new):
+    return (old["kind"], old.get("unit")) == (new["kind"], new.get("unit"))
+
+
+def comparable(old, new):
+    """Whether the difference says something. A balance after a change of plan is a new one."""
+    return bool(old) and same_unit(old, new) and not (new.get("fresh") and new["kind"] == "amount")
+
+
 def spent(rows, since, until, day=None):
     """What was used between two moments, counting only what readings show.
     Returns {"used", "added", "partial"}. partial: something may be missing. day() collects the daily amounts."""
@@ -119,7 +128,7 @@ def spent(rows, since, until, day=None):
             out["partial"] |= old["value"] != new["value"]
             continue
         seen = True
-        if new.get("fresh") or (old["kind"], old.get("unit")) != (new["kind"], new.get("unit")):
+        if new.get("fresh") or not same_unit(old, new):
             out["partial"] = True  # Another plan or a reset by hand lies in between, so the difference isn't use.
             continue
         change = old["value"] - new["value"]
@@ -143,7 +152,7 @@ def spent(rows, since, until, day=None):
 
 def forecast(rows, basis=0):
     """When a limit runs out if usage goes on like this. Returns (moment, rough) or None if it can't be said."""
-    start = 0
+    start, everything = 0, rows
     for i in range(1, len(rows)):
         if reset_between(rows[i - 1], rows[i]) or rows[i].get("fresh"):
             start = i
@@ -152,7 +161,8 @@ def forecast(rows, basis=0):
     begin = due - long if due and long else None
     if len(rows) < 3:
         return None
-    if begin and begin <= rows[0]["at"]:  # The period began full, so the first reading counts too.
+    # The period began full, so its first moment counts too. That isn't so if the limit went up or down in the middle of it.
+    if begin and begin <= rows[0]["at"] and not rows[0].get("fresh") and (not start or begin >= everything[start - 1]["at"]):
         points = [(begin, 100.0)] + [(r["at"], r["value"]) for r in rows]
     else:
         points = [(r["at"], r["value"]) for r in rows]
@@ -309,9 +319,10 @@ class Tracker:
     def rows(self, since, until, choices=None):
         """Every series in a range, with the last value before it, so the range can begin with that."""
         series = {}
-        fresh = {(m["member"], m["label"], m["at"]) for m in self.store.rows("select * from marks where reason in ('reset','plan')")}
+        fresh = {(m["member"], m["label"], m["at"]): m["reason"] for m in self.store.rows("select * from marks where reason in ('reset','plan')")}
         for r in [*self.store.quota_before(since,choices), *self.store.quota(since, until,choices)]:
-            if r["kind"] == "percent" and (r["member"], r["account"], r["at"]) in fresh:
+            found = fresh.get((r["member"], r["account"], r["at"]))
+            if found == "plan" or found and r["kind"] == "percent":  # A reset doesn't touch a balance.
                 r["fresh"] = True
             series.setdefault((r["member"], r["name"]), []).append(r)
         return series
@@ -403,7 +414,7 @@ class Tracker:
                 span = week[-1]["at"] - week[0]["at"] if week else 0
                 out["days_left"] = round(last["value"] / (gone["used"] / span * DAY), 2) if gone and gone["used"] > 0 and span >= 6 * 3600 and last["value"] > 0 else None
                 out["mood"] = "empty" if last["value"] <= 0 else "watch" if out["days_left"] is not None and out["days_left"] < 7 else "fine" if out["days_left"] else None
-            out["net"] = round(rows[-1]["value"] - rows[0]["value"], 4) if len(rows) > 1 else None
+            out["net"] = round(rows[-1]["value"] - rows[0]["value"], 4) if len(rows) > 1 and len({(r["kind"], r["unit"]) for r in rows}) == 1 else None
         return out
 
     @staticmethod
@@ -430,7 +441,7 @@ class Tracker:
         for (member, name), rows in series.items():
             for old, new in zip([None, *rows], rows):
                 if new["at"] >= since:  # The value before the range is only there to compare with.
-                    lines.setdefault(new["at"], {})[f"{member}/{name}"] = [new["value"], round(new["value"] - old["value"], 4) if old else None]
+                    lines.setdefault(new["at"], {})[f"{member}/{name}"] = [new["value"], round(new["value"] - old["value"], 4) if comparable(old, new) else None]
         times = sorted(lines.keys() | {t for t, m in marks.items() if m["errors"]}, reverse=True)
         return [dict(at=t, values=lines.get(t, {}), **marks.get(t, dict(source=None, errors={}))) for t in (times[:limit] if limit else times)]
 
@@ -453,7 +464,7 @@ def line(rows, since, marks):
     out, every = [], {r["data"] or r["at"]: r["every"] for r in marks if not r["error"]}
     failed = [r["at"] for r in marks if r["error"]]
     for old, new in zip([None, *rows], rows):
-        if old and (not fits(new["at"] - old["at"], every.get(old["at"]) or 30) or any(old["at"] < t < new["at"] for t in failed)):
+        if old and (not same_unit(old, new) or not fits(new["at"] - old["at"], every.get(old["at"]) or 30) or any(old["at"] < t < new["at"] for t in failed)):
             out.append(None)
         elif old and new["kind"] == "percent" and isinstance(due := reset_between(old, new), float) and new["at"] - due < 7200:
             out += [[due, old["value"]], [due, 100]]  # The line jumps where the limit began again.

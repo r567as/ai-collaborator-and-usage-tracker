@@ -1799,14 +1799,15 @@ print('never gets here')
             (half,[L(60)],[L(69)],[]), (half,[L(60)],[L(70)],["jump"]), (night,[week(60)],[week(75)],["jump"]),
             (half,[L(20,due=50)],[L(100,due=5*hour)],[]), (half,[L(20,due=90)],[L(100,due=5*hour)],["jump"]),
             # A reset that moves
-            (half,[week(60)],[week(59,3*day+960)],["moved"]), (half,[week(60)],[week(59,3*day+840)],[]), (half,[week(60)],[week(60.5,5*day)],[]),
+            (half,[week(60)],[week(59,3*day+960)],["moved"]), (half,[week(60)],[week(59,3*day+840)],[]), (half,[week(60)],[week(60.5,3*day+10*hour)],[]), (half,[week(60)],[week(60,5*day)],["moved"]), (half,[week(0)],[week(0,1*day)],["moved"]),
             (half,[week(60)],[week(95,5*day)],["jump"]), (half,[L(60)],[L(50,due=2.5*hour)],["moved"]), (half,[L(60)],[L(50,due=half)],["moved"]),
             # A period that hasn't begun, and a rolling one
             (half,[L(100,due=5*hour-half)],[L(98,due=5*hour-420)],[]), (half,[week(100,7*day-half)],[week(99,7*day-60)],[]),
             (half,[week(100,7*day-half)],[week(70,2*day)],["moved"]), (half,[week(100,2*day)],[week(80,5*day)],["moved"]),
-            (half,[L(60,due=2*hour)],[L(55,due=2*hour+half)],[]),
+            (half,[L(60,due=2*hour)],[L(55,due=2*hour+half)],[]), (hour,[L(100,due=3.7*hour)],[L(100,due=5*hour)],[]),
+            (half,[week(100,7*day-half)],[week(60,7*day)],["drop"]), (half,[week(100,6.4*day)],[week(80,7*day)],["moved"]), (half,[week(80,2*day)],[week(20,2*day+half)],["drop"]),
             # After the planned reset
-            (night,[L(20,due=-9*hour)],[L(90,due=2*hour)],[]), (night,[week(20,-hour)],[week(90,7*day-hour)],[]), (night,[week(20,-hour)],[week(90,2*day)],["moved"]),
+            (night,[L(20,due=-9*hour)],[L(90,due=2*hour)],[]), (night,[week(20,-hour)],[week(90,7*day-hour)],[]), (night,[week(20,-hour)],[week(90,2*day)],["moved"]), (half,[week(80,-300)],[week(20,6.5*day)],["moved"]), (half,[week(20,-300)],[week(19,-300)],[]),
             (9*day,[week(20,-8*day)],[week(90,6*day)],[]), (half,[L(9,"30 days",-60)],[L(99,"30 days",28*day)],[]),
             # A limit that falls quickly. Five hours can be used up in one.
             (half,[L(95)],[L(5)],[]), (half,[week(80)],[week(50)],["drop"]), (half,[week(80)],[week(51)],[]), (night,[week(80)],[week(40)],[]),
@@ -1817,6 +1818,8 @@ print('never gets here')
             (half,[week(60,complete=True)],[week(60,complete=True),L(90)],["window"]), (half,[week(60),L(90)],[week(60,complete=True)],["window"]),
             (half,[week(60)],[week(60),L(90)],[]), (half,[week(60,plan="pro",complete=True)],[week(60,plan="pro",complete=True),L(90)],[]),
             (half,[week(60),L(90)],[L(80,"30 days")],["limits"]), (half,[week(60),L(90)],[L(90)],[]),
+            (half,[week(60),L(90)],[week(60),L(90,"primary")],["limits"]), (half,[week(60),money(5)],[week(60),money(5,name="Wallet")],["limits"]),
+            (half,[week(60,plan="plus")],[dict(money(5),plan="free")],["plan"]),
             # Balances
             (half,[money(100)],[money(110)],["added"]), (half,[money(100)],[money(109)],[]), (half,[money(0)],[money(5)],["added"]), (half,[money(.2)],[money(1.1)],[]),
             (half,[money(20)],[money(5)],["drop"]), (half,[money(20)],[money(6)],[]), (night,[money(20)],[money(1)],[]),
@@ -1875,9 +1878,59 @@ print('never gets here')
         self.connect(base.cli("one"))
         for ago,row in ((500,L(60)),(400,L(59,"primary")),(300,L(58,"primary")),(200,L(57)),(100,L(90))):
             accounts.stage(self.store,"one",now-ago,[row])
+        self.assertTrue(accounts.state(self.store)["pending"]["one"]["form"])
         accounts.decide(self.store,dict(member="one",at=now-400,reason="form"))
+        self.assertFalse(accounts.state(self.store)["pending"]["one"]["form"])
         item=accounts.state(self.store)["pending"]["one"]
         self.assertEqual(([w["kind"] for w in item["why"]],item["count"]),(["jump"],1))
+        self.assertEqual([(r["name"],r["value"]) for r in self.store.rows("select * from quota order by at")],[("5 hours",60),("5 hours",57)])
+
+    def test_an_adapted_reader_may_look_new(self):
+        from core import accounts
+        now, L = time.time(), self.limit
+        self.connect(base.cli("one"))
+        for ago,row in ((500,L(60)),(400,L(59,"primary"))):
+            accounts.stage(self.store,"one",now-ago,[row])
+        accounts.decide(self.store,dict(member="one",at=now-400,reason="form"))
+        self.assertEqual(self.store.newest()[0]["name"],"5 hours")  # The wrong reading is gone.
+        self.assertFalse(accounts.stage(self.store,"one",now-300,[L(58,"30 days")]))
+        self.assertTrue(accounts.stage(self.store,"one",now-200,[L(57,"40 days")]))
+
+    def test_a_reading_that_comes_twice(self):
+        from core import accounts
+        now, L = time.time(), self.limit
+        self.connect(base.cli("one"))
+        accounts.stage(self.store,"one",now-500,[L(20)])
+        for _ in range(2):
+            self.assertTrue(accounts.stage(self.store,"one",now-400,[L(90)]))
+        self.assertEqual(accounts.state(self.store)["pending"]["one"]["count"],1)
+        accounts.decide(self.store,dict(member="one",at=now-400,reason="reset"))
+        self.assertFalse(accounts.stage(self.store,"one",now-400,[L(90)]))  # After a restart
+        self.assertFalse(accounts.state(self.store)["pending"])
+
+    def test_a_plan_name_that_was_left_out_once(self):
+        from core import accounts
+        now, L = time.time(), self.limit
+        self.connect(base.cli("one"))
+        for ago,row in ((500,L(20,plan="plus")),(400,L(90)),(300,L(88,plan="pro"))):
+            accounts.stage(self.store,"one",now-ago,[row])
+        self.assertEqual(accounts.state(self.store)["pending"]["one"]["more"],1)
+
+    def test_numbers_across_a_change(self):
+        from core import accounts,quota
+        now, hour = time.time(), 3600
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        money=lambda value,unit: dict(name="Credit",kind="amount",value=value,unit=unit)  # noqa: E731
+        for ago,value,plan,credit in ((9,80,"pro",(50,"USD")),(6,30,"plus",(10,"USD")),(4,29,"plus",(9,"USD")),(2,28,"plus",(8,"USD"))):
+            accounts.stage(self.store,"one",now-ago*hour,[self.limit(value,"7 days",4*86400,plan=plan),money(*credit)])
+        accounts.decide(self.store,dict(member="one",at=now-6*hour,reason="plan"))
+        week,credit=sorted(quota.Tracker(self.store).view(now-10*hour,now)["members"][0]["rows"],key=lambda r:r["kind"]!="percent")
+        self.assertEqual((week["used"]["used"],credit["used"]["used"]),(2,2))
+        self.assertAlmostEqual((week["runs_out"]-now)/hour,54,delta=1)  # 2 points in 4 hours, not 72 since the period began
+        self.store.add_quota("one",[money(100,"CNY")],now-60)
+        view=quota.Tracker(self.store).view(now-10*hour,now)
+        credit=next(r for r in view["members"][0]["rows"] if r["kind"]=="amount")
+        self.assertEqual((credit["net"],credit["points"][-2],view["table"][0]["values"]["one/Credit"][1]),(None,None,None))
 
     def test_readings_held_by_the_first_version(self):
         from core import accounts
@@ -1918,7 +1971,7 @@ print('never gets here')
         from core import quota
         rows=lambda **more: quota.parse(json.dumps(dict(windows=[dict(name="7 days",left_percent=5)],balances=[dict(name="Credit",amount=1,currency="USD")],**more)))[0]  # noqa: E731
         self.assertEqual((rows(plan=" Plus ",complete=True)[0]["plan"],rows(complete=True)[0]["complete"]),("plus",True))
-        self.assertNotIn("plan",rows(plan="plus")[1])
+        self.assertEqual(rows(plan="plus")[1]["plan"],"plus")  # A plan may have only a balance.
         for wrong in ("me@example.com","unknown",5,None,"x"*41):
             self.assertNotIn("plan",rows(plan=wrong)[0])
 

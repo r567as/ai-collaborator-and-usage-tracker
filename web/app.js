@@ -722,6 +722,7 @@ function opening() {
     view.replaceChildren(el('div', { class: 'opening', role: 'status' }, el('span', { class: 'dot running' }), T.opening));
   }, 300);
 }
+let goingBack = '';
 async function draw(force) {
   const mine = ++drawing, at = where(), here = location.hash.slice(1);
   let node, sign, next = null, redrawn = false, scrollAfterLayout; if (relayFor !== here) relay();
@@ -732,7 +733,7 @@ async function draw(force) {
       if (error.status !== 404) throw error;
       // Another window removed this task. Leave its draft with it in case it is restored.
       polls.clear(); confirmed.delete(here); delete forms[here]; delete modeChoices[here];
-      toast(error.message); go(''); return;
+      if (goingBack !== here) toast(error.message); goingBack = ''; go(''); return;
     }
     if (mine !== drawing) return;
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
@@ -847,7 +848,8 @@ for (const b of document.querySelectorAll('[data-act=side]')) b.onclick = () => 
 const go = to => { side(false); if (location.hash.slice(1) === to) tick(); else location.hash = to; };
 $('#new').onclick = () => { delete forms['']; delete modeChoices['']; go(''); };
 for (const b of document.querySelectorAll('[data-go]')) b.onclick = () => go(b.dataset.go);
-$('#back').onclick = () => go(memory.get('last') || ''); // The conversation shown last, or the new one
+// The conversation shown last, or a new one. Nobody needs a message if it was deleted in the meantime.
+$('#back').onclick = () => { goingBack = memory.get('last') || ''; go(goingBack); };
 $('#bell').onclick = () => go('connections');
 $('#helpButton').onclick = () => $('#help').showModal(); $('#help button').onclick = () => $('#help').close();
 $('#help').onclick = e => { if (e.target === $('#help')) $('#help').close(); };

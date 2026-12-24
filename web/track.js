@@ -130,7 +130,8 @@ function modelCard(m,q,extra=false) {
     el('div',{class:'memberHeading'},face(m),el('h2',{title},title),
       !extra && [toggle,el('span',{class:'tag'},m.kind==='api'?T.apiShort:T.cliShort),toggleMember(m)]),
     el('div',{class:'usageSummary'},el('small',{},summary),
-      q?.old?el('span',{class:'mood watch'},T.stale):q && (badge(q.mood)||walletBadge(q.rows))),
+      formIssue(id)||(q?.old?el('span',{class:'mood watch'},T.stale):q && (badge(q.mood)||walletBadge(q.rows)))),
+    state.changes?.pending[id] && el('p',{class:'small'},T.formOld),
     !extra && prefs,
     q && (reasonFor(q)?el('p',{class:'small'},reasonFor(q)):[
       q.error&&el('p',{class:'error'},say(q.error)),active.length>0&&el('div',{class:'quotaLines'},active.map(quotaLine)),
@@ -210,7 +211,7 @@ function trackCards(q, data) {
     const main = plan && rows.find(r => r.state !== 'gone' && isLong(r));
     // The time of the last reading is at the top of the page. A card repeats it only if its own is older.
     const notes = [seen > 0 && (!data.live || data.last - seen > 120) && T.lastRead(when(seen)), rows.some(r => r.used?.partial) && T.partialShort].filter(Boolean).join(' · ');
-    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows))), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
+    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
       main && rows.length > 1 && el('small', { class: 'part' }, T.limitOf(say(main.name))),
       main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
       notes && el('small', { title: T.partial }, notes),
@@ -263,27 +264,30 @@ function accountsPanel(data) {
   }
   for(const [who,item] of Object.entries(pending)) {
     if(!state.members.some(m=>m.id===who))continue;
-    panel.append(el('div',{class:'card usageChange'},el('b',{},accountName(who,data.accounts)+' · '+T.changeTodo),changeLines(item),
-      el('div',{class:'tools'},chipBtn(T.changeAnswer,()=>usageQuestion(who,data.accounts),'primary'))));
+    panel.append(el('div',{class:'card usageChange'},el('div',{},el('b',{},accountName(who,data.accounts)+' · '+T.changeTodo),changeLines(item)),
+      chipBtn(T.changeAnswer,()=>usageQuestion(who,data.accounts),'primary')));
   }
   return panel.children.length?panel:null;
 }
 // What happened to the usage? The hub holds new readings back until the user has answered.
 const accountName=(who,all)=>member(who).name+(all.known[who]?.length>1?' · '+(all.active[who]||T.firstAccount):'');
+// The names or units of a member's usage have changed, so its card shows the values from before.
+const formIssue=who=>state.changes?.pending[who]?.form&&el('button',{type:'button',class:'mood danger',title:T.changeAnswer,onclick:()=>usageQuestion(who,state.changes)},'⚠ '+T.formIssue);
 function changeLines(item) {
   const amount=r=>num(r.value)+(r.kind==='percent'?'%':' '+(r.unit||''));
   const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(say(w.name)):
     w.kind==='limits'?T.limitsNew(w.before.map(say).join(T.comma),w.after.map(say).join(T.comma)):
     w.kind==='unit'?say(w.name)+' · '+w.units.map((u,i)=>num([w.before,w.after][i])+(u?' '+u:'%')).join(' → '):
     w.unit?say(w.name)+' · '+num(w.before)+' → '+num(w.after)+' '+w.unit:
-    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.due?' · '+T.dueWas(when(w.due)):'');
+    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.kind==='jump'&&w.due?' · '+T.dueWas(when(w.due)):'');
   return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>say(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
 }
-let usageAsk=null, claimed=null;
+let usageAsk=null, claimed=null, prompting=false;
 function usageQuestion(who,all) {
   const item=all.pending[who], name=el('input',{type:'text',maxlength:'40',placeholder:T.accountHint,'aria-label':T.accountHint});
   const send=(reason,account)=>act(async()=>{
-    try { await api('quota/account',{member:who,at:item.at,reason,account}); } finally { closeSheet(); delete viewing[who]; await reload(); }
+    try { await api('quota/account',{member:who,at:item.at,reason,account}); } catch(e) { if(e.status!==409)throw e; closeSheet(); await reload(); throw e; } // What was typed stays, unless the question is already answered.
+    closeSheet(); delete viewing[who]; if(reason==='form')await api('quota/refresh',{}).catch(()=>{}); await reload();
   });
   const choice=(text,fn)=>el('button',{type:'button',onclick:fn},text), now=all.active[who]||'';
   const targets=el('div',{class:'targets',hidden:true},(all.known[who]||['']).filter(x=>x!==now).map(x=>choice(x||T.firstAccount,send('switch',x))),
@@ -296,7 +300,7 @@ function usageQuestion(who,all) {
   openSheet((form?T.formAsk:money?T.balanceAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
     form&&el('div',{class:'formHelp'},el('p',{},T.formHelp),el('button',{type:'button',class:'primary',onclick:e=>copy(T.formPrompt(state.folder,member(who).name,[...changeLines(item).children].map(x=>x.textContent).join('; ')))(e)},T.formCopy)),
     el('div',{class:'choices'},reasons.map(([k,text],i)=>choice((i+1)+'　'+text,send(k))),other,targets),
-    el('div',{class:'row'},!form&&el('button',{type:'button',class:'link',onclick:send('normal')},T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
+    el('div',{class:'row'},el('button',{type:'button',class:'link',onclick:send('normal')},form?T.formFine:T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
     item.more>0&&el('p',{class:'small'},T.changeMore(item.more))]);
   usageAsk={who,at:item.at};sheet.addEventListener('close',()=>{usageAsk=null;},{once:true});
 }
@@ -306,7 +310,8 @@ async function askUsage() {
   if(!all)return;
   if(usageAsk&&all.pending[usageAsk.who]?.at!==usageAsk.at)closeSheet(); // Answered in another window
   if(usageAsk||!quiet())return;
-  if(!claimed&&all.ask){const found=await api('quota/prompt',{});if(found.member)claimed=found;}
+  if(prompting)return; // Two looks at the same time would each use up a question.
+  if(!claimed&&all.ask){prompting=true;try{const found=await api('quota/prompt',{});if(found.member)claimed=found;}finally{prompting=false;}}
   if(!claimed||!quiet())return; // Something else may have opened in the meantime.
   const {member:who,at}=claimed;claimed=null;
   if(all.pending[who]?.at===at)usageQuestion(who,all);

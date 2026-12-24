@@ -5,6 +5,7 @@ comes with the system, where a click does nothing. The settings are in local/set
 import itertools
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -65,7 +66,10 @@ class Helper:
                 with self.lock:
                     known = self.waiting.get(row["id"])
                 if known and row.get("clicked"):
-                    clicked(known["key"], row["raised"])
+                    try:
+                        clicked(known["key"], row["raised"])
+                    except Exception:  # One click that fails must not end the others.
+                        pass
                 elif known:
                     known["error"] = row.get("error")
                     known["told"].set()
@@ -76,10 +80,16 @@ class Helper:
             process.wait()
             with self.lock:
                 for row in self.waiting.values():
-                    row["told"].set()
+                    if row["process"] is process:  # A new one may already be running.
+                        row["told"].set()
+            for pipe in (process.stdin, process.stdout):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
 
     def show(self, key, title, text):
-        row = dict(key=key, error="The pop-up did not appear", told=threading.Event())
+        row = dict(key=key, error="The pop-up did not appear", told=threading.Event(), process=None)
         with self.lock:
             number = next(self.numbers)
             self.waiting[number] = row
@@ -87,7 +97,7 @@ class Helper:
                 del self.waiting[old]
             if not self.process or self.process.poll() is not None:
                 self.start()
-            process = self.process
+            process = row["process"] = self.process
             line = dict(id=number, title=title[:200], text=text[:200], image=ICON.as_uri(), profile=str(config.LOCAL / "window"))
             process.stdin.write(json.dumps(line).encode() + b"\n")
             process.stdin.flush()
@@ -108,6 +118,7 @@ def script(title, text):
 def show(key, title, text):
     """Show one pop-up. Returns what went wrong, or None."""
     error = problem()
+    title, text = (re.sub(r"[\x00-\x1f\x7f\ud800-\udfff\ufffe\uffff]+", " ", x) for x in (title, text))  # Windows refuses the whole pop-up otherwise.
     try:
         if not error and os.name == "nt":
             error = helper.show(key, title, text)
