@@ -1534,6 +1534,29 @@ class Daily(base.EngineCase):
         self.engine.reply(key, dict(text="go on"))
         self.assertEqual(self.wait(key)[0]["setup"]["rounds"], 3)
 
+    def test_a_failed_step_can_be_given_up(self):
+        from core import actions, turns
+        self.connect(base.cli("one", access={"read": ["fail"]}))
+        task, rows = self.go(mode="solo", members=["one"])
+        key, count = task["id"], len(rows)
+        details = lambda: turns.details(self.engine, key)
+        self.assertEqual((task["status"], details()["abandoned"]), ("failed", False))
+        self.assertRaises(engine.Refused, actions.manage, self.engine, key, dict(abandon=True, turn=9))
+        actions.manage(self.engine, key, dict(abandon=True, turn=1))
+        self.assertEqual((self.store.task(key)["status"], details()["abandoned"], len(self.store.messages(key))), ("stopped", True, count))
+        actions.manage(self.engine, key, dict(abandon=False, turn=1))
+        self.assertEqual((details()["abandoned"], len(details()["unfinished"])), (False, 1))
+        actions.manage(self.engine, key, dict(abandon=True, turn=1))
+        self.connect(base.cli("one"))
+        self.engine.reply(key, dict(text="something else"))  # A new message starts without it.
+        self.assertEqual((self.wait(key)[0]["status"], details()["abandoned"]), ("done", False))
+        self.assertRaises(engine.Refused, actions.manage, self.engine, key, dict(abandon=True, turn=2))
+        # Files that wait for the user stay open for a decision.
+        self.store.save_changes(key, 2, dict(files=[dict(name="a", was=None, versions=dict(one="eA=="))], used=[], approved=False))
+        self.store.set_task(key, "needs_you")
+        actions.manage(self.engine, key, dict(abandon=True, turn=2))
+        self.assertEqual((self.store.task(key)["status"], details()["abandoned"]), ("needs_you", True))
+
     def test_only_editors_take_over_a_step_that_edits(self):
         from core import turns
         self.connect(base.cli("one", access={"read": ["ok"], "edit": ["ok"]}), base.cli("two"))

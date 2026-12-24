@@ -273,6 +273,12 @@ function stuckCard(t) {
     el('div',{class:'row'},chipBtn(T.stopHere,async()=>{await api('tasks/'+t.id+'/stop',{turn:t.messages.at(-1)?.turn});await tick();},''),
       ready().length>1 && t.unfinished?.length!==0 && chipBtn(T.swapOther,()=>recovery(t),''),chipBtn(T.goOn,again,'primary')));
 }
+// Going on isn't the only way. Giving up only puts the step aside, so it can be taken back.
+function unfinishedRow(t) {
+  const abandon=value=>async()=>{await api('tasks/'+t.id+'/manage',{abandon:value,turn:t.messages.at(-1)?.turn});await load();await tick();};
+  return el('div',{class:'row unfinished'},t.abandoned ? [el('span',{class:'small'},T.gaveUp),chipBtn(T.undoGiveUp,abandon(false),'')]
+    : [chipBtn(T.resume,()=>recovery(t)),chipBtn(T.giveUp,abandon(true))]);
+}
 async function recovery(t) {
   const low=await lowLimits();
   const swaps = (t.unfinished || []).map(r=>{

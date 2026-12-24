@@ -180,7 +180,7 @@ When you review for the hub, start with the word it asks for. Send work back onl
 The user does all of this on the page. The English part of [README.md](README.md#six-ways-to-work) explains it, and [docs/BUILD.md](docs/BUILD.md#the-local-api) lists the requests behind it.
 
 - **Ways to work:** Assign, Do + review, Compare, Discuss, Parallel, and Custom with up to ten steps of their own.
-- **While a task runs:** queue messages, move one to the front or interrupt, answer questions, allow changes, and go on after a pause, also with another assistant.
+- **While a task runs:** queue messages, move one to the front or interrupt, answer questions, allow changes, and go on after a pause, also with another assistant, or give up on the step.
 - **Files:** pick a project folder, attach up to six files, open or download results. In Parallel and Compare, approve changes file by file and run a test.
 - **Answers and history:** annotate, reply, ask for a review, branch, download, search, mark favorites, restore a deleted task for 10 days.
 - **Notes:** key facts, handoff card and memory, with older versions.

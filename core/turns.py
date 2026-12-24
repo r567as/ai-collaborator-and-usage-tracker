@@ -42,7 +42,7 @@ def details(engine, key):
     denied = plan.get("unavailable",{})
     failed = {r["slot"]:r["who"] for r in latest.values() if r["status"] in ("failed","stopped")}
     failed.update(denied)
-    return dict(outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan) and preflight.edits(plan),pending=waiting, stats={r["id"]:json.loads(r["details"]) for r in rows},
+    return dict(abandoned=bool(plan.get("abandoned")),outcome=plan.get("outcome"),late=late,long=bool(plan.get("long")),retry=engine.waits.get(key, []),stuck=stuck,layouts=store.layouts(key),asked=asked(store,key),grant=bool(plan) and preflight.edits(plan),pending=waiting, stats={r["id"]:json.loads(r["details"]) for r in rows},
                 unfinished=[dict(slot=s,who=w) for s,w in failed.items()])
 
 
@@ -224,6 +224,7 @@ def resume(engine, key, data, answering=None, values=None):
         if task["status"] == "needs_you" and not state["unfinished"] and not answering and not state["long"]:
             raise Refused(409, "No unfinished step")
         plan = store.plan(key, turn)
+        plan.pop("abandoned", None)
         plan.pop("long", None)  # The user chose to go on, so the working time starts again.
         if plan["folder"] and (check_folder(plan["folder"], False) != plan["folder"] or
                                plan.get("root") and plan["root"] != copies.same(plan["folder"])):

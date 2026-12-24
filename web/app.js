@@ -575,7 +575,7 @@ function thread(t) {
   for (const r of t.status === 'running' && t.retry || []) parts.push(el('p', { class: 'small', role: 'status' }, T.retryAt(member(r.who).name, r.n, r.most, new Date(r.at * 1000).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', second: '2-digit' }))));
   parts.push(...questions(t));
   const loop = stuckCard(t);
-  if (!loop && !t.pending?.length && (['stopped','failed'].includes(t.status) || (t.status==='needs_you' && t.unfinished?.length))) parts.push(chipBtn(T.resume,()=>recovery(t)));
+  if (!loop && !t.pending?.length && (['stopped','failed'].includes(t.status) || (t.status==='needs_you' && t.unfinished?.length))) parts.push(unfinishedRow(t));
   const decide = loop || decision(t);
   seen = Math.max(seen, ...t.messages.map(m => m.id));
   return el('div', { id: 'messages', class: broad ? 'broad' : '' }, parts, changesCard(t), decide, t.note && !decide && !(t.changes?.waiting && /^(\d+ changed files? (is|are) ready|Check the revised files)/.test(t.note)) && !t.messages.some(m => m.error?.startsWith(t.note)) && el('p', { class: t.status === 'failed' ? 'error' : 'small' }, say(t.note)));

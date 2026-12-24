@@ -63,6 +63,8 @@ def manage(engine, key, data):
             store.write("update tasks set title=? where id=?",title.strip(),key)
         elif type(data.get("pinned")) is bool:
             store.write("update tasks set pinned=? where id=?",data["pinned"],key)
+        elif type(data.get("abandon")) is bool:
+            abandon(engine, key, task, data)
         elif type(data.get("drop")) is bool:
             turn, plan, current, _ = comparison_plan(store, key, setup, data.get("turn"))
             if data.get("member") not in plan["members"]:
@@ -82,6 +84,21 @@ def manage(engine, key, data):
         else:
             raise Refused(400,"Check the task name")
         return dict(id=key)
+
+
+def abandon(engine, key, task, data):
+    """The user doesn't want the unfinished step any more, or takes that back. Nothing that was written is deleted."""
+    store, turn = engine.store, engine.store.turn(key)
+    if data.get("turn") != turn:
+        raise Refused(409, "This request has changed")
+    if task["status"] not in ("failed", "stopped", "needs_you") or store.pending(key, turn):
+        raise Refused(409, "No unfinished step")
+    plan, kept = store.plan(key, turn), store.changes(key)
+    plan["abandoned"] = data["abandon"]
+    store.write("insert or replace into plans values(?,?,?)", key, turn, json.dumps(plan))
+    # Files that still wait for the user, or a last review to decide on, keep the task open.
+    if data["abandon"] and not (task["status"] == "needs_you" and (plan.get("outcome") or kept and kept["turn"] == turn and copies.waiting(kept["body"]))):
+        store.set_task(key, "stopped", None)
 
 
 def act(engine, key, data):

@@ -683,6 +683,11 @@ async function lowUsage() {
   check('A running answer shows the text so far',writes.includes('half an answer') && writes.indexOf('saved note')<writes.indexOf('half an answer') && writes.indexOf('half an answer')<writes.indexOf(run('T.working'),writes.indexOf('half an answer')),writes);
   check('The last words of a stopped step stay visible',msg("status:'stopped',text:'half a page',info:{}").includes('half a page') && msg("status:'running',text:'saved note',info:{}").includes('saved note'),msg("status:'stopped',text:'half a page',info:{}"));
   run("open=null");
+  calls.length=0;
+  await run("load=async()=>{};unfinishedRow({"+base+",status:'failed',unfinished:[{}]}).lastElementChild.onclick({currentTarget:{}})");
+  check('A failed step can be given up',calls.some(c=>c.url.endsWith('/manage') && c.body.abandon===true && c.body.turn===1),calls);
+  const given=run("unfinishedRow({"+base+",status:'stopped',abandoned:true}).textContent");
+  check('Giving up can be taken back',given.includes(run('T.gaveUp')) && given.includes(run('T.undoGiveUp')) && !given.includes(run('T.resume')),given);
   check('The pause says what was repeated',run("stuckCard("+stuck+").textContent.includes('npm test')") && run("stuckCard({status:'stopped',stuck:[{}]})===null && stuckCard({status:'needs_you',stuck:[]})===null"),'card');
 }
 async function modeSwitches() {
