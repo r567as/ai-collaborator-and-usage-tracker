@@ -109,6 +109,7 @@ function languages() {
   check('Times on the tracking page follow the chosen time zone', run("memory.set('zone','UTC');const u=clockTime(1000);memory.set('zone','Asia/Tokyo');const j=clockTime(1000);memory.set('zone','');u==='0:16'&&j==='9:16'||u+' '+j")===true, run("clockTime(1000)"));
   const pools=run("quotaGroups({rows:[{name:'Claude & GPT · 5 hours',kind:'percent',at:2,mood:'fine'}, {name:'Gemini: 7 days',kind:'percent',mood:'critical'}, {name:'Claude & GPT: 7 days',kind:'percent',mood:'watch'}, {name:'Claude & GPT: 5 hours',kind:'percent',at:1,state:'gone'}]})");
   check('Independent quota cards use the correct warnings and keep newer readings', pools.length===2 && pools[0].family==='Gemini' && pools[0].mood==='critical' && pools[1].mood==='watch' && pools[1].rows.length===2 && pools[1].rows[0].at===2,JSON.stringify(pools));
+  for(const name of ['Claude & GPT','Claude and GPT'])check('Gemini comes before '+name,run(`quotaGroups({rows:[{name:'${name}: 7 days',kind:'percent'},{name:'Gemini: 7 days',kind:'percent'}]}).map(g=>g.family)[0]`)==='Gemini',name);
   check('Localized quota labels and currency',run("say('Claude & GPT · 5 hours')==='Claude & GPT · 5 小时' && say('Balance (CNY)')==='余额（CNY）' && say('7 days')==='7 天'"),'labels');
   run("lang = 'ja'; T = TEXT.ja");
   check('A message is translated and its details stay', run("say('Codex stopped with exit code 1\\nmore <b>text</b>')") === 'Codex は終了コード 1 で停止しました\nmore <b>text</b>', run("say('Codex stopped with exit code 1')"));

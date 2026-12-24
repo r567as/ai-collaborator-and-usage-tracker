@@ -39,7 +39,7 @@ function quotaGroups(q) {
   }
   if(groups.size===1 && groups.has(''))return [q];
   // The second Antigravity pool has its own reset times and warnings.
-  const priority=name=>!name ? 0 : name==='Claude & GPT' ? 2 : 1;
+  const priority=name=>!name ? 0 : /^Claude (&|and) GPT$/.test(name) ? 2 : 1;
   return [...groups].sort(([a],[b])=>priority(a)-priority(b)).map(([family,rows])=>{
     const levels=Object.keys(MOOD);
     const percent=rows.filter(r=>r.kind==='percent' && r.state!=='gone').reduce((worst,r)=>
