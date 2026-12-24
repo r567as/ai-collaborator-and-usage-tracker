@@ -33,6 +33,7 @@ create table if not exists pending(member text, at real, body text,primary key(m
 create table if not exists marks(member text,label text,at real,reason text);
 create table if not exists tiers(member text,label text,plan text,primary key(member,label));
 create table if not exists asks(member text,at real,day text,primary key(member,at));
+create table if not exists lows(member text,name text,until text,primary key(member,name));
 create table if not exists adapted(member text primary key,form text);
 create table if not exists paused(member text primary key);
 create table if not exists assets(id text primary key, task text, message integer, name text, kind text, size integer, image integer, at real);

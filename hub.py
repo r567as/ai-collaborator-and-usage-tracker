@@ -225,9 +225,9 @@ def follow(server):
     """The window is closed, so the hub closes too. A task that is still running is finished first."""
     while True:
         window.wait_until_closed()
-        while server.hub.engine.busy() or notify.busy():  # Each notice has a time limit of its own.
+        while server.hub.engine.busy() or notify.busy() or popup.fresh():  # Each notice has a time limit of its own.
             time.sleep(0.5)
-        if not window.is_open() and not server.hub.engine.busy():  # It may have been opened again, or a new task has started.
+        if not window.is_open() and not server.hub.engine.busy() and not notify.busy():  # It may have been opened again, or a new task has started.
             break
     server.shutdown()
 

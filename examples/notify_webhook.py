@@ -15,6 +15,12 @@ def body(notice):
     return {"text": f"{notice['text']}\n{notice['url']}".strip()}
 
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    """An address that sends elsewhere is wrong. Following it could look like success."""
+    def redirect_request(self, *args):
+        return None
+
+
 def main():
     url = os.environ.get(ADDRESS, "")
     if not url.startswith("https://"):
@@ -22,7 +28,7 @@ def main():
     notice = json.loads(sys.stdin.buffer.read().decode("utf8"))
     request = urllib.request.Request(url, json.dumps(body(notice)).encode("utf8"), {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=15) as reply:
+        with urllib.request.build_opener(Stay).open(request, timeout=15) as reply:
             reply.read(2000)  # Some services answer 200 with an error inside. Check that here if yours does.
     except urllib.error.HTTPError as exc:
         sys.exit(f"The service answered HTTP {exc.code}")

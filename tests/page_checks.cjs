@@ -124,6 +124,8 @@ async function notices() {
   check('A switch that is off hides its choices', run("noticeRow(state.popup, 'popup', {}, 'x', 'y').length") === 1 && run("noticeRow(state.channels[0], 'notify', { name: 'chat' }, 'x', 'y').length") === 3, 'rows');
   await run("noticeRow({ ...state.popup, on: true }, 'popup', {}, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: false } })");
   await run("noticeRow(state.channels[0], 'notify', { name: 'chat' }, 'x', 'y')[1].firstElementChild.firstElementChild.onchange({ target: { checked: true } })");
+  const failed = run("noticeRow({ ...state.channels[0], last: { error: 'HTTP 404' } }, 'notify', { name: 'chat' }, 'x', 'y')");
+  check('A chat app that failed says so', failed.length === 4 && failed[3].textContent === 'HTTP 404', failed.length);
   const sent = calls.filter(c => c.body).map(c => [c.url, JSON.stringify(c.body)]);
   check('Pop-ups and chat apps are saved separately', JSON.stringify(sent) === JSON.stringify([['/api/popup', JSON.stringify({ events: { done: false } })], ['/api/notify/set', JSON.stringify({ name: 'chat', events: { done: true } })]]), sent);
 }

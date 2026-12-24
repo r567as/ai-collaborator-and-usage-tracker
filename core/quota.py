@@ -204,7 +204,7 @@ class Tracker:
     """Reads usage on a schedule, just before a limit resets, and once more after a failure."""
     def __init__(self, store, notify=None, chores=None):
         self.store, self.notify, self.chores = store, notify or (lambda *a: None), chores or (lambda: None)
-        self.latest, self.low, self.lock, self.quit = {}, set(), threading.Lock(), threading.Event()
+        self.latest, self.lock, self.quit = {}, threading.Lock(), threading.Event()
         self.wake, self.one_at_a_time = threading.Event(), threading.Lock()
         self.tidied = 0
         self.last_read, self.again = None, {}  # again: {member: (when, source)}
@@ -257,14 +257,17 @@ class Tracker:
             self.latest[key] = dict(at=at, tried=now, error=None)
         self.store.add_reading(now, source, key, every, data=at)
         for row in rows:
-            mark = (key, row["name"])
-            if row["kind"] != "percent":
+            due = stamp(row["resets_at"])
+            if row["kind"] != "percent" or due and due <= now:  # An old reading of a period that is over
                 continue
             if row["value"] > setting["quota_low"]:
-                self.low.discard(mark)
-            elif mark not in self.low:
-                self.low.add(mark)
-                self.notify("quota_low", key, dict(name=member["name"], window=row["name"], left=row["value"]))
+                self.store.write("delete from lows where member=? and name=?", key, row["name"])
+                continue
+            told = self.store.rows("select until from lows where member=? and name=?", key, row["name"])
+            again = not told or told[0]["until"] and stamp(told[0]["until"]) <= now  # Low once more, in a new period
+            # It is told once in a period, also after a restart. If nobody gets such notices, it stays open until somebody does.
+            if not again or self.notify("quota_low", key, dict(name=member["name"], window=row["name"], left=row["value"])) is not False:
+                self.store.write("insert or replace into lows values(?,?,?)", key, row["name"], row["resets_at"])
 
     def changed(self):
         with self.lock:

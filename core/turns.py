@@ -287,6 +287,10 @@ def ask_user(run, slot, member, watch, items):
     ident = store.write("insert into questions(task,turn,slot,who,body,at) values(?,?,?,?,?,?)",
                         run.key, run.turn, slot, member, json.dumps(items), sent)
     watch.state = "waiting"
+    try:
+        run.engine.asked(run.key, run.setup, ident, member)
+    except Exception:  # A notice that fails must not end the step.
+        pass
     while not run.stop.wait(.2):
         if store.rows("select reply from questions where id=?", ident)[0]["reply"]:
             watch.waited += time.time() - sent

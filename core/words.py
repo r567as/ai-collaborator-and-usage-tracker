@@ -1,6 +1,7 @@
 """The few sentences people see outside the page: notices and small system messages. The page's own are in web/text.js."""
 import locale
 import os
+import re
 import subprocess
 import sys
 
@@ -8,7 +9,7 @@ from . import config
 
 LANGUAGES = ("en", "zh", "ko", "ja")
 WORDS = {
-    "waiting": ("{0} is waiting for your answer", "{0} 在等你回答", "{0}에서 답변을 기다리고 있습니다", "{0} が回答を待っています"),
+    "waiting": ("{0} is waiting for your answer", "{0} 在等你回答", "{0}: 답변을 기다리고 있습니다", "{0} が回答を待っています"),
     "done": ("{0} finished a task", "{0} 完成了一个任务", "{0}: 작업을 마쳤습니다", "{0} がタスクを完了しました"),
     "needs_you": ("A task by {0} needs you", "{0} 的任务等你处理", "{0}: 작업에 확인이 필요합니다", "{0} のタスクに対応が必要です"),
     "stuck": ("{0} kept repeating the same thing, so the step is paused", "{0} 一直在重复同一个操作，这一步已暂停",
@@ -44,7 +45,11 @@ def system():
             import ctypes
             name = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
         elif sys.platform == "darwin":
-            name = subprocess.run(["defaults", "read", "-g", "AppleLocale"], capture_output=True, text=True, timeout=5).stdout
+            for key in ("AppleLanguages", "AppleLocale"):  # The language of the menus comes first. The region can be another one.
+                found = re.search(r"[A-Za-z]{2}", subprocess.run(["defaults", "read", "-g", key], capture_output=True, text=True, timeout=5).stdout)
+                if found:
+                    name = found[0]
+                    break
         else:
             name = next((os.environ[k] for k in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(k)), "")
     except (OSError, subprocess.SubprocessError, AttributeError):
@@ -52,9 +57,18 @@ def system():
     return name.strip()[:2].lower() if name.strip()[:2].lower() in LANGUAGES else "en"
 
 
+def period(name, place):
+    """The name of a limit, such as "Gemini: 5 hours", in the user's language."""
+    units = dict(minute=(" 分钟", "분", "分"), hour=(" 小时", "시간", "時間"), day=(" 天", "일", "日"))
+    return re.sub(r"(\d+) (minute|hour|day)s?\b", lambda m: m[1] + units[m[2]][place - 1], name) if place else name
+
+
 def say(key, *values):
     try:
         chosen = config.settings()["language"]
     except config.ConfigError:
         chosen = "auto"
-    return WORDS[key][LANGUAGES.index(system() if chosen == "auto" else chosen)].format(*values)
+    place = LANGUAGES.index(system() if chosen == "auto" else chosen)
+    if key == "quota_low":
+        values = (*values[:2], period(values[2], place))
+    return WORDS[key][place].format(*values)

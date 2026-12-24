@@ -18,9 +18,10 @@ from . import config, words
 WATCHED = 10  # Seconds. The page asks for news at least every 4 seconds while it is in front.
 HELPER = Path(__file__).with_name("toast.py")
 ICON = config.ROOT / "web" / "icon.png"
-SLOW = 15  # Seconds until a helper that says nothing is ended
+SLOW = 20  # Seconds until a helper that says nothing is ended. Its first pop-up on a slow computer takes a while.
+STAY = 120  # Seconds a hub without a window waits for a click on its last pop-up before it closes
 KEEP = 100  # Older pop-ups can no longer be clicked. toast.py keeps fewer.
-last = dict(error=None)
+last = dict(error=None, shown=None)
 looks, looking_lock = {}, threading.Lock()
 clicked = lambda key, raised: None  # The hub puts its own function here.
 
@@ -79,6 +80,8 @@ class Helper:
             process.kill()  # Without a reader it is of no use. The next pop-up starts a new one.
             process.wait()
             with self.lock:
+                if self.process is process:
+                    self.process = None  # Nobody writes to it from here on.
                 for row in self.waiting.values():
                     if row["process"] is process:  # A new one may already be running.
                         row["told"].set()
@@ -95,15 +98,32 @@ class Helper:
             self.waiting[number] = row
             for old in list(self.waiting)[:-KEEP]:
                 del self.waiting[old]
-            if not self.process or self.process.poll() is not None:
-                self.start()
-            process = row["process"] = self.process
             line = dict(id=number, title=title[:200], text=text[:200], image=ICON.as_uri(), profile=str(config.LOCAL / "window"))
-            process.stdin.write(json.dumps(line).encode() + b"\n")
-            process.stdin.flush()
+            for again in (True, False):
+                if not self.process or self.process.poll() is not None:
+                    self.start()
+                process = row["process"] = self.process
+                try:
+                    process.stdin.write(json.dumps(line).encode() + b"\n")
+                    process.stdin.flush()
+                    break
+                except (OSError, ValueError):  # It ended a moment ago and never saw this one.
+                    process.kill()
+                    self.process = None
+                    if not again:
+                        raise
         if not row["told"].wait(SLOW):
             process.kill()  # It hangs. This also frees anyone who waits to write to it.
+            with self.lock:
+                if self.process is process:
+                    self.process = None
         return row["error"]
+
+    def close(self):
+        with self.lock:
+            process, self.process = self.process, None
+        if process:
+            process.kill()
 
 
 helper = Helper()
@@ -126,11 +146,18 @@ def show(key, title, text):
             mac = sys.platform == "darwin"
             args = ["osascript", "-"] if mac else ["notify-send", "-a", "AI Collaborator", "-i", str(ICON), "--", title, text]
             done = subprocess.run(args, input=script(title, text).encode() if mac else b"", capture_output=True, env=config.child_environment([]), timeout=10)
-            error = "The pop-up did not appear" if done.returncode else None
+            if done.returncode:  # The page translates the first line and shows the rest as it is.
+                why = config.redact((done.stderr or done.stdout).decode("utf8", "replace")).strip()[:200]
+                error = "The pop-up did not appear" + (f"\n{why}" if why else "")
     except (OSError, ValueError, subprocess.SubprocessError):
         error = "The pop-up did not appear"
-    last["error"] = error
+    last.update(error=error, shown=last["shown"] if error else time.monotonic())
     return error
+
+
+def fresh():
+    """Whether the user may still be about to click the last pop-up."""
+    return os.name == "nt" and last["shown"] is not None and time.monotonic() - last["shown"] < STAY
 
 
 def second_line(event=None, clickable=True):

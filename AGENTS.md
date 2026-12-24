@@ -15,6 +15,8 @@ If `python` isn't found, try `python3` or `py`. The hub needs Python 3.10 or new
 | To set up the hub, or to add an assistant | [Setup](#setup) |
 | To give the hub a task through you | [Giving tasks](#giving-tasks) |
 | A connection repaired | [If something fails](#if-something-fails) |
+| To know what they can do on the page | [What the page offers](#what-the-page-offers) |
+| To know how safe it is | [SECURITY.md](SECURITY.md) |
 | A new feature or another look | [Changing the hub](#changing-the-hub) |
 
 ## Rules
@@ -71,16 +73,12 @@ For an API, put in the model names now. Changing them later locks it again.
 
 **Usage.** If the user said no for a member, write `"quota": {"skip": true}` and don't ask again. If they said yes, follow [docs/QUOTA.md](docs/QUOTA.md). If there is no permitted way, write `"quota": {"unsupported": "the reason"}`. That is a normal result. Never estimate numbers.
 
-**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. No error doesn't mean that it was visible. If they didn't see it, go through [If a pop-up doesn't appear](#if-a-pop-up-doesnt-appear). On a Mac, read that part before the first test. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
-
-**Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, no guesses and nothing you know about them from elsewhere. Leave out keys, passwords and anything that is true for one task only. If the first line below shows a text already, keep it and add to it. The second line replaces the whole text and shows what was saved:
+**Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, without guesses, keys, passwords or anything that is true for one task only. The first line below shows the text that is there already. Keep it and add to it, because the second line replaces everything. Show the user what was saved:
 
 ```
 python hub.py memory
 python hub.py memory "Answer in English. Keep it short."
 ```
-
-Show the user the saved text. Tell them they can change it or turn it off at any time, with **Memory** at the top of the page or by asking you.
 
 ### 4. Test, start and report
 
@@ -93,16 +91,18 @@ python hub.py models
 python hub.py start --app
 ```
 
-The first line tests every member that isn't connected yet. To test one again, add its id. The second is for each member that may change files, and works in a throwaway folder. The third reads the model lists without sending a message. The last one opens the hub in its own window and keeps running, so start it in the background or let the user start it. On Windows they can double-click `start.bat`. Closing the window closes the hub once running tasks have ended.
+The first line tests every member that isn't connected yet. To test one again, add its id. The second is for each member that may change files, and works in a throwaway folder. The third reads the model lists without sending a message. The last one opens the hub and keeps running, so start it in the background, or let the user double-click `start.bat` on Windows. Closing its window closes the hub once running tasks have ended. Without Edge or Chrome it opens in the normal browser, and `python hub.py stop` closes it.
 
-If the user wants an API to use tools, follow [Codex tools for an API](docs/CONNECT.md#codex-tools-for-an-api) after its normal test. That takes one paid test, and a second one if it may change files. The user then switches between the two ways on the page, under **Models and usage → Defaults**. Don't edit `local/models.json` for it.
+**An API that should use tools.** Follow [Codex tools for an API](docs/CONNECT.md#codex-tools-for-an-api) after its normal test. That takes one paid test, and a second one if it may change files. The user switches between the two ways on the page, under **Models and usage → Defaults**. Don't edit `local/models.json` for it.
 
-You are done when `python hub.py status` says `"unlocked": true` and `still_to_do` is empty. Then tell the user:
+**Notifications.** For pop-ups, run `python hub.py popup on`, then `python hub.py popup test`, and ask whether they saw it. No error doesn't mean that it was visible. If they didn't see it, and on a Mac before the first test, read [If a pop-up doesn't appear](#if-a-pop-up-doesnt-appear). For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+
+You are done when `python hub.py status` says `"unlocked": true`, and `problems` and `still_to_do` are empty. Then tell the user:
 
 - which assistants are connected, and which of them can change files
 - where usage can be read and where it can't
 - which settings outside this folder you changed, and what is left
-- what the three notes at the top of the page are for. **Key facts** stay true in this task, the **handoff card** says where things stand, and **memory** holds what they want in every task, which they can change at any time. Every message starts fresh, and these notes tell the next assistant what it needs.
+- what the three notes at the top of a task are for. **Key facts** stay true in this task, the **handoff card** says where things stand, and **memory** goes with every task. Every message starts fresh, and these notes tell the next assistant what it needs. The user can change them at any time
 
 ## If something fails
 
@@ -112,45 +112,46 @@ You are done when `python hub.py status` says `"unlocked": true` and `still_to_d
 | It isn't signed in | The user signs in with the program itself. Then test again |
 | `could write a file in read-only mode` | `access.read` is too open. Pick options that block writing and commands, see [CONNECT](docs/CONNECT.md#programs-cli) |
 | `No answer after … seconds` or `No sign of life` | The program is probably waiting for a question. Pick options that decide by themselves |
-| An unknown option | Compare the command with `python hub.py options <program>` |
+| An unknown option | Compare the command with `python hub.py options <program>`, or with the help of the program itself if `doctor` doesn't know it |
 | `HTTP 401` or `403` | The key is wrong or has no access to this model. The user checks it |
 | `HTTP 404` | `base_url` or the model name is wrong |
 | An empty or odd answer | Set `output` and `answer_path`, or write a small adapter, see [CONNECT](docs/CONNECT.md#an-adapter-script) |
 | `locked_because` in `status` | The connection was edited. Ask the user, then run its test |
+| The page lists problems with a folder's permissions | Explain them. The user decides whether to go on. Never change permissions without asking |
+| The port is in use, or the hub is already starting or closing | Wait a moment, then try `python hub.py stop`. For another port, set `port` in `local/settings.json` |
 | A pop-up doesn't appear | See [below](#if-a-pop-up-doesnt-appear) |
 | The page says it isn't signed in | Run `python hub.py` again. It opens a new window for the running hub |
 
-Try a fix at most three times. Each test costs the user something. If it still fails, stop and tell them what you tried.
+Try a fix at most three times. If it still fails, stop and tell the user what you tried.
 
 ### If a pop-up doesn't appear
 
-The hub prepares everything it can by itself. What is left are settings that belong to the user. Tell them where to find each one and let them change it, then run `python hub.py popup test` again.
+What is left are settings of the user's own system. Tell them where each one is, let them change it, and run `python hub.py popup test` again.
 
-**Windows 10 and 11.** Normally nothing has to be set up.
+**Windows.** Normally nothing has to be set up.
 
-1. Ask the user to open the notification centre (`Win + N`, on Windows 10 `Win + A`). If the test is in there, Windows received it and only kept it from appearing. Turn off Do Not Disturb, called Focus assist on Windows 10. It can also turn itself on during a full-screen program, a game or a presentation.
-2. Under **Settings → System → Notifications**, notifications must be on, and so must **AI Collaborator** in the list, with banners allowed. It is in the list after the first test.
-3. If the notification centre is empty, close the hub, let the user open it with `start.bat` and press the test button under **Settings** on the page.
-4. If that doesn't help either, look for the entry that Windows needs, from a normal PowerShell window of the user and not from your own shell, which may see a private copy: `reg query HKCU\Software\Classes\AppUserModelId\AICollaborator.Hub`. If it is missing, PowerShell or Windows Management Instrumentation (WMI) is probably blocked on this computer, often by a company. Python from python.org can write the entry without them. Python from the Microsoft Store can't.
+1. Open the notification centre (`Win + N`, on Windows 10 `Win + A`). If the test is in there, turn off Do Not Disturb, called Focus assist on Windows 10. It can turn itself on during a game, a presentation or a full-screen program.
+2. Under **Settings → System → Notifications**, notifications must be on, and so must **AI Collaborator**, with banners. It is in the list after the first test.
+3. If the notification centre is empty, close the hub, let the user open it with `start.bat` and use the test button for pop-ups under **Settings**.
+4. If that doesn't help, let the user run `reg query HKCU\Software\Classes\AppUserModelId\AICollaborator.Hub` in their own PowerShell window. Your shell may see a private copy. If the entry is missing, PowerShell or WMI is probably blocked, often by a company. The hub can then only write it with Python from python.org and started with `start.bat`, not with Python from the Microsoft Store.
 
-**macOS.** Pop-ups come from the system's Script Editor, so the user has to allow its notifications once. Without that, macOS shows nothing and reports no error.
+**macOS.** Pop-ups come from Script Editor. Until the user has allowed its notifications, macOS shows nothing and reports no error.
 
-1. The user opens Script Editor, runs `display notification "test"` and allows notifications when macOS asks.
-2. Under **System Settings → Notifications**, Script Editor must be allowed. If the hub was started from a terminal, look for that program in the list too.
-3. Focus must be off.
+1. Open Script Editor, run `display notification "test"` and allow notifications when macOS asks.
+2. Under **System Settings → Notifications**, Script Editor must be allowed, and so must the terminal if the hub was started from one. Focus must be off.
 
-**Linux.** The hub needs the program `notify-send` and a desktop that shows notifications. On Debian and Ubuntu it is in the package `libnotify-bin`, on Fedora in `libnotify`. Ask before you install it. There are normally no pop-ups over SSH, in a container or in WSL. On Windows, run the hub with Python for Windows instead of WSL.
+**Linux.** The hub needs `notify-send` and a desktop that shows notifications. The package is `libnotify-bin` on Debian and Ubuntu and `libnotify` on Fedora. Ask before you install it. Do Not Disturb must be off. There are normally no pop-ups over SSH, in a container or in WSL. On Windows, use Python for Windows instead of WSL.
 
-If it still doesn't work, tell the user and offer a [chat app](docs/NOTIFICATIONS.md#chat-apps) instead.
+If it still doesn't work, offer a [chat app](docs/NOTIFICATIONS.md#chat-apps).
 
 ### When the form of a plan changes
 
-The page sends the user to you when the limits or balances of an assistant suddenly have other names or units. Either the plan is a different one now, or its program reports the usage in another way.
+The page sends the user to you when the limits or balances of an assistant suddenly have other names or units. The plan has changed, or its program reports the usage in another way.
 
-1. Read [docs/QUOTA.md](docs/QUOTA.md) and run `python hub.py quota <id>`. It reads the usage without sending a message to a model. Compare its output with what the user told you.
+1. Read [docs/QUOTA.md](docs/QUOTA.md) and run `python hub.py quota <id>`. It sends nothing to a model, and leaves out a member that is disabled or has `skip` or `unsupported`. Compare its output with what the user told you.
 2. If names, units and values are right, change nothing and say so.
-3. If not, correct the reader. One that you or the user wrote stays in `local/`. For one in `adapters/`, follow [Changing the hub](#changing-the-hub). Keep the old names for limits that are still the same, such as `5 hours` and `7 days`, so that their history goes on. Never estimate a value. Then run the command again and look at the values and `as_of`. An exit code of 0 isn't enough. A member that is disabled, or that has `skip` or `unsupported`, isn't read at all.
-4. Tell the user what changed and let them answer the question under **Models and usage**. **My AI has adapted it** drops the wrong readings and reads again. If the names are still the wrong ones, the page asks again. **Nothing to adapt** keeps them. The other choices are for a new plan or another account.
+3. If not, correct the reader. One that you or the user wrote stays in `local/`. For one in `adapters/`, follow [Changing the hub](#changing-the-hub). Keep the old names for limits that are still the same, such as `5 hours` and `7 days`, so that their history goes on. Never estimate a value. Run the command again and look at the values and `as_of`. An exit code of 0 isn't enough.
+4. Tell the user what changed and let them answer the question under **Models and usage**. **My AI has adapted it** drops the wrong readings and reads again. **Nothing to adapt, go on with the new form** keeps them. The other choices are for a new plan or another account.
 
 ## Giving tasks
 
@@ -166,14 +167,27 @@ python hub.py ask <id> "the task" --folder "<full path>" --edit
 
 Each call uses the other assistant's plan or key. Give a private or long task through standard input, with `-` in place of the text. Otherwise it is visible in the list of running programs. If you are yourself answering a task from the hub, don't start another one. The command refuses it, because it could loop.
 
-**How often work goes back.** The hub counts this itself, so you don't have to:
+**How often work goes back.** The hub counts this itself:
 
-- With `--reviewer`, the work goes back for fixes at most twice. If problems remain, the last review is a report and the user decides.
-- With `--steps 5`, the reviewer checks one step at a time, for at most five rounds. The most you can set is 100. Each round gets one fix. What is still open and isn't serious moves to the next round. The last step gets two fixes.
-- With `--steps`, a step that ends with an error is tried again up to three times.
+- With `--reviewer`, at most twice. If problems remain, the last review is a report and the user decides.
+- With `--steps 5`, the reviewer checks one step at a time, for at most five rounds. The most you can set is 100. Each round gets one fix, and small problems move to the next round. The last step gets two fixes. A step that ends with an error is tried again up to three times.
 - A serious problem may be tried three times. Then the work stops and the user gets a notification.
 
 When you review for the hub, start with the word it asks for. Send work back only for something that must be fixed, not for taste.
+
+## What the page offers
+
+The user does all of this on the page. The English part of [README.md](README.md#six-ways-to-work) explains it, and [docs/BUILD.md](docs/BUILD.md#the-local-api) lists the requests behind it.
+
+- **Ways to work:** Assign, Do + review, Compare, Discuss, Parallel, and Custom with up to ten steps of their own.
+- **While a task runs:** queue messages, move one to the front or interrupt, answer questions, allow changes, and go on after a pause, also with another assistant.
+- **Files:** pick a project folder, attach up to six files, open or download results. In Parallel and Compare, approve changes file by file and run a test.
+- **Answers and history:** annotate, reply, ask for a review, branch, download, search, mark favorites, restore a deleted task for 10 days.
+- **Notes:** key facts, handoff card and memory, with older versions.
+- **Models and usage:** the usual model of each assistant, how it did in the last 30 days, what is left, a forecast, and a separate history for each account.
+- **Settings:** connections, notifications, language, dark mode and time zone.
+
+Assistants can search the web, also in read-only tasks. See [web access](docs/CONNECT.md#web-access).
 
 ## Changing the hub
 
@@ -190,6 +204,6 @@ Keep these promises when you change something:
 
 - **Working connections stay connected.** A new default in a connection field changes its fingerprint and locks it. Never replace the user's `local/` folder with test data, and stop the hub and back up that folder before you move data by hand.
 - **No member is special.** Don't guess a provider from a name, an id or a position in the list. An option for one provider must not be needed by the others.
-- **Read-only stays read-only.** The user chooses file access for a conversation, and it stays until they change it. A new conversation starts read-only. An attachment, a typed answer or another assistant never widens it. An assistant may ask for leave to change files, and only the user's click on **Can edit** gives it. In `compare`, `discuss`, reviews and answers to quotes, it counts for that assistant and that message only. Inside an approved folder, the assistant can use its normal tools.
+- **Read-only stays read-only.** The user chooses file access for a conversation, and it stays until they change it. A new conversation starts read-only. An attachment, a typed answer or another assistant never widens it. An assistant may ask for leave to change files, and only the user's click on **Can edit** gives it. In `compare`, `discuss`, reviews and answers to quotes, for one worker in `parallel` and for a custom step without a project folder, it counts for that assistant and that message only. Inside an approved folder, the assistant can use its normal tools.
 - **Work done at the same time happens in copies.** That is `parallel` and `compare`. The project changes only when the user picks the files. Project tests run with the user's rights, so every run needs their yes.
 - **Outputs, account labels and readings stay private.** Ask the user about unusual usage changes before assigning them to an account.

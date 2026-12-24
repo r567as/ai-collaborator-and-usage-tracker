@@ -104,6 +104,7 @@ def check_folder(value, edit):
 class Engine:
     def __init__(self, store, notify=None):
         self.store, self.notify = store, notify or (lambda *a: None)
+        self.asked = lambda *a: None  # An assistant has a question. The hub puts its own function here.
         self.lock, self.running, self.live, self.waits = threading.RLock(), {}, {}, {}
         self.telling = 0  # Turns that have ended but whose notice isn't on its way yet
         self.closing = False

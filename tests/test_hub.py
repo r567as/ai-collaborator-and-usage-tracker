@@ -541,7 +541,7 @@ class QuotaTest(Case):
         return {"command": ["{python}", "-c", f"import sys;print({json.dumps(data)!r});sys.exit({code})"]}
 
     def test_reads_saves_and_warns_once(self):
-        now = "2026-01-31T18:00:00+00:00"
+        now = datetime.fromtimestamp(time.time() + 3600, timezone.utc).isoformat(timespec="seconds")
         rows = {"windows": [{"name": "5 hours", "left_percent": 12, "resets_at": now}], "balances": [{"name": "Credit", "amount": 3.5, "currency": "USD"}]}
         self.connect(cli("one", quota=self.reader(rows)), cli("two", quota={"unsupported": "No way to read it"}), cli("three"), cli("four", quota={"skip": True}))
         db, sent = server.store.Store(), []
@@ -775,7 +775,7 @@ class PopupTest(Case):
         made.hub.engine.busy.side_effect = lambda: order.append("look") or busy.pop(0)
         made.shutdown.side_effect = lambda: order.append("close")
         with mock.patch.object(window, "wait_until_closed"), mock.patch.object(window, "is_open", return_value=False), \
-                mock.patch.object(notify, "busy", side_effect=[True, False, False]), mock.patch.object(hub.time, "sleep"):
+                mock.patch.object(notify, "busy", side_effect=[True, False, False, False]), mock.patch.object(popup, "fresh", return_value=False), mock.patch.object(hub.time, "sleep"):
             hub.follow(made)
         self.assertEqual(order[-1], "close")
         self.assertEqual((busy, order.count("close")), ([], 1))
@@ -856,19 +856,56 @@ for line in sys.stdin:
             self.assertEqual(helper.show("a", "bad", "x"), "no")
             self.assertIsNone(helper.show("b", "click", "x"))
             self.assertEqual(seen.get(timeout=10), ("b", False))
+            old = helper.process
             self.assertIsNone(helper.show("c", "end", "x"))
-            helper.process.wait(10)
-            helper.process.stdin.close()
-            helper.process.stdout.close()
+            old.wait(10)
             with mock.patch.object(popup, "SLOW", 1.5):
                 self.assertTrue(helper.show("e", "silent", "x"))  # It hangs, so it is ended.
-            helper.process.wait(10)
-            helper.process.stdin.close()
-            helper.process.stdout.close()
             self.assertIsNone(helper.show("d", "again", "x"))  # It starts again if it has ended.
-            helper.process.stdin.close()
-            helper.process.wait(10)
-            helper.process.stdout.close()
+            old = helper.process
+            old.stdin.close()  # It ends at the very moment the next one arrives.
+            self.assertIsNone(helper.show("f", "again", "x"))
+            self.assertIsNot(helper.process, old)
+            last = helper.process
+            helper.close()
+            last.wait(10)
+            self.assertIsNone(helper.process)
+
+    def test_a_question_is_told_at_once_and_only_once(self):
+        config.write_json("notify.json", {"channels": [dict(name="chat", command=["x"]), dict(name="off", command=["x"], events=["done"])]})
+        config.save_settings({"popup": True})
+        sent, told = [], set()
+        notice = lambda: notify.task_notice("needs_you", "0123456789ab", dict(members=["one"]), "t", {}, 1)
+        with mock.patch.object(notify, "start", lambda what, *args: sent.append("popup" if what is popup.show else args[0]["name"])):
+            with mock.patch.object(popup, "watched", return_value=True):
+                self.assertTrue(notify.publish(notice(), told))
+            self.assertEqual(sent, ["chat"])
+            self.assertTrue(notify.publish(notice(), told))  # The task pauses later. By now the user has left the page.
+            self.assertFalse(notify.publish(notice(), told))
+        self.assertEqual(sent, ["chat", "popup"])
+
+    def test_the_hub_waits_for_a_click_on_its_last_popup(self):
+        with mock.patch.object(popup.os, "name", "nt"), mock.patch.dict(popup.last, shown=time.monotonic()):
+            self.assertTrue(popup.fresh())
+            popup.last["shown"] -= popup.STAY
+            self.assertFalse(popup.fresh())
+
+    def test_wrong_entries_for_chat_apps(self):
+        for wrong in (dict(enabled="false"), dict(include_title="yes"), dict(events=[{"done": True}]), dict(events="done")):
+            config.write_json("notify.json", {"channels": [dict(dict(name="chat", command=["x"]), **wrong)]})
+            self.assertRaises(config.ConfigError, notify.channels)
+        for address in ("https://discord.com/api/webhooks/1/abc", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=1-2", "https://oapi.dingtalk.com/robot/send?access_token=1",
+                        "https://open.feishu.cn/open-apis/bot/v2/hook/1", "https://api.telegram.org/bot123456789:" + "A" * 35 + "/sendMessage"):
+            config.write_json("notify.json", {"channels": [dict(name="chat", command=["curl", address])]})
+            with self.assertRaisesRegex(config.ConfigError, "local/.env"):
+                notify.channels()
+        self.assertEqual(config.redact("At 12:30 see https://discord.com/channels/1"), "At 12:30 see https://discord.com/channels/1")
+
+    def test_other_systems_say_why_nothing_appeared(self):
+        done = mock.Mock(returncode=1, stderr=b"No notification service\n", stdout=b"")
+        with mock.patch.object(popup, "problem", return_value=None), mock.patch.object(popup.os, "name", "posix"), \
+                mock.patch.object(popup.subprocess, "run", return_value=done), mock.patch.dict(popup.last):
+            self.assertEqual(popup.show("k", "a", "b"), "The pop-up did not appear\nNo notification service")
 
 
 class PortTest(Case):
@@ -1637,6 +1674,14 @@ class LanguageTest(Case):
         with mock.patch.object(words, "system", return_value="ko"):
             self.assertIn("마쳤습니다", words.say("done", "Codex"))
         self.assertIn(words.system(), words.LANGUAGES)
+        config.write_json("settings.json", {"language": "zh"})
+        self.assertEqual(words.say("quota_low", "Codex", "15", "Gemini: 5 hours"), "Codex 还剩 15%（Gemini: 5 小时）")
+        answers = {"AppleLanguages": '(\n    "zh-Hans-US",\n    "en-US"\n)', "AppleLocale": "en_US"}
+        with mock.patch.object(words.os, "name", "posix"), mock.patch.object(words.sys, "platform", "darwin"), \
+                mock.patch.object(words.subprocess, "run", lambda args, **_: mock.Mock(stdout=answers[args[-1]])):
+            self.assertEqual(words.system(), "zh")
+            answers["AppleLanguages"] = ""
+            self.assertEqual(words.system(), "en")
         config.write_json("settings.json", {"language": "fr"})
         with self.assertRaises(config.ConfigError):
             config.settings()

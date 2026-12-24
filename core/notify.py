@@ -26,7 +26,9 @@ def everyone(data=None):
             raise config.ConfigError(f"{row['name']}: keep keys and webhook addresses in local/.env")
         config.env_names(row.get("env", []), f"{row['name']}: env")
         events = row.get("events", list(EVENTS))
-        if not isinstance(events, list) or set(events) - set(EVENTS):
+        if any(row.get(k, True) not in (True, False) for k in ("enabled", "include_title")):  # "false" would count as true.
+            raise config.ConfigError(f"{row['name']}: enabled and include_title must be true or false")
+        if not isinstance(events, list) or any(x not in EVENTS for x in events):
             raise config.ConfigError(f"{row['name']}: events may only be " + ", ".join(EVENTS))
     return rows
 
@@ -100,15 +102,19 @@ def task_notice(status, key, setup, title, names, port):
     return dict(event=status, title="AI Collaborator", text=words.say(status, who), task_title=config.redact(title), url=f"http://127.0.0.1:{port}/#{key}")
 
 
-def publish(notice):
-    """Task titles are private. A channel gets them only if it asks with include_title."""
-    title = notice.pop("task_title", None)
-    if show := popup.offer(notice, title):
+def publish(notice, told=None):
+    """Task titles are private. A channel gets them only if it asks with include_title. Returns whether anyone is told.
+    told: who has had this notice already. They don't get it again, and those who get it now are added. "" is the pop-up."""
+    title, told, before = notice.pop("task_title", None), set() if told is None else told, len(told or ())
+    if "" not in told and (show := popup.offer(notice, title)):
         start(popup.show, *show)
+        told.add("")
     try:
-        rows = [c for c in channels() if notice["event"] in c.get("events", EVENTS)]
+        rows = [c for c in channels() if notice["event"] in c.get("events", EVENTS) and c["name"] not in told]
     except config.ConfigError:
-        return
+        rows = []
     for row in rows:
         body = dict(notice, text=f"{notice['text']}: {title}") if title and row.get("include_title") is True else notice
         start(send, row, body)
+        told.add(row["name"])
+    return len(told) > before

@@ -22,7 +22,9 @@ ID = re.compile(r"[a-z][a-z0-9_-]{0,23}")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}")
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 SECRET = re.compile(r"((?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}"
-                    r"|xox[abprs]-[A-Za-z0-9-]{10,}|https://hooks\.slack\.com/services/[^\s\"'<>]+)")
+                    r"|xox[abprs]-[A-Za-z0-9-]{10,}|https://hooks\.slack\.com/services/[^\s\"'<>]+"
+                    r"|https://(?:discord(?:app)?\.com/api/webhooks/|qyapi\.weixin\.qq\.com/cgi-bin/webhook/send\?key=|oapi\.dingtalk\.com/robot/send\?access_token="
+                    r"|open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/)[^\s\"'<>]+|(?<!\d)\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-]))")
 CLI_FIELDS = {"command", "access", "model_args", "output", "answer_path", "env", "env_remove", "env_keep", "effort_args"}
 API_FIELDS = {"style", "base_url", "key_env", "max_tokens"}
 COMMON = {"id", "name", "kind", "models", "timeout", "quota", "color", "enabled", "notes", "efforts"}

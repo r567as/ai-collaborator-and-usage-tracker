@@ -1,11 +1,11 @@
 # Notifications
 
-The hub can tell the user when a task ends, needs them or fails, and when usage runs low. There are two ways, and each has its own settings under **Settings**: whether it is on, which events it tells about, and whether it shows the task's title. A change to one never changes the other.
+The hub can tell the user when a task ends, needs them or fails, and when usage runs low. A question from an assistant is told at once. A low limit is told once until it resets or recovers. There are two ways, and each has its own settings under **Settings**: whether it is on, which events it tells about, and whether it shows the task's title. A change to one never changes the other.
 
 | | Pop-ups on this computer | Chat apps |
 | --- | --- | --- |
 | Good for | Working in another window | Being away from the computer |
-| Setup | One switch | The user's assistant writes a small script |
+| Setup | One switch. On a Mac, allow Script Editor once | The user's assistant writes a small script |
 | Where the text goes | It stays on the computer | To the service |
 
 ## Pop-ups on this computer
@@ -19,7 +19,7 @@ python hub.py popup test
 
 - They use the system's own notifications. Nothing is installed.
 - There is no pop-up about a task while the user looks at the hub. Low usage is always shown.
-- A pop-up stays in the notification centre. On Windows, a click opens the task as long as the hub is running.
+- A pop-up stays in the notification centre. On Windows, a click opens the task until this run of the hub ends. If its window is closed, the hub waits two minutes after a pop-up before it closes, so that a click still works.
 - On a locked screen, Windows may hide the text, depending on its settings. With Do Not Disturb, pop-ups go to the notification centre without appearing.
 - Windows only shows pop-ups from programs it knows. So the hub adds an entry with its name and icon for this user, under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\AICollaborator.Hub`. This needs no administrator rights and nothing from the user. You can delete the entry when you remove the hub.
 - macOS uses `osascript` and Linux uses `notify-send`. Neither has been tested yet, and a click does nothing there. On Linux the task's title is never shown, because other accounts on the computer could read it.
@@ -57,8 +57,8 @@ For each event the hub runs the command once and passes JSON on standard input:
 - The text is in the computer's language if the hub has it, otherwise in English. `"language": "ko"` in `local/settings.json` sets it (`auto`, `en`, `zh`, `ko` or `ja`). The page has its own menu.
 - The page changes `enabled`, `events` and `include_title` for the user and leaves the rest of the entry alone.
 - Give every channel its own name. The page can't change two with the same one.
-- There is no retry, so a message can't arrive twice.
-- The text never contains the task or the answer. Add `"include_title": true` to a channel to include the task's first 70 characters. That text then goes to the service, so ask the user.
+- There is no retry, so a message can't arrive twice. If the last one failed, the page shows the reason under the switch.
+- The text never contains the task or the answer. Add `"include_title": true` to a channel to include the task's title, at first its first 70 characters. That text then goes to the service, so ask the user.
 - The link shows the task only in a browser where this run of the hub is already open. Otherwise the page says how to open the hub.
 
 [examples/notify_webhook.py](../examples/notify_webhook.py) works for Slack as it is. For most other services, copy it and change `ADDRESS` and `body()`.

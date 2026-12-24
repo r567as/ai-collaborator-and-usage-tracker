@@ -28,7 +28,13 @@ async function sendSaved() {
   cache.set('unsent', JSON.stringify(unsent().filter(k => !(k in set) || (cache.get(k) ?? '') !== set[k])));
   if (unsent().length) sendSoon();
 }
-addEventListener('pagehide', () => { const set = parcel(); if (Object.keys(set).length && cache.get('key')) fetch('/api/page', { method: 'POST', keepalive: true, headers: { 'X-AI-Hub': cache.get('key'), 'Content-Type': 'application/json' }, body: JSON.stringify({ set }) }).catch(() => {}); });
+// What a page that closes still has to say. The browser stops ordinary requests then.
+const lastWord = (path, body) => fetch('/api/' + path, { method: 'POST', keepalive: true, headers: { 'X-AI-Hub': cache.get('key'), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+addEventListener('pagehide', () => {
+  if (!cache.get('key')) return;
+  const set = parcel(); if (Object.keys(set).length) lastWord('page', { set });
+  if (looks) lastWord('looking', { page: pageId, n: ++looks, now: false, went }); // A task that ends now may show its pop-up.
+});
 let recalled = false;
 async function recall() {
   let rows; try { rows = (await api('page')).saved; } catch { return; } // tick() explains it.
@@ -179,22 +185,24 @@ function locked() {
     el('ol', { class: 'steps' }, el('li', {}, el('div', {}, T.step1)), el('li', {}, el('div', {}, T.step2, el('div', { class: 'copybox' }, el('code', {}, prompt), el('button', { class: 'primary', onclick: copy(prompt) }, T.copy)))), el('li', {}, el('div', {}, T.step3))),
     problems(), state.members.length > 0 && el('h2', {}, T.found), state.members.length > 0 && people(), state.members.length > 0 && el('p', { class: 'small' }, T.checkNote));
 }
-// One way to send notices: a switch, a test and, while it is on, what it tells about.
+// One way to send notices: a switch, a test and, while it is on, what it tells about and what went wrong the last time.
+let popupTested = false;
 function noticeRow(c, path, who, label, titleLabel) {
   const set = change => act(async e => { const id = e?.currentTarget?.id; try { await api(path === 'popup' ? path : path + '/set', { ...who, ...change }); } finally {
     await load(); const now = document.activeElement?.id || id; // Turning a box off for the request takes its focus away. The user may have moved on.
     await draw(true); if (now) document.getElementById(now)?.focus({ preventScroll: true }); } });
   const box = (name, checked, text, change, extra) => el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `${path}-${c.name || ''}-${name}`, checked, ...extra, onchange: e => set(change(e.target.checked))(e) }), text);
-  const test = act(async () => { const r = await api(path + '/test', who); toast(r.sent ? path === 'popup' ? T.popupSent : T.sent : say(r.error)); });
+  const test = act(async () => { const r = await api(path + '/test', who); if (path === 'popup') popupTested = true; await load(); await draw(true); toast(r.sent ? path === 'popup' ? T.popupSent : T.sent : say(r.error)); });
   return [el('div', { class: 'row top' }, box('on', c.on, el('b', {}, label), on => ({ on }), { role: 'switch' }), el('button', { onclick: test }, T.sendTest)),
     c.on && el('div', { class: 'row kinds' }, Object.entries(T.noticeKinds).map(([k, text]) => box(k, c.events.includes(k), text, on => ({ events: { [k]: on } })))),
-    c.on && c.titles !== false && box('title', c.title, titleLabel, title => ({ title }))].filter(Boolean);
+    c.on && c.titles !== false && box('title', c.title, titleLabel, title => ({ title })),
+    c.on && (c.error || c.last?.error) && el('p', { class: 'error' }, say(c.error || c.last.error))].filter(Boolean);
 }
 function connections() {
   if (!state.unlocked) return locked();
   return el('div', { class: 'page' }, problems(), people(), state.members.some(m => !m.connected) && el('p', { class: 'small' }, T.checkNote), 
     state.popup && el('h2', {}, T.popups), state.popup && el('section', { class: 'card notices' }, state.popup.problem ? el('p', { class: 'small' }, say(state.popup.problem)) : [
-      ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote), state.popup.on && el('p', { class: 'small' }, T.popupHelp[state.popup.system])]),
+      ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote), (state.popup.on || popupTested) && el('p', { class: 'small' }, T.popupHelp[state.popup.system])]),
     el('h2', {}, T.chatApps), el('section', { class: 'card notices' }, state.channels.map(c => el('div', { class: 'notices' }, noticeRow(c, 'notify', { name: c.name }, c.name, T.chatTitle))), el('p', { class: 'small' }, state.channels.length ? T.chatMore : T.noNotices)),
     el('h2', {}, T.look), el('section', { class: 'card' }, followTheme()));
 }
@@ -690,7 +698,10 @@ const inFront = (now = !!document.hasFocus?.()) => { if (now || looks) return ap
 // A click on a pop-up. Only the page in front follows it.
 function followClick() {
   const g = state.goto; if (!g || g.id === went || !document.hasFocus?.()) return;
-  went = g.id; inFront(true); if (location.hash.slice(1) !== g.to) location.hash = g.to;
+  went = g.id; inFront(true);
+  if ($('#help').open) $('#help').close();
+  if (!takenOver && !sheet.unsaved?.()) closeSheet(); // It belongs to another task. One with unsaved text stays, and so does a question from the hub.
+  if (location.hash.slice(1) !== g.to) location.hash = g.to;
 }
 async function load() { const q = $('#search').hidden ? '' : $('#search').value.trim(); [state, tasks] = await Promise.all([api('state'), api('tasks' + (favoritesOnly ? '?favorite=1'+(q?'&q='+encodeURIComponent(q):'') : q?'?q='+encodeURIComponent(q):''))]); }
 let drawing = 0, dockFor = null, firstVisit=true;
@@ -739,7 +750,7 @@ async function draw(force) {
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
-  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.name, m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
+  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.name, m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => [c, last?.error]), state.popup, popupTested]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];
@@ -859,4 +870,4 @@ let searching = 0; $('#search').oninput = () => { drawHistory(); clearTimeout(se
 addEventListener('hashchange', () => { if (state?.members) canSend(); side(false); $('#rowMenu').hidePopover(); enter().then(tick); main.focus({ preventScroll: true }); });
 addEventListener('keydown', e => { if (e.key === 'Escape') side(false); });
 addEventListener('blur', () => inFront(false)); addEventListener('focus', () => { inFront(true); tick(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) inFront(false); else tick(); });

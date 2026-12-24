@@ -1858,6 +1858,50 @@ print('never gets here')
                 tracker.one(member,time.time()-ago,"auto")
         self.assertEqual((seen,len(self.store.rows("select * from pending"))),(["quota_low"],1))
 
+    def test_a_low_limit_is_told_once_in_a_period(self):
+        from core import quota
+        self.connect(base.cli("one",quota={"command":["fake"]}))
+        now,seen,heard=time.time(),[],[False]
+        def read(at,left,due):
+            tracker=quota.Tracker(self.store,lambda *a:seen.append(a[2]["left"]) or heard[0])  # A new one each time, as after a restart
+            with mock.patch.object(quota,"read",return_value=([self.limit(left,"5 hours",due)],None)):
+                tracker.one(tracker.readable()[0],at,"auto")
+        read(now-3000,15,600)
+        read(now-2900,14,600)
+        self.assertEqual(seen,[15,14])  # Nobody gets these notices yet, so it stays open.
+        heard[0]=None
+        read(now-2800,13,600)
+        read(now-2700,12,600)
+        self.assertEqual(seen,[15,14,13])
+        read(now+700,11,600)  # The period of this reading is over.
+        self.assertEqual(seen,[15,14,13])
+        read(now+800,10,9000)  # Low again in the next one
+        self.assertEqual(seen,[15,14,13,10])
+        read(now+900,80,9000)
+        read(now+1000,9,9000)
+        self.assertEqual(seen,[15,14,13,10,9])
+
+    def test_a_question_reaches_the_user_before_the_pause(self):
+        from core import activity,server
+        self.connect(base.cli("one"))
+        def question(m,p,*a,**kw):
+            token=re.search(r"<ask-(\w+)>",p)[1]
+            return f'<ask-{token}>[{{"question":"why","options":["yes","no"]}}]</ask-{token}>'
+        sent=[]
+        made=mock.Mock(store=self.store,port=1,told={},engine=self.engine)
+        self.engine.asked=lambda *a:server.Hub.question(made,*a)
+        self.engine.notify=lambda *a:server.Hub.task_done(made,*a)
+        with mock.patch.object(runner,"run",question), mock.patch.object(activity,"WAIT",0), \
+                mock.patch.object(server.notify,"publish",lambda notice,told:sent.append((notice["event"],notice["text"],set(told))) or told.add("chat")):
+            task,_=self.go(members=["one"])
+            end=time.monotonic()+5
+            while len(sent)<2 and time.monotonic()<end:
+                time.sleep(.02)
+        self.assertEqual([x[0] for x in sent],["needs_you"]*2)
+        self.assertEqual(sent[0][1],sent[1][1])
+        self.assertEqual([x[2] for x in sent],[set(),{"chat"}])  # The second one knows who has heard of it.
+        self.assertEqual(made.told,{})
+
     def test_two_changes_get_two_questions(self):
         from core import accounts
         now, L = time.time(), self.limit

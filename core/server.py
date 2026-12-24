@@ -29,7 +29,9 @@ class Hub:
         copies.tidy()
         self.engine = engine.Engine(self.store, self.task_done)
         self.tracker = quota.Tracker(self.store, self.quota_low, self.tidy)
+        self.engine.asked, self.told = self.question, {}  # told: {task: {question: who has heard of it}}
         self.goto, self.clicks, self.show = None, 0, lambda: None  # hub.py knows how to open a window.
+        self.clicking = threading.Lock()
         popup.clicked = self.popup_clicked
         self.tidied = 0
         self.tidy()
@@ -40,12 +42,20 @@ class Hub:
             self.tidied = time.time()
             self.engine.expire()
 
+    def question(self, key, setup, ident, who):
+        """Tell the user at once, not only when the task pauses after ten minutes without an answer."""
+        task, names = self.store.task(key), {m["id"]: m["name"] for m in config.members()[0]}
+        notice = notify.task_notice("needs_you", key, setup, task["title"] if task else "", names, self.port)
+        notify.publish(dict(notice, text=words.say("waiting", names.get(who, who))), self.told.setdefault(key, {}).setdefault(ident, set()))
+
     def task_done(self, status, key, setup):
+        heard, told = self.told.pop(key, {}), set()
         task = self.store.task(key)
         names = {m["id"]: m["name"] for m in config.members()[0]}
         notice = notify.task_notice(status, key, setup, task["title"] if task else "", names, self.port)
         if task and status == "needs_you" and (pending := self.store.pending(key,self.store.turn(key))):
             notice["text"] = words.say("waiting", ", ".join(names.get(q["who"],q["who"]) for q in pending))
+            told = set.intersection(*(heard.get(q["id"], set()) for q in pending))  # Whoever looked at the hub then got no pop-up.
         elif task and status == "needs_you" and task["note"] == engine.LOOPED:
             notice["text"] = words.say("stuck", ", ".join(names.get(s["who"], s["who"]) for s in turns.details(self.engine, key)["stuck"]))
         elif task and status == "needs_you" and task["note"] == pace.OVERDUE:
@@ -54,16 +64,17 @@ class Hub:
             notice["text"] = words.say("long", ", ".join(names.get(x, x) for x in setup["members"]))
         elif task and status == "needs_you" and self.store.plan(key, self.store.turn(key)).get("outcome") == "blocked":
             notice["text"] = words.say("blocked", ", ".join(names.get(x, x) for x in setup["members"]))
-        notify.publish(notice)
+        notify.publish(notice, told)
 
     def quota_low(self, event, key, data):
-        notify.publish(dict(event=event, title="AI Collaborator", url=f"http://127.0.0.1:{self.port}/#usage",
+        return notify.publish(dict(event=event, title="AI Collaborator", url=f"http://127.0.0.1:{self.port}/#usage",
                             text=words.say("quota_low", data["name"], f"{data['left']:g}", data["window"])))
 
     def popup_clicked(self, key, raised):
         """The page goes there as soon as it is in front, and then says that it did. A newer click replaces an older one."""
-        self.clicks += 1
-        self.goto = dict(id=self.clicks, to=key)
+        with self.clicking:
+            self.clicks += 1
+            self.goto = dict(id=self.clicks, to=key)
         if not raised:
             self.show()
 
@@ -412,8 +423,9 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data.get("page"), str) or len(data["page"]) > 60 or type(data.get("n")) is not int or type(data.get("now")) is not bool:
                 raise engine.Refused(400, "Nothing to change here")
             popup.looking(data["page"], data["n"], data["now"])
-            if (goto := hub.goto) and goto["id"] == data.get("went"):
-                hub.goto = None
+            with hub.clicking:
+                if hub.goto and hub.goto["id"] == data.get("went"):
+                    hub.goto = None
             return 200, dict(done=True)
         if (method, path) == ("POST", "/api/shutdown"):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -601,9 +613,11 @@ class Server(ThreadingHTTPServer):
 
     def close(self):
         self.access.forget()
+        self.hub.show = lambda: None  # A click from now on would open a window that nobody answers.
         self.hub.tracker.quit.set()
         self.hub.tracker.wake.set()
         self.hub.engine.close()
+        popup.helper.close()
         processes.end_all()  # Checks, usage readers and notifiers too.
         self.server_close()
         self.hub.store.close()

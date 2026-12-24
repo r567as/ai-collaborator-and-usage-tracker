@@ -190,7 +190,7 @@ def bring_forward(profile):
     which is better than a second window."""
     user = ctypes.WinDLL("user32")
     user.FindWindowExW.restype, user.FindWindowExW.argtypes = P, [P, P, ctypes.c_wchar_p, ctypes.c_wchar_p]
-    for name in ("GetWindowThreadProcessId", "IsWindowVisible", "IsIconic", "ShowWindow", "SetForegroundWindow"):
+    for name in ("GetWindowThreadProcessId", "IsWindowVisible", "GetWindowTextLengthW", "IsIconic", "ShowWindow", "SetForegroundWindow"):
         getattr(user, name).argtypes = [P, *{"GetWindowThreadProcessId": [P], "ShowWindow": [ctypes.c_int]}.get(name, [])]
     hidden = user.FindWindowExW(P(-3), None, "Chrome_MessageWindow", profile)
     if not hidden:
@@ -199,7 +199,7 @@ def bring_forward(profile):
     user.GetWindowThreadProcessId(hidden, ctypes.byref(owner))
     while window := user.FindWindowExW(None, window, "Chrome_WidgetWin_1", None):
         user.GetWindowThreadProcessId(window, ctypes.byref(found))
-        if found.value == owner.value and user.IsWindowVisible(window):
+        if found.value == owner.value and user.IsWindowVisible(window) and user.GetWindowTextLengthW(window):  # Menus and tips have no title.
             if user.IsIconic(window):
                 user.ShowWindow(window, 9)  # SW_RESTORE
             if not user.SetForegroundWindow(window):
@@ -220,7 +220,7 @@ def register():
     env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}  # A newer PowerShell leaves its own modules in there.
     program = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
     try:
-        subprocess.run([program, "-NoProfile", "-NonInteractive", "-Command", ENTRY], check=True, timeout=10,
+        subprocess.run([program, "-NoProfile", "-NonInteractive", "-Command", ENTRY], check=True, timeout=8,
                        env=dict(env, HUB_KEY=PLACE, HUB_NAME=NAME, HUB_ICON=icon), stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
@@ -251,8 +251,8 @@ def main():
         try:
             show(row, lambda row=row: say(id=row["id"], clicked=True, raised=bring_forward(row["profile"])))
             say(id=row["id"], shown=True)
-        except OSError as exc:
-            say(id=row["id"], error=str(exc))
+        except Exception as exc:  # One that fails must not take the clicks on the others with it.
+            say(id=row["id"], error=str(exc) if isinstance(exc, OSError) else "The pop-up did not appear")
 
 
 if __name__ == "__main__":
