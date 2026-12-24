@@ -21,6 +21,8 @@ python hub.py popup test
 - There is no pop-up about a task while the user looks at the hub. Low usage is always shown.
 - A pop-up stays in the notification centre. On Windows, a click opens the task as long as the hub is running.
 - On a locked screen, Windows may hide the text, depending on its settings. With Do Not Disturb, pop-ups go to the notification centre without appearing.
+- Windows only shows pop-ups from programs it knows. The first one adds an entry with the hub's name and icon for this user, under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\AICollaborator.Hub`. You can delete it when you remove the hub.
+- Some AI desktop apps keep such entries to themselves. If your assistant ran the test and nothing appeared, close the hub, start it with `start.bat` and use the test button on the page. After that, pop-ups also appear when an assistant starts the hub.
 - macOS uses `osascript` and Linux uses `notify-send`. Neither has been tested yet, and a click does nothing there. On Linux the task's title is never shown, because other accounts on the computer could read it.
 
 The page saves the choices in `local/settings.json` as `popup`, `popup_events` and `popup_title`.

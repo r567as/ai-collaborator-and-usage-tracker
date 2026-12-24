@@ -799,6 +799,17 @@ class PopupTest(Case):
             toast.forget()
             self.assertNotIn(one, rows)
 
+    def test_windows_learns_the_name_first(self):
+        """Without this entry Windows accepts a pop-up and shows nothing."""
+        winreg = mock.MagicMock()
+        with mock.patch.dict(sys.modules, winreg=winreg):
+            toast.register()
+        self.assertTrue(winreg.CreateKey.call_args.args[1].endswith("AppUserModelId\\" + toast.APP))
+        self.assertNotIn(" ", toast.APP)
+        values = {c.args[1]: c.args[4] for c in winreg.SetValueEx.call_args_list}
+        self.assertEqual(values["DisplayName"], "AI Collaborator")
+        self.assertTrue(Path(values["IconUri"]).is_file())
+
     def test_an_old_helper_leaves_the_new_one_alone(self):
         helper = popup.Helper()
         old, new = mock.Mock(stdout=io.StringIO("")), mock.Mock()

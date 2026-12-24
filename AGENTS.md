@@ -71,7 +71,7 @@ For an API, put in the model names now. Changing them later locks it again.
 
 **Usage.** If the user said no for a member, write `"quota": {"skip": true}` and don't ask again. If they said yes, follow [docs/QUOTA.md](docs/QUOTA.md). If there is no permitted way, write `"quota": {"unsupported": "the reason"}`. That is a normal result. Never estimate numbers.
 
-**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+**Notifications.** If the user wants pop-ups, run `python hub.py popup on`, then `python hub.py popup test` and ask whether they saw it. If not, the app you run in may have kept the entry that Windows needs to itself: let the user start the hub with `start.bat` and press the test button under **Settings**. For a chat app, follow [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
 **Memory.** Skip this if the user had nothing for it. Otherwise shorten the answer to a few plain lines, because it goes along with every task. Use only what they told you here, no guesses and nothing you know about them from elsewhere. Leave out keys, passwords and anything that is true for one task only. If the first line below shows a text already, keep it and add to it. The second line replaces the whole text and shows what was saved:
 

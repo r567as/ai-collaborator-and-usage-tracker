@@ -7,12 +7,13 @@ Python has no built-in way to call this part of Windows, so the few functions ar
 interface. The numbers come from windows.ui.notifications.idl and windows.data.xml.dom.idl in the Windows SDK."""
 import ctypes
 import json
+import os
 import sys
 import threading
 import uuid
 from xml.sax.saxutils import escape, quoteattr
 
-APP = "AI Collaborator"  # Windows shows this name above the notification.
+APP, NAME = "AICollaborator.Hub", "AI Collaborator"  # What Windows calls the program, without spaces, and the name it shows above the pop-up
 XML = "Windows.Data.Xml.Dom.XmlDocument"
 TOAST = "Windows.UI.Notifications.ToastNotification"
 MANAGER = "Windows.UI.Notifications.ToastNotificationManager"
@@ -151,7 +152,10 @@ def show(row, clicked):
         used.append(factory(MANAGER, "manager"))
         with Text(APP) as app:
             call(used[-1], 7, app, ctypes.byref(notifier))
-        call(notifier, 8, ctypes.byref(setting))
+        try:
+            call(notifier, 8, ctypes.byref(setting))
+        except OSError:
+            pass  # Windows has no setting for a program before its first pop-up.
         if setting.value:
             raise OSError(OFF.get(setting.value, "Windows doesn't allow notifications from the hub"))
         used.append(ask(made, "xml"))
@@ -194,6 +198,16 @@ def bring_forward(profile):
     return False
 
 
+def register():
+    """Tell Windows the name behind the pop-ups. Without this entry it accepts them, reports no error and shows nothing.
+    It is for this user only: HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\AICollaborator.Hub"""
+    import winreg
+    icon = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "icon.png")
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Software\\Classes\\AppUserModelId\\" + APP) as key:
+        for name, value in (("DisplayName", NAME), ("IconUri", icon)):
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+
 def say(**row):
     with speaking:
         print(json.dumps(row), flush=True)
@@ -201,6 +215,10 @@ def say(**row):
 
 def main():
     global combase
+    try:
+        register()
+    except OSError:
+        pass  # It may be there from before.
     combase = ctypes.WinDLL("combase")
     for name in ("RoGetActivationFactory", "RoActivateInstance", "WindowsCreateString", "WindowsDeleteString"):
         getattr(combase, name).restype = ctypes.c_long
