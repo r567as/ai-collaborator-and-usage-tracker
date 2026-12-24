@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import accounts, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, popup, preflight, processes, quota, store, words
+from . import accounts, browsing, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, popup, preflight, processes, quota, runner, store, words
 
 WEB = config.ROOT / "web"
 FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/text.js": ("text.js", "text/javascript"),
@@ -87,12 +87,12 @@ class Hub:
             problems.append(str(exc))
         saved, rows = check.passed(), []
         for m in members:
-            _, now = codex_route.resolve(m, saved, lists)
+            worker, now = codex_route.resolve(m, saved, lists)
             now["disabled"] = m["id"] in self.store.disabled()
             if now["disabled"]:
                 now["connected"]=False
             quota_state = m.get("quota")
-            rows.append(dict(id=m["id"], name=m["name"], kind=m["kind"], color=m.get("color"), models=m["models"], choice=dict(models.view(m, lists), can_ask=now["connected"] and bool(models.tool(m))), **now,
+            rows.append(dict(browser=browsing.supports(worker), id=m["id"], name=m["name"], kind=m["kind"], color=m.get("color"), models=m["models"], choice=dict(models.view(m, lists), can_ask=now["connected"] and bool(models.tool(m))), **now,
                              edit_set_up=m["kind"] == "cli" and "edit" in m["access"],
                              quota="missing" if not quota_state else "unsupported" if "unsupported" in quota_state else "skipped" if "skip" in quota_state else "ready"))
         try:
@@ -111,7 +111,7 @@ class Hub:
             and q.turn=(select max(turn) from messages where task=t.id)) waiting
             from tasks t where removed=0 and status in ('running','needs_you','failed') order by updated desc""")
         news = {m["id"]: found for m in members if (found := models.news(m, lists))}
-        return dict(news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels, popup=popups,
+        return dict(browser=browsing.view(), news=news, jobs=display_titles(jobs), unlocked=any(r["connected"] for r in rows), members=rows, problems=problems, channels=channels, popup=popups,
                     folder=str(config.ROOT), checking=self.checking.locked(), usage=self.tracker.changed(), changes=accounts.state(self.store), running=list(self.engine.running),
                     memory=bool(memory["on"] and memory["text"]))
 
@@ -265,6 +265,8 @@ def displayed(task):
     for q in [*task["asked"], *task["pending"]]:
         for item in q["body"]:
             item["question"] = hide(item["question"])
+            if address := item.pop("login_url", None):  # The page shows where the button leads. The whole address stays here.
+                item["login"] = urlsplit(address).netloc
             item["options"] = [hide(x) for x in item.get("options", [])]
             if item.get("note"):
                 item["note"] = hide(item["note"])
@@ -414,6 +416,12 @@ class Handler(BaseHTTPRequestHandler):
             return 200,dict(done=True)
         if (method, path) == ("POST", "/api/discard"):
             files.discard(hub.store, str(data.get("id")))
+            return 200, dict(done=True)
+        if (method, path) in (("POST", "/api/browser"), ("POST", "/api/browser/login")):
+            try:
+                browsing.login(hub.engine, data) if path.endswith("/login") else browsing.change(data)
+            except runner.RunError as exc:
+                raise engine.Refused(409, str(exc)) from None
             return 200, dict(done=True)
         if (method, path) == ("POST", "/api/ticket"):
             return 200, dict(ticket=self.server.access.ticket())

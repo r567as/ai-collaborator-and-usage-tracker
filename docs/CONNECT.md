@@ -12,6 +12,8 @@ The hub asks every assistant to fetch pages in the background and use a headless
 - The hub requests native search for [DeepSeek Flash](https://api-docs.deepseek.com/guides/web_tools/) in either API format and for [Anthropic Messages](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool). With Chat Completions it also requests search for [OpenAI search models](https://developers.openai.com/api/docs/guides/tools-web-search), [OpenRouter](https://openrouter.ai/docs/guides/features/server-tools/web-search) and [Qwen on DashScope](https://help.aliyun.com/zh/model-studio/web-search/). Source URLs returned separately appear below the answer.
 - Other programs and APIs keep their own network features. If a service explicitly rejects an added search option as unsupported during request validation, the hub tries the same request once without that option. The hub uses the model and service you selected. It does not send your task to a separate search provider or change your saved connection.
 
+For pages that need the user's sign-in there is an optional [shared browser](BROWSER.md). It is off at first.
+
 ## Fields for every member
 
 | Field | Meaning |

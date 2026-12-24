@@ -6,7 +6,7 @@ import secrets
 import tempfile
 import time
 
-from . import activity, config, copies, files, models, notes, pace, preflight, runner
+from . import activity, browsing, config, copies, files, models, notes, pace, preflight, runner
 
 
 def asked(store, key):
@@ -24,6 +24,8 @@ def asked(store, key):
 
 def told(q):
     """A settled question for the next assistant. Leave to change files was for the one who asked, so it isn't passed on as such."""
+    if q["body"][0].get("asks"):
+        return f"\n[Asked the user for the shared browser: {q['body'][0]['question']} The user {'allowed' if q['body'][0].get('allowed') else 'refused'} it for that work.]"
     if q["body"][0].get("permission"):
         return f"\n[Asked the user for leave to change files: {q['body'][0]['question']} The user {'allowed' if q['body'][0].get('granted') else 'refused'} it for that work.]"
     return "".join(f"\n[Asked the user: {x['question']} The user answered: {reply}]" for x, reply in zip(q["body"], q["reply"]))
@@ -180,14 +182,21 @@ def answer(engine, key, data):
         turn = store.turn(key)
         q = next((q for q in store.pending(key, turn) if q["id"] == data.get("id")), None)
         values = data.get("answers")
-        if q and q["body"][0].get("permission") and values == []:
+        asks = bool(q and q["body"][0].get("asks"))
+        if q and (asks or q["body"][0].get("permission")) and values == []:
             values = [""]
         if not q or not isinstance(values, list) or len(values) != len(q["body"]):
             raise Refused(409, "Check your answers")
         permission, granted = bool(q["body"][0].get("permission")), data.get("grant")
         for val in values:  # An option or the user's own words
-            if not isinstance(val, str) or not (val.strip() or permission) or len(val) > 4000:
+            if not isinstance(val, str) or not (val.strip() or permission or asks) or len(val) > 4000:
                 raise Refused(400, "Check your answers")
+        if asks:  # Like the leave to change files, it only comes from the button.
+            if type(granted) is not bool:
+                raise Refused(400, "Check your answers")
+            note = values[0].strip()
+            values = [(browsing.YES if granted else browsing.NO) + (" The user added: " + note if note else "")]
+            q["body"][0].update(allowed=granted, note=note)
         active = key in engine.running
         last = len(store.pending(key, turn)) == 1
         if permission:  # Only this button widens the access. Words never do.
@@ -397,7 +406,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
     # An earlier try at this step that went in circles. The user chose to go on, so the next one gets more room.
     loops = [r["details"]["loop"] for r in old if "loop" in r["details"]]
     watch = activity.Watch(activity.REPEATS * (1 + len(loops)))
-    usage_reports = []
+    usage_reports, web = [], browsing.Seat(run, slot)
     hand_in = bool(plan.get("milestones") and role == "answer")
     staged, ending, saved, again = None, {}, "", False
     with run.engine.lock:
@@ -455,22 +464,23 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             if not current.get("can_edit", False) and access == "edit":
                 raise runner.NotReady(f"{member['name']} hasn't passed the file change check")
             token = secrets.token_hex(8)
-            watch.code, follow = token, ""
+            watch.code, follow, signed_in = token, "", False
             for q in store.rows("select * from questions where task=? and turn=? and slot=? and reply is not null order by id",run.key,run.turn,slot):
                 questions = json.loads(q["body"])
-                first = questions[0]
+                first, signed_in = questions[0], any("login_url" in x for x in questions)
                 if first.get("granted") and (q["who"] != name or access != "edit" and role != "preflight"):
                     continue
                 answers = json.loads(q["reply"])
                 # The page keeps a separate note. The reply already includes it after the decision.
-                if first.get("permission") and first.get("note") and answers[0].endswith(" The user added: " + first["note"]):
+                if (first.get("permission") or first.get("asks")) and first.get("note") and answers[0].endswith(" The user added: " + first["note"]):
                     del first["note"]
                 follow += "\nQuestions: " + json.dumps(questions, ensure_ascii=False)
                 follow += "\nUser answered: " + json.dumps(answers, ensure_ascii=False)
             if follow and saved:
                 follow = "\nWhat you wrote down before you asked:\n" + saved + follow
             offer = may_ask(run, current, role, access, slot)
-            extra = activity.instruction(token, offer) + follow
+            surf = browsing.state(run, slot, name, current)
+            extra = activity.instruction(token, offer) + (browsing.ASK if surf is None else browsing.rules(token) if surf else "") + follow
             if part > 1:
                 extra += (f"\nThis is round {part} of your work on this step. Your last stage report says where things stand. Go on from there and don't start over. "
                           "When everything is done, give the complete result, so it can be read without the earlier reports.")
@@ -495,6 +505,9 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                 active = dict(member, _watch=watch)
                 if staged:
                     active["_attachment_dir"] = staged.name
+                if surf:
+                    active["_shared_browser"] = web.take(watch, signed_in)
+                    start = time.time()
                 text = runner.run(active, config.redact(prompt), here, access, model, run.stop, effort=effort)
             finally:
                 usage_reports.append(watch.tokens)
@@ -508,11 +521,13 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                     files.generated(store,run.key,row,tool,watch.session,start)
             if cli and ("generated_images" in text or "antigravity-cli" in text):
                 files.recover_images(store,run.key,[dict(id=row,who=name,text=text,info=info,status="done",started=start,ended=time.time())])
+            if surf:
+                text = browsing.collect(run, row, text, token, active["_shared_browser"])
             text, first = pace.more(text, token)
             text, card, facts = notes.split(text, token) if write else (text,"",None)
             text, second = pace.more(text, token)
             again = (first or second) and not hand_in
-            q = activity.questions(text, token, offer)
+            q = activity.questions(text, token, offer, surf)
             if not q:
                 if q == []:
                     text = text[:text.rindex(f"<ask-{token}>")].rstrip()
@@ -565,5 +580,6 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             run.engine.live.pop(row,None)
             if role == "answer" and lasting(plan, slot):
                 run.engine.running[run.key].pop("writing", None)
+        web.close()
         if staged:
             staged.cleanup()

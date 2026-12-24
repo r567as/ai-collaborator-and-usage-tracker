@@ -54,9 +54,9 @@ def open_window(address):
         return False
 
 
-def is_open():
+def is_open(folder=None):
     """The browser keeps a lock in its profile as long as a window is open. The process it was started with may end earlier."""
-    folder = config.LOCAL / "window"
+    folder = folder or config.LOCAL / "window"
     if os.name == "nt":
         return (folder / "lockfile").exists()
     try:

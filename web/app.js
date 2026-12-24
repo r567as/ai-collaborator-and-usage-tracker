@@ -152,6 +152,7 @@ function markdown(text) {
 
 // Icons, drawn for this page
 const ICONS = {
+  globe: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c-5 5-5 13 0 18c5-5 5-13 0-18',
   gear:'M10.2 2h3.6l.5 2.4 1.5.7 2.1-1.3 2.3 2.3-1.3 2.1.7 1.5 2.4.5v3.6l-2.4.5-.7 1.5 1.3 2.1-2.3 2.3-2.1-1.3-1.5.7-.5 2.4h-3.6l-.5-2.4-1.5-.7-2.1 1.3-2.3-2.3 1.3-2.1-.7-1.5-2.4-.5v-3.6l2.4-.5.7-1.5-1.3-2.1 2.3-2.3 2.1 1.3 1.5-.7Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
   queue:'M4 4v10a3 3 0 0 0 3 3h12m-3-3 3 3-3 3M9 6h10M9 10h6',
   guide:'M4 5v6a3 3 0 0 0 3 3h13m-4-4 4 4-4 4',
@@ -198,12 +199,23 @@ function noticeRow(c, path, who, label, titleLabel) {
     c.on && c.titles !== false && box('title', c.title, titleLabel, title => ({ title })),
     c.on && (c.error || c.last?.error) && el('p', { class: 'error' }, say(c.error || c.last.error))].filter(Boolean);
 }
+// The browser with the user's sign-ins. It stays off until the user turns it on here.
+function browserCard() {
+  const b = state.browser, change = action => act(async () => { try { await api('browser', { action }); } finally { await load(); await draw(true); } });
+  if (b.missing.length) return el('section', { class: 'card notices' }, el('p', { class: 'small' }, T.browserText), el('p', { class: 'small' }, T.browserMissing(b.missing.map(x => T.browserParts[x]).join(T.comma))),
+    el('div', { class: 'copybox' }, el('code', {}, T.browserPrompt(state.folder)), el('button', { onclick: copy(T.browserPrompt(state.folder)) }, T.copy)));
+  return el('section', { class: 'card notices' }, el('label', { class: 'check' }, el('input', { type: 'checkbox', id: 'browserOn', role: 'switch', checked: b.on, onchange: e => change(e.target.checked ? 'on' : 'off')(e) }), el('b', {}, T.browserOn)),
+    el('p', { class: 'small' }, T.browserText), b.on && el('p', { class: 'small' }, T.browserRisk),
+    el('div', { class: 'row kinds' }, b.on && chipBtn(T.browserOpen, () => api('browser', { action: 'open' })),
+      chipBtn(T.browserClear, async () => { if (!confirm(T.browserClearAsk)) return; await api('browser', { action: 'clear' }); toast(T.browserCleared); })));
+}
 function connections() {
   if (!state.unlocked) return locked();
   return el('div', { class: 'page' }, problems(), people(), state.members.some(m => !m.connected) && el('p', { class: 'small' }, T.checkNote), 
     state.popup && el('h2', {}, T.popups), state.popup && el('section', { class: 'card notices' }, state.popup.problem ? el('p', { class: 'small' }, say(state.popup.problem)) : [
       ...noticeRow(state.popup, 'popup', {}, T.popupOn, T.popupTitle), el('p', { class: 'small' }, T.popupNote), (state.popup.on || popupTested) && el('p', { class: 'small' }, T.popupHelp[state.popup.system])]),
     el('h2', {}, T.chatApps), el('section', { class: 'card notices' }, state.channels.map(c => el('div', { class: 'notices' }, noticeRow(c, 'notify', { name: c.name }, c.name, T.chatTitle))), el('p', { class: 'small' }, state.channels.length ? T.chatMore : T.noNotices)),
+    state.browser && el('h2', {}, T.browser), state.browser && browserCard(),
     el('h2', {}, T.look), el('section', { class: 'card' }, followTheme()));
 }
 
@@ -212,9 +224,11 @@ const forms = {}, drafts = {};
 const blank = (...members) => ({ mode: 'solo', members, models: {}, efforts: {}, folder: memory.get('defaultFolder') || '', edit: false, rounds: 0, summary: '', milestones: false, steps: [] });
 const editors = f => f.mode === 'parallel' ? f.members.slice(1) : f.members.slice(0, 1); // Who may change files if the user allows it
 const key = () => open?.id || '';
-const form = () => forms[key()] ||= open ? { ...open.setup, baseEdit: !!open.setup.edit, members: [...open.setup.members], models: { ...open.setup.models }, efforts: { ...open.setup.efforts }, steps: (open.setup.steps || []).map(s => ({ ...s })), allow: memory.get('access-' + open.id) ? memory.get('access-' + open.id) === '1' : open.setup.mode !== 'custom' && !!open.setup.edit, editFolder: open.setup.folder } : blank();
+const form = () => forms[key()] ||= open ? { ...open.setup, browser: undefined, baseEdit: !!open.setup.edit, members: [...open.setup.members], models: { ...open.setup.models }, efforts: { ...open.setup.efforts }, steps: (open.setup.steps || []).map(s => ({ ...s })), allow: memory.get('access-' + open.id) ? memory.get('access-' + open.id) === '1' : open.setup.mode !== 'custom' && !!open.setup.edit, editFolder: open.setup.folder } : blank();
 const several = f => f.mode === 'compare' || f.mode === 'discuss';
 const rounds = f => f.mode === 'review' && !f.milestones ? Math.min(3, f.rounds || 3) : f.rounds || (f.milestones ? 5 : 1), seats = { compare: 6, discuss: 6, parallel: 4 };
+// The shared browser is given for one message. In the other ways of working several assistants work at once, and there is only one browser.
+const browsable = f => !!state.browser?.on && state.browser.modes.includes(f.mode) && !(f.mode === 'discuss' && f.anonymous) && everyone(f).some(id => member(id).browser);
 const short = f => f.mode === 'custom' ? !f.steps.length : f.mode !== 'solo' && f.members.length < 2;
 const draftFirst = f => f.mode === 'review' && !f.milestones && !!f.draft_only;
 const steps = f => ({ solo: 1, review: draftFirst(f) ? 1 : f.milestones ? rounds(f) * 4 + 2 : rounds(f) * 2, compare: f.members.filter(n=>!f.dropped?.includes(n)).length + !!f.summary, discuss: f.members.length * rounds(f) + !!f.summary, parallel: 1 + f.members.length * (f.milestones ? rounds(f) : 1), custom: f.steps.length })[f.mode];
@@ -380,6 +394,8 @@ function drawDock() {
   $('#access').replaceChildren(...options([['', T.readOnly], ['1', T.allowEdit]], f.edit ? '1' : '')); const fixedFolder = f.mode === 'parallel' && !!open && !folder;
   $('#access').disabled = running && !switchable(open) || several(f) || fixedFolder;
   $('#access').title = several(f) ? T.editNoGroup : fixedFolder ? T.newWithFolder : !f.edit ? '' : folder ? T.canEdit : T.spaceEdit; $('#access').hidden = f.mode === 'custom';
+  const surf = browsable(f) && !!f.browser, globe = $('#browser');
+  globe.hidden = !browsable(f); globe.textContent = (surf ? '✓ ' : '') + T.browser; globe.title = T.browserTip; globe.setAttribute('aria-pressed', String(surf)); $('#browserSign').hidden = !surf;
   $('#flowButton').hidden = f.mode !== 'custom'; $('#flowButton').disabled = running; $('#flowButton').lastElementChild.textContent = T.editFlow;
   $('#text').placeholder = running ? T.queuePlaceholder : f.mode === 'parallel' ? T.parallelText : T.placeholder;
   $('#models').replaceChildren(...dockModels(f, team, running));
@@ -409,6 +425,7 @@ async function sendNow() {
   const f = form(), at = key(), text = $('#text').value, used = everyone(f).map(id => [id, pair(id, f.models[id], f.efforts[id])]), models = Object.fromEntries(used.map(([id, p]) => [id, p[0]])), efforts = Object.fromEntries(used.map(([id, p]) => [id, p[1]]));
   const body = { text, anonymous:f.mode==='discuss' && !!f.anonymous,early:f.mode==='discuss' && !!f.early,draft_only:draftFirst(f), workspace:!!f.workspace, mode: f.mode, members: everyone(f).filter(id => !writer(f).includes(id)), models, efforts, edit: f.edit, rounds: rounds(f), summary: several(f) ? f.summary : '', milestones: ['review','parallel'].includes(f.mode) && f.milestones,
     ...(f.mode === 'custom' ? { steps: f.steps.map(s => { const [model, effort] = pair(s.who, s.model, s.effort); return { who: s.who, task: s.task, previous:s.previous!==false, edit: !!s.edit, model, effort }; }) } : {}) };
+  if (f.browser && browsable(f)) body.browser = true;
   const items = basket().slice(), folder=f.folder.trim();
   if (at) Object.assign(body, { turn, base_edit: !!open.setup.edit });
   if (commentsHere().length) body.quotes=commentsHere();
@@ -419,6 +436,7 @@ async function sendNow() {
   }
   const path = at ? 'tasks/'+at+(queue ? '/queue' : '/reply') : 'tasks';
   const r = await dispatch(path, at ? body : {...body, folder});
+  f.browser = undefined; // Each message needs its own yes.
   delete baskets[at]; delete comments[at]; drawFiles(); drawComments();
   if (drafts[at] === undefined || drafts[at] === text) { delete drafts[at]; rememberDraft(at,""); } // Keep what was typed since.
   memory.set('access-' + (at || r.id), !f.allow === !f.edit ? '' : f.allow ? '1' : '0'); // The task itself keeps only what applied to this turn.
@@ -452,6 +470,7 @@ $('#text').oninput = e => { drafts[key()] = e.target.value; rememberDraft(key(),
 $('#text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); } }; // 229: Safari confirms a word of an input method
 $('#mode').onchange = e => setMode(e.target.value);
 $('#flowButton').onclick = act(() => editFlow());
+$('#browser').onclick = () => { const f = form(); f.browser = !f.browser; refresh(); };
 $('#folderButton').onclick = () => { const r = $('#folderRow'); r.hidden = !r.hidden; $('#folderButton').setAttribute('aria-expanded', String(!r.hidden)); if (!r.hidden) { $(open ? '#access' : '#folder').focus(); r.scrollIntoView?.({block:'end'}); } };
 $('#folder').oninput = e => { form().folder = e.target.value; refresh(); };
 $('#folder').onchange = () => { // Leave to change files was given for one folder.

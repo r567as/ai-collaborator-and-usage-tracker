@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import activity, integration, turns, check, codex_route, config, copies, files, models, notes, pace, preflight, runner
+from . import activity, browsing, integration, turns, check, codex_route, config, copies, files, models, notes, pace, preflight, runner
 
 MODES = {"solo": (1, 1), "review": (2, 2), "compare": (2, 6), "discuss": (2, 6), "parallel": (2, 4), "custom": (1, 10)}
 ALL = "*"  # Notes with this task id belong to every task.
@@ -158,11 +158,14 @@ class Engine:
         rounds, most = data.get("rounds", 5 if milestones else FIXES + 1 if mode == "review" else 1), MAX_ROUNDS if milestones else 10 if mode=="discuss" else FIXES + 1 if mode == "review" else 5
         if type(rounds) is not int or not 1 <= rounds <= most:
             raise Refused(400, f"rounds must be 1 to {most}")
-        for flag in ("anonymous","early","draft_only","workspace"):
+        for flag in ("anonymous","early","draft_only","workspace","browser"):
             if type(data.get(flag,False)) is not bool:
                 raise Refused(400,"Check the task settings")
         local = data.get("workspace",False) and not data.get("folder") and mode in ("solo","review")
-        return dict(anonymous=bool(mode=="discuss" and data.get("anonymous")), early=bool(mode=="discuss" and data.get("early")),
+        shared = data.get("browser", False) and mode in browsing.MODES and not (mode == "discuss" and data.get("anonymous"))
+        if shared and not browsing.ready():
+            raise Refused(409, "The shared browser is turned off")
+        return dict(dict(browser=True) if shared else {}, anonymous=bool(mode=="discuss" and data.get("anonymous")), early=bool(mode=="discuss" and data.get("early")),
                     draft_only=bool(mode=="review" and not milestones and data.get("draft_only")),workspace=local,mode=mode, members=names, models=chosen, efforts=levels, summary=summary, edit=edit, rounds=rounds,
                     milestones=milestones, steps=steps, folder=check_folder(data.get("folder"), edit and not local))
 
@@ -335,8 +338,9 @@ class Engine:
                 old = {k: v for k, v in old.items() if k != "rounds"}
             if old["mode"] == "review" and not old.get("milestones") and old.get("rounds", 0) > FIXES + 1:  # Saved before this limit existed
                 old = dict(old, rounds=FIXES + 1)
+            old = {k: v for k, v in old.items() if k != "browser"}  # The user turns it on for each message.
             dropped = old.get("dropped",[]) if old["mode"]==data.get("mode",old["mode"])=="compare" else []
-            setup = self.setup(dict(old, **{k: data[k] for k in ("mode", "members", "models", "efforts", "summary", "edit", "rounds", "milestones", "steps","anonymous","early","draft_only","workspace") if k in data}),dropped)
+            setup = self.setup(dict(old, **{k: data[k] for k in ("mode", "members", "models", "efforts", "summary", "edit", "rounds", "milestones", "steps","anonymous","early","draft_only","workspace","browser") if k in data}),dropped)
             if setup.get("anonymous"):
                 setup["anonymous_from"] = old.get("anonymous_from",1) if old.get("anonymous") else self.store.turn(key)+1
             if setup["folder"] != old["folder"]:

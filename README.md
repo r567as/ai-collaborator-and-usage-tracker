@@ -120,6 +120,7 @@ Sending the whole conversation again would use more of your plan after every ans
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
 - **Errors and repeats:** in step-by-step work, a step that fails is tried again up to three times. If an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
 - **Notifications:** turn on pop-ups on your computer under **Settings**. For your phone, your assistant can connect Slack, Discord, Telegram, WeChat Work and others. Both have their own settings: which events they tell you about, and whether they show the task's title. [What is easy and what isn't](docs/NOTIFICATIONS.md)
+- **Shared browser:** for sites that need a sign-in, you can turn on a separate browser under **Settings** and sign in there. An assistant gets it for one message at a time, and only with your yes. On those sites it can act as you, so [read this first](docs/BROWSER.md)
 
 #### Files and follow-ups
 
@@ -244,6 +245,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 - **出错重试**：逐步验收时，某一步出错会自动重试，最多三次。
 - **重复时暂停**：成员连续十次做同一件事、结果也一样，这一步就会暂停，由你决定继续、换人还是停下。
 - **通知**：在**连接与设置**里可以打开电脑弹窗。想在手机上收到，你的 AI 可以接 Slack、Discord、Telegram、企业微信、飞书、钉钉等。两种通知分开设置，各选要提醒的情况和是否显示任务标题。[哪些好接，哪些不好接](docs/NOTIFICATIONS.md)
+- **专用浏览器**：有些网站要登录才能看，可以在**连接与设置**里打开一个单独的浏览器，由你登录。成员每次只在你同意的那条消息里能用。它在这些网站上能以你的身份操作，[打开前先看说明](docs/BROWSER.md)
 
 #### 附件、成品和续聊
 
@@ -367,6 +369,7 @@ Python 3.10 이상과, 컴퓨터의 폴더에서 작업할 수 있는 AI가 하�
 - **오류가 나면:** 단계별 작업에서 실패한 단계는 최대 세 번 자동으로 다시 시도합니다.
 - **반복되면 일시 중지:** 멤버가 같은 일을 열 번 연속으로 하고 결과도 같으면 그 단계가 멈춥니다. 계속할지, 멤버를 바꿀지, 끝낼지 직접 정합니다.
 - **알림:** **연결 및 설정**에서 컴퓨터 팝업 알림을 켤 수 있습니다. 휴대폰으로 받으려면 사용 중인 AI가 Slack, Discord, Telegram 등을 연결할 수 있습니다. 두 알림은 따로 설정하며, 알릴 상황과 작업 제목 표시 여부를 각각 고릅니다. [쉬운 것과 어려운 것](docs/NOTIFICATIONS.md)
+- **전용 브라우저:** 로그인이 필요한 사이트는 **연결 및 설정**에서 별도의 브라우저를 켜고 직접 로그인해 두면 됩니다. 멤버는 허락받은 메시지에서만 쓸 수 있습니다. 해당 사이트에서 내 계정으로 작업할 수 있으니 [먼저 읽어 보세요](docs/BROWSER.md)
 
 #### 파일과 후속 작업
 
@@ -490,6 +493,7 @@ AIからAIへ、内容をコピーして回る必要はありません。
 - **エラーのとき：** 1ステップずつ進める作業では、失敗したステップを最大3回まで自動で再試行します。
 - **繰り返しの一時停止：** メンバーが同じことを10回続けて行い、結果も同じなら、その手順は止まります。続けるか、担当を替えるか、やめるかを選べます。
 - **通知：** **接続と設定**でパソコンのポップアップ通知をオンにできます。スマートフォンで受け取るには、お使いのAIが Slack、Discord、Telegram などを接続できます。2つの通知は別々に設定でき、知らせる場面とタスク名の表示をそれぞれ選べます。[簡単なものと難しいもの](docs/NOTIFICATIONS.md)
+- **専用ブラウザ：** ログインが必要なサイトには、**接続と設定**で専用のブラウザをオンにして、自分でログインしておけます。メンバーが使えるのは、許可したメッセージの間だけです。そのサイトではあなたとして操作できるため、[先に説明を読んでください](docs/BROWSER.md)
 
 #### ファイルと作業の再開
 

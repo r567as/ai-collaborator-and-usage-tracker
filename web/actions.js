@@ -181,7 +181,7 @@ function metrics(m) {
   const seconds = (m.ended || Date.now()/1000) - m.started - (stats.waited || 0);
   return el('small', { 'data-clock': m.status === 'running' ? m.id : null },
     dotted([elapsed(seconds), m.status !== 'running' && tokenText([tokens]),
-     a && T[a.state], a?.state==='tool' && a.tool, a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone]));
+     a && T[a.state], a?.state==='tool' && say(a.tool), a?.idle && T.stuck, a?.loop && T.loop, m.info?.early && T.earlyDone]));
 }
 function turnStats(t,rows) {
   const first = rows[0], end = rows.some(m=>!m.ended) ? Date.now()/1000 : Math.max(...rows.map(m=>m.ended));
@@ -198,18 +198,18 @@ function questions(t) {
     el('p',{class:'small'},T.manyAskNote),el('div',{class:'beside'},all.map(q=>questionBox(t,q,false))))];
 }
 // What an assistant asked and what the user said stays in the conversation as one line that opens.
-const answerOf = q => !q.reply ? T.notAnswered : wantsLeave(q) ? (q.body[0].granted?T.leaveGiven:T.leaveKept) : q.reply.join(T.comma);
+const answerOf = q => !q.reply ? T.notAnswered : asksBrowser(q) ? (q.body[0].allowed?T.leaveGiven:T.browserKept) : wantsLeave(q) ? (q.body[0].granted?T.leaveGiven:T.leaveKept) : q.reply.join(T.comma);
 function askedLine(q) {
-  const leave=wantsLeave(q), more=el('span',{class:'askedMore'},unfolded.has(q.id)?T.fold:T.unfold);
+  const leave=wantsLeave(q)||asksBrowser(q), more=el('span',{class:'askedMore'},unfolded.has(q.id)?T.fold:T.unfold);
   const parts=q.body.map((f,i)=>{
     const said=leave?[answerOf(q),q.body[0].note].filter(Boolean).join(' · '):q.reply?.[i], picked=f.options.includes(said);
     return el('div',{class:'askedItem'},el('p',{},f.question),f.options.map(v=>el('div',{class:'option'+(v===said?' on':'')},v===said?'✓ ':'',v)),
       !picked && el('div',{class:'option on'},said?(leave?'':T.youSaid)+said:T.notAnswered));
   });
   return el('details',{class:'asked',open:unfolded.has(q.id),ontoggle:e=>{const on=e.target.open;unfolded[on?'add':'delete'](q.id);more.textContent=on?T.fold:T.unfold;}},
-    el('summary',{},el('span',{class:'askedText'},(leave?T.leaveAsked:T.askedYou)+q.body[0].question),el('span',{class:'askedReply'},answerOf(q)),more),...parts);
+    el('summary',{},el('span',{class:'askedText'},(asksBrowser(q)?T.browserAsked:leave?T.leaveAsked:T.askedYou)+q.body[0].question),el('span',{class:'askedReply'},answerOf(q)),more),...parts);
 }
-const wantsLeave = q => q.body[0]?.permission==='edit';
+const wantsLeave = q => q.body[0]?.permission==='edit', asksBrowser = q => q.body[0]?.asks==='browser';
 // What the button allows (scope in core/turns.py). task and team stay for the conversation. The others count for one assistant and one message.
 const LEAVE = { task:'leaveWhat', team:'leaveTeam', copy:'leaveCopy', check:'leaveCheck', once:'leaveOnce' };
 const leaveScope = (t,q) => q.body[0].scope || (t.setup.mode==='parallel'?'team':'task');
@@ -222,22 +222,22 @@ async function giveLeave(t,q,grant,words='') {
   const again=t.status!=='running' && t.grant && t.pending.length===1; // The work goes on after a pause, also for those who had leave before.
   if(again && !confirm([T.grantAgain,names(t.setup),t.setup.folder].filter(Boolean).join('\n'))) return false;
   await operation(t.id,'answer',{id:q.id,answers:[words],grant,confirm:!!again}); answering.delete(q.id);
-  if(grant && ['task','team'].includes(leaveScope(t,q))) showAccess(t,true);
+  if(grant && wantsLeave(q) && ['task','team'].includes(leaveScope(t,q))) showAccess(t,true);
   shown=''; await tick(); return true;
 }
-// An assistant asks for leave to change files. Only these buttons give it, never a typed answer.
+// An assistant asks for leave to change files, or for the shared browser. Only these buttons give it, never a typed answer.
 function leaveBox(t,q,alone=true) {
   const kept=answering.get(q.id)||[{pick:-1,text:''}];
   const box=el('textarea',{rows:1,maxlength:2000,'aria-label':T.leaveWords,placeholder:T.leaveWords,oninput:e=>{kept[0].text=e.target.value;answering.set(q.id,kept);}});
   box.value=kept[0].text;
-  const decide=grant=>()=>giveLeave(t,q,grant,box.value);
-  return el('div',{class:'card question'},el('b',{},T.leaveTitle(member(q.who).name)),el('p',{},q.body[0].question),
-    el('small',{},T[LEAVE[leaveScope(t,q)]](t.setup.folder||T.space)),box,
+  const decide=grant=>()=>giveLeave(t,q,grant,box.value), web=asksBrowser(q);
+  return el('div',{class:'card question'},el('b',{},(web?T.browserAsk:T.leaveTitle)(member(q.who).name)),el('p',{},q.body[0].question),
+    el('small',{},web?T.browserWhat:T[LEAVE[leaveScope(t,q)]](t.setup.folder||T.space)),box,
     el('div',{class:'row'},alone && t.status!=='stopped' && stopHere(t),
-      chipBtn(T.leaveNo,decide(false),'push'),chipBtn(T.allowEdit,decide(true),'primary')));
+      chipBtn(web?T.browserNo:T.leaveNo,decide(false),'push'),chipBtn(web?T.browserYes:T.allowEdit,decide(true),'primary')));
 }
 function questionBox(t,q,alone=true) {
-  if(wantsLeave(q)) return leaveBox(t,q,alone);
+  if(wantsLeave(q)||asksBrowser(q)) return leaveBox(t,q,alone);
   // One of the options or the user's own words. The last one touched counts, and the other stays on screen.
   const kept=answering.get(q.id)||q.body.map(()=>({pick:-1,text:''}));
   const value=i=>kept[i].pick>=0 ? q.body[i].options[kept[i].pick] : kept[i].text;
@@ -247,7 +247,8 @@ function questionBox(t,q,alone=true) {
     const choose=n=>{ kept[i].pick=n; kept[i].text=box.value; answering.set(q.id,kept); show(); };
     const show=()=>{ picks.forEach((p,n)=>{p.checked=n===kept[i].pick;}); box.classList.toggle('unused',kept[i].pick>=0); };
     box.value=kept[i].text; box.oninput=()=>choose(-1); show();
-    return {box,view:el(picks.length?'fieldset':'label',{},el(picks.length?'legend':'span',{},f.question),picks.map((p,n)=>el('label',{class:'check'},p,f.options[n])),box)};
+    return {box,view:el(picks.length?'fieldset':'label',{},el(picks.length?'legend':'span',{},f.question),f.login && el('div',{class:'signIn'},chipBtn(T.browserLogin(f.login),()=>api('browser/login',{task:t.id,id:q.id,index:i})),el('small',{},T.browserLoginNote)),
+      picks.map((p,n)=>el('label',{class:'check'},p,f.options[n])),box)};
   });
   return el('div',{class:'card question'},el('b',{},member(q.who).name+' · '+T.waiting),
     fields.map(f=>f.view),el('small',{},T.noGrant),

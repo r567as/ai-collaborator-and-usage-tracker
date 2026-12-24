@@ -7,7 +7,7 @@ import queue
 import re
 import time
 
-from . import config, models, runner
+from . import browsing, config, models, runner
 
 WAIT = 600  # Seconds the hub waits for an answer before it pauses the task
 SHOWN = 12000  # Characters of the text in progress that the page gets. The whole answer replaces it at the end.
@@ -24,8 +24,9 @@ class Stuck(Paused):
     """An assistant did the same thing again and again."""
 
 
-def questions(text, token, permission=False):
-    """The questions at the end of an answer. permission: whether this step may ask for leave to change files."""
+def questions(text, token, permission=False, browser=False):
+    """The questions at the end of an answer. permission: whether this step may ask for leave to change files.
+    browser: None if it may ask for the shared browser, True if it has it."""
     found = re.search(rf"(?:^|\n)<ask-{token}>(.*?)</ask-{token}>\s*$", text, re.S)
     if not found:
         return None
@@ -46,6 +47,10 @@ def questions(text, token, permission=False):
             result.append(dict(question=label, options=options))
             if permission and q.get("permission") == "edit":
                 return [dict(question=label, options=[], permission="edit")]  # Decided on its own, with the hub's own buttons.
+            if browser is None and q.get("asks") == "browser":
+                return [dict(question=label, options=[], asks="browser")]
+            if browser and (address := browsing.login_url(q.get("login_url"))):
+                result[-1]["login_url"] = address
         return result
     except (KeyError, ValueError, TypeError, RecursionError):
         return None
@@ -87,7 +92,7 @@ def visible(text, code, writing=False):
     if writing:
         text = re.sub(r"(?<![!-~])[!-~]+$", "", text)
     if code:
-        text = re.split(rf"<(?:handoff|facts|ask|more|end)-{code}\b", text)[0]
+        text = re.split(rf"<(?:handoff|facts|ask|more|end|shot)-{code}\b", text)[0]
     return config.redact(text).strip()
 
 

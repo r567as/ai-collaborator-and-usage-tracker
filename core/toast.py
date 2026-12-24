@@ -184,30 +184,43 @@ def show(row, clicked):
     forget()
 
 
-def bring_forward(profile):
-    """The window of the browser that uses this profile. Such a browser has one hidden window named after the folder.
-    True if there is a window. Windows may refuse to put it in front. Then the page follows the click when the user turns to it,
-    which is better than a second window."""
-    user = ctypes.WinDLL("user32")
+def windows_of(user, profile):
+    """The visible windows of the browser that uses this profile. Such a browser has one hidden window named after the folder."""
     user.FindWindowExW.restype, user.FindWindowExW.argtypes = P, [P, P, ctypes.c_wchar_p, ctypes.c_wchar_p]
     for name in ("GetWindowThreadProcessId", "IsWindowVisible", "GetWindowTextLengthW", "IsIconic", "ShowWindow", "SetForegroundWindow"):
         getattr(user, name).argtypes = [P, *{"GetWindowThreadProcessId": [P], "ShowWindow": [ctypes.c_int]}.get(name, [])]
     hidden = user.FindWindowExW(P(-3), None, "Chrome_MessageWindow", profile)
     if not hidden:
-        return False
+        return
     owner, found, window = ctypes.c_uint32(), ctypes.c_uint32(), None
     user.GetWindowThreadProcessId(hidden, ctypes.byref(owner))
     while window := user.FindWindowExW(None, window, "Chrome_WidgetWin_1", None):
         user.GetWindowThreadProcessId(window, ctypes.byref(found))
         if found.value == owner.value and user.IsWindowVisible(window) and user.GetWindowTextLengthW(window):  # Menus and tips have no title.
-            if user.IsIconic(window):
-                user.ShowWindow(window, 9)  # SW_RESTORE
-            if not user.SetForegroundWindow(window):
-                user.ShowWindow(window, 6)  # SW_MINIMIZE. Windows usually allows a window to come back from there.
-                user.ShowWindow(window, 9)
-                user.SetForegroundWindow(window)
-            return True
+            yield window
+
+
+def bring_forward(profile):
+    """True if there is a window. Windows may refuse to put it in front. Then the page follows the click when the user turns to it,
+    which is better than a second window."""
+    user = ctypes.WinDLL("user32")
+    for window in windows_of(user, profile):
+        if user.IsIconic(window):
+            user.ShowWindow(window, 9)  # SW_RESTORE
+        if not user.SetForegroundWindow(window):
+            user.ShowWindow(window, 6)  # SW_MINIMIZE. Windows usually allows a window to come back from there.
+            user.ShowWindow(window, 9)
+            user.SetForegroundWindow(window)
+        return True
     return False
+
+
+def close_windows(profile):
+    """Close them as their own button does. The browser may still ask the user about unsaved input."""
+    user = ctypes.WinDLL("user32")
+    user.PostMessageW.argtypes = [P, ctypes.c_uint, P, P]
+    for window in list(windows_of(user, profile)):
+        user.PostMessageW(window, 0x10, None, None)  # WM_CLOSE
 
 
 def register():

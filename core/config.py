@@ -29,7 +29,7 @@ CLI_FIELDS = {"command", "access", "model_args", "output", "answer_path", "env",
 API_FIELDS = {"style", "base_url", "key_env", "max_tokens"}
 COMMON = {"id", "name", "kind", "models", "timeout", "quota", "color", "enabled", "notes", "efforts"}
 EVENTS = ("done", "needs_you", "failed", "quota_low")  # What a notice can be about
-SETTINGS = {"port": 8765, "quota_auto": True, "quota_minutes": 10, "quota_low": 20, "quota_basis": 0, "history_chars": 40000, "language": "auto",
+SETTINGS = {"port": 8765, "browser": False, "quota_auto": True, "quota_minutes": 10, "quota_low": 20, "quota_basis": 0, "history_chars": 40000, "language": "auto",
             "popup": False, "popup_events": list(EVENTS), "popup_title": False}
 
 
@@ -320,7 +320,7 @@ def settings(data=None):
     for name, (low, high) in limits.items():
         if type(row[name]) is not int or not low <= row[name] <= high:
             raise ConfigError(f"settings.json: {name} must be {low} to {high}")
-    for name in ("quota_auto", "popup", "popup_title"):
+    for name in ("browser", "quota_auto", "popup", "popup_title"):
         if type(row[name]) is not bool:
             raise ConfigError(f"settings.json: {name} must be true or false")
     if not isinstance(row["popup_events"], list) or any(x not in EVENTS for x in row["popup_events"]):

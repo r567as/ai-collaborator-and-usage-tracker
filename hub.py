@@ -14,6 +14,7 @@ python hub.py notify-test <name> send a test notice
 python hub.py ask <id> "task"    give a task to an assistant through the running hub. Use - to read a private or long task from standard input
 python hub.py memory             show the memory that goes with every task. Add "text" to replace it, or - to read the text from standard input
 python hub.py popup on           turn on pop-ups on this computer. off turns them off, test shows one
+python hub.py browser            see whether the shared browser can be used. on and off turn it on and off, open lets the user sign in
 python hub.py stop               close the running hub
 """
 import argparse
@@ -32,7 +33,7 @@ import webbrowser
 if sys.version_info < (3, 10):
     sys.exit("AI Collaborator needs Python 3.10 or newer")
 
-from core import access, check, codex_route, config, lock, models, notify, popup, quota, runner, window, words
+from core import access, browsing, check, codex_route, config, lock, models, notify, popup, quota, runner, window, words
 
 KNOWN = {"claude": "Claude Code", "codex": "Codex CLI", "agy": "Antigravity CLI", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI",
          "opencode": "OpenCode", "aider": "Aider", "goose": "Goose", "ollama": "Ollama (local models)", "lms": "LM Studio (local models)"}
@@ -163,6 +164,24 @@ def memory(args):
     show(dict(sent_with_every_task=value["on"], text=value["text"], limit=notes.LIMITS["memory"]))
 
 
+def shared_browser(args):
+    if args.do_what:
+        if os.environ.get("AI_HUB_TASK"):
+            sys.exit("Only the user decides about the shared browser")
+        from core import engine
+        try:
+            call("/api/browser", dict(action=args.do_what)) if access.find() else browsing.change(dict(action=args.do_what))
+        except (engine.Refused, runner.RunError) as exc:
+            sys.exit(str(exc))
+    node = config.program("node")
+    try:
+        found = subprocess.run([node, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15).stdout.strip() if node else ""
+    except (OSError, subprocess.SubprocessError):
+        found = ""
+    show(dict(on=config.settings()["browser"], missing=browsing.missing(), node=found or "not found", needs_node="20 or newer",
+              install=f'npm install --prefix "{browsing.profile().parent}" --ignore-scripts --no-audit --no-fund @playwright/mcp@{browsing.VERSION}'))
+
+
 def show_page(address, ticket):
     """True if the hub has its own window, False if it opened in the normal browser."""
     page = access.doorway(f"{address}/#open={ticket}")
@@ -238,7 +257,7 @@ def main():
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="do")
-    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "popup", "notify-test", "ask", "memory", "stop"):
+    for name in ("start", "doctor", "options", "key", "status", "check", "models", "quota", "popup", "browser", "notify-test", "ask", "memory", "stop"):
         p = sub.add_parser(name)
         if name == "start":
             p.add_argument("--port", type=int)
@@ -260,6 +279,8 @@ def main():
             p.add_argument("name")
         elif name == "popup":
             p.add_argument("do_what", choices=("on", "off", "test"), help="pop-ups on this computer. The kinds of notices are on the page")
+        elif name == "browser":
+            p.add_argument("do_what", nargs="?", choices=("on", "off", "open"), help="the user decides about it, and signs in without help")
         elif name == "memory":
             p.add_argument("text", nargs="?", help="the new text, or - to read it from standard input. It replaces the old one, which stays on the page as an older version")
         elif name == "ask":
@@ -301,6 +322,8 @@ def main():
         except config.ConfigError as exc:
             error = str(exc)
         return sys.exit(error) if error else print("Sent. Ask the user whether they saw it. If not, see \"If a pop-up doesn't appear\" in AGENTS.md" if args.do_what == "test" else f"Pop-ups are {args.do_what}")
+    if args.do == "browser":
+        return shared_browser(args)
     if args.do == "notify-test":
         try:
             row = notify.one(args.name)

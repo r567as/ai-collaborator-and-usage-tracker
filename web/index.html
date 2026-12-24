@@ -47,14 +47,14 @@
       <div class="composerOptions">
         <div id="recipients"></div>
         <div id="options" hidden></div>
-        <div id="folderRow" hidden><div class="tools"><label for="folder" data-t="folder"></label><button type="button" id="browse" data-t="browse"></button><button id="defaultHere" type="button" data-t="setDefault"></button><button type="button" id="forgetFolder" data-t="clearDefault"></button><select id="access"></select></div><input id="folder" type="text" spellcheck="false"></div>
+        <div id="folderRow" hidden><div class="tools"><label for="folder" data-t="folder"></label><button type="button" id="browse" data-t="browse"></button><button id="defaultHere" type="button" data-t="setDefault"></button><button type="button" id="forgetFolder" data-t="clearDefault"></button><select id="access"></select><button type="button" id="browser" hidden></button></div><input id="folder" type="text" spellcheck="false"></div>
         <div id="mentions"></div><div id="comments"></div><div id="uploads" hidden></div><input type="file" id="filePicker" multiple hidden>
       </div>
       <textarea id="text" rows="2" maxlength="50000"></textarea>
       <div class="actions">
         <select id="mode"></select>
         <button id="attach" type="button"></button>
-        <button id="folderButton" type="button" aria-controls="folderRow"><i data-i="folder"></i><span></span></button>
+        <button id="folderButton" type="button" aria-controls="folderRow"><i data-i="folder"></i><i data-i="globe" id="browserSign" hidden></i><span></span></button>
         <button id="flowButton" type="button" hidden><i data-i="sliders"></i><span></span></button>
         <div id="go"><div id="models"></div><span id="count"></span><button id="stopTurn" type="button" class="icon framed" hidden></button><button id="send" class="send" type="button"></button></div>
       </div>

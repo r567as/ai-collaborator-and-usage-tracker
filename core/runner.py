@@ -165,6 +165,8 @@ def arguments(member, prompt, folder, access, model, effort=""):
         args = web_access.command(tool, args, access)
         if tool == "claude" and member.get("_attachment_dir") and ("-p" in args or "--print" in args):
             args[1:1] = ["--add-dir", member["_attachment_dir"]]
+        if member.get("_shared_browser"):
+            args = browsing.connect(member, args, member["_shared_browser"])
     exe = config.program(args[0])
     if not exe:
         raise NotReady(f"{member['name']}: the program {args[0]} was not found")
@@ -391,4 +393,4 @@ def run(member, prompt, folder, access="read", model="", stop=None, timeout=None
     return run_cli(member, prompt, folder, access, model, stop, timeout, effort)
 
 
-from . import live, models, pace  # noqa: E402  They use execute() and RunError from this file.
+from . import browsing, live, models, pace  # noqa: E402  They use execute() and RunError from this file.

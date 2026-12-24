@@ -16,6 +16,7 @@ If `python` isn't found, try `python3` or `py`. The hub needs Python 3.10 or new
 | To give the hub a task through you | [Giving tasks](#giving-tasks) |
 | A connection repaired | [If something fails](#if-something-fails) |
 | To know what they can do on the page | [What the page offers](#what-the-page-offers) |
+| Assistants to use sites where the user is signed in | [Shared browser](docs/BROWSER.md) |
 | To know how safe it is | [SECURITY.md](SECURITY.md) |
 | A new feature or another look | [Changing the hub](#changing-the-hub) |
 
@@ -187,7 +188,7 @@ The user does all of this on the page. The English part of [README.md](README.md
 - **Models and usage:** the usual model of each assistant, how it did in the last 30 days, what is left, a forecast, and a separate history for each account.
 - **Settings:** connections, notifications, language, dark mode and time zone.
 
-Assistants can search the web, also in read-only tasks. See [web access](docs/CONNECT.md#web-access).
+Assistants can search the web, also in read-only tasks. See [web access](docs/CONNECT.md#web-access). For sites that need a sign-in there is a [shared browser](docs/BROWSER.md). It is off until the user turns it on.
 
 ## Changing the hub
 

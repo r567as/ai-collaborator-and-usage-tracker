@@ -9,6 +9,8 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 | `core/codex_route.py` | Builds and verifies optional per-invocation Codex settings for an API. The page retains the API identity and billing warning. Only a verified, selected route receives the local tools |
 | `core/runner.py` | Runs one program or API call |
 | `core/web_access.py` | Enables native web tools for tasks and reads source URLs from API replies |
+| `core/browsing.py` | The [shared browser](BROWSER.md): who may use it, one at a time, its window and the options for each program |
+| `core/browser_server.py` | Runs as a program of its own between the assistant and Playwright MCP, and passes on only allowed tools and addresses |
 | `core/check.py` | The test that unlocks an assistant |
 | `core/engine.py` | The ways of working and the prompts |
 | `core/turns.py`, `core/activity.py` | Per-step history, questions, recovery, program events and reported usage |
@@ -90,9 +92,13 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `POST /api/notify/set` | The user's choices for the chat app `name`: `on`, `title` and single events, such as `{"events": {"done": false}}` |
 | `POST /api/looking` | The page says whether it is in front (`now`), with its own `page` id and a rising number `n`. `went` confirms the `goto` from `/api/state`, which a click on a pop-up sets |
 | `POST /api/popup`, `/api/popup/test` | The same choices for pop-ups on this computer, without a name. The test shows a real one |
+| `POST /api/browser` | `action` is `on`, `off`, `open` or `clear`. `browser` in `/api/state` says whether it is on and what is `missing` |
+| `POST /api/browser/login` | Opens the page named in an open question, given as `task`, `id` and `index` |
 | `POST /api/shutdown` | Closes the hub |
 
 For creation, reply, queue, act, resume, answer and rework, reuse one `request_id` for retries of the same request. Choose 12–80 letters, digits, underscores or hyphens. A changed request with that id returns 409. Use a new id for each new intent.
+
+`"browser": true` in a task or reply gives the shared browser for that message only. An answer to a question with `asks` needs `grant`, as `true` or `false`.
 
 A task or reply can include up to six upload ids in `attachments`. A reply can also include up to eight `quotes`, each with an original message `id`, selected `text` and optional `note`. The page exports the displayed history as Markdown locally.
 

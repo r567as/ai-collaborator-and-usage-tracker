@@ -392,3 +392,4 @@ button.mood.danger,.card button.mood.danger:not(.primary){min-height:0;height:au
 .readState:not(details):before,.readState summary:before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--brand)}.readState.part summary{color:var(--warn);font-size:12px}.readState.part summary:before{background:var(--warn)}.readState.none summary{color:var(--bad);font-size:12px}.readState.none summary:before{background:var(--bad)}
 .readState[open]{padding:8px 0}.readState div{width:240px;max-height:none;white-space:normal;color:var(--muted);line-height:1.6}
 @media(max-width:700px){.plotHead{align-items:stretch}.plotTip{max-width:230px}}
+#browser[aria-pressed=true]{color:var(--brand);background:var(--soft);font-weight:600}#browserSign[hidden]{display:none}.signIn{display:grid;gap:4px;justify-items:start;margin:4px 0 8px}.signIn .chip{overflow-wrap:anywhere;white-space:normal;text-align:left}
