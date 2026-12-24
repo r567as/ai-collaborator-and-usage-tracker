@@ -63,7 +63,7 @@ main>header{border-bottom:1px solid var(--line);padding:0 var(--pad);gap:6px;pos
 .lead{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 0;margin-right:10px}#back{flex:none;gap:5px;padding:6px 12px 6px 8px;background:var(--soft);color:var(--brand);font-size:13px;font-weight:600;white-space:nowrap}#back:hover{background:var(--soft-2)}#back svg{width:16px;height:16px;transform:rotate(180deg)}
 #title{font-size:15px;font-weight:600;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .slide{position:absolute;left:0;top:0;z-index:-1;border-radius:9px;background:var(--raised);box-shadow:var(--lift)}.slide.ready{transition:transform var(--slow) var(--spring),width var(--slow) var(--spring),height var(--slow)}
-.framed{border:1px solid var(--line)}#lang{height:33px;min-width:38px;padding:0 8px;justify-content:center;color:var(--brand);font-size:12px;font-weight:600;flex-shrink:0}
+.framed{border:1px solid var(--line)}#lang{width:33px;height:33px;padding:0;justify-content:center;color:var(--brand);font-size:12px;font-weight:600;flex-shrink:0}
 #bell.on{background:var(--soft);color:var(--brand);border-color:var(--soft-2)}
 #expand,#shade,.collapsed aside{display:none}.collapsed #expand{display:inline-grid}
 
