@@ -100,14 +100,16 @@ def fits(gap, every):
 
 
 def reset_between(old, new):
-    """The moment of a known reset between two readings, "early" if the value rose without one, or None.
-    If the user called the change a fluctuation, it is none."""
-    due = stamp(old["resets_at"])
+    """The moment of a known reset between two readings, "early" if the limit seems to have begun again without one, or None.
+    Some providers report values that go up a little and down again. That is no reset, and neither is what the user called a fluctuation."""
+    due, now_due = stamp(old["resets_at"]), stamp(new["resets_at"])
     if due and old["at"] < due <= new["at"]:
         return due
     if due and new["at"] < due <= new["at"] + accounts.SOON and new["value"] > old["value"] + 1:
         return new["at"]  # The clocks of the provider and this computer can differ a little.
-    return "early" if new["value"] > old["value"] + 1 and not new.get("normal") else None
+    rise = new["value"] - old["value"]
+    moved = not (due and now_due) or abs(now_due - due) >= accounts.MOVED
+    return "early" if rise > 1 and (new["value"] >= 100 or rise >= 10 and moved) and not new.get("normal") else None
 
 
 def unit_of(row):

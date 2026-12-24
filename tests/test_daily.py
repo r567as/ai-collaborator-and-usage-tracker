@@ -2079,6 +2079,21 @@ print('never gets here')
         self.assertEqual((used["used"],[e["reason"] for e in view["events"] if e["reason"] in ("reset","suspected")]),(5,["reset"]))
         self.assertEqual(config.SETTINGS["quota_minutes"],10)
 
+    def test_a_small_rise_is_not_a_possible_reset(self):
+        from core import quota
+        def found(before,after,due="2026-12-27T20:33:00+00:00",then="2026-12-27T20:33:00+00:00"):
+            row=lambda at,value,reset: dict(at=at,value=value,resets_at=reset,kind="percent")  # noqa: E731
+            return quota.reset_between(row(1000,before,due),row(2800,after,then))
+        later="2026-12-30T20:33:00+00:00"
+        for before,after,due,then in ((26.6,28.1,later,later),(48.4,52.1,later,later),(98,99.7,later,later),(60,96,later,later),(60,64,None,None),(90,95,"2026-12-27T20:33:00+00:00",later)):
+            self.assertIsNone(found(before,after,due,then),(before,after))
+        self.assertEqual(found(4.8,100),"early")  # Full again, with the same reset time
+        self.assertEqual(found(49.2,99.1,then=later),"early")  # Used again before the next reading
+        self.assertEqual(found(20,97,None,None),"early")
+        # Such a rise doesn't make the use in this period look incomplete.
+        rows=[dict(at=at,value=value,resets_at=later,kind="percent") for at,value in ((1000,50),(2800,52),(4600,49))]
+        self.assertEqual(quota.spent(rows,0,9000),dict(used=3,added=0,partial=False))
+
     def test_a_balance_only_counts_the_difference(self):
         from core import quota
         self.now, money = time.time(), lambda value: dict(name="Credit",kind="amount",value=value,unit="USD")

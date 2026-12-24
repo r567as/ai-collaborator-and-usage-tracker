@@ -546,7 +546,7 @@ function overview(data,charts) {
       el('div',{class:'legendRow'},series.map(s=>el('button',{type:'button',class:'legendItem','aria-pressed':String(!hiddenLines.has(s.id)),onclick:()=>{if(!hiddenLines.delete(s.id))hiddenLines.add(s.id);draw();}},swatch(s),s.label))),
       wrap,
       events.length>0&&el('div',{class:'marks'},[...new Set(events.map(e=>e.reason))].map(reason=>chipBtn(T[reason+'Mark']+' × '+events.filter(e=>e.reason===reason).length,()=>{
-        const matches=events.filter(e=>e.reason===reason);openSheet(T[reason+'Mark'],matches.map(e=>chipBtn((e.member?member(e.member).name+' · ':'')+when(e.at),()=>{closeSheet();showReading(e.at);})));
+        const matches=events.filter(e=>e.reason===reason);openSheet(T[reason+'Mark'],el('div',{class:'listing'},matches.map(e=>chipBtn((e.member?member(e.member).name+' · ':'')+when(e.at),()=>{closeSheet();showReading(e.at);}))));
       }))),
       plan&&!dailyOverview&&el('small',{},T.gapNote));
   }
