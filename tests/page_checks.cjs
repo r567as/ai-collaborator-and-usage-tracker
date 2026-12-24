@@ -142,7 +142,7 @@ async function usageQuestions() {
   const { run, calls, transport } = page(); const settle = async () => { for (let i = 0; i < 12; i++) await null; };
   const sent = u => calls.filter(c => c.url === u), title = () => run("document.querySelector('#sheetTitle').textContent");
   transport.reply = async url => url === '/api/quota/prompt' ? { member: 'a', at: 5 } : {};
-  run("var opened=false,typing=null;const find=document.querySelector;document.querySelector=q=>q==='dialog[open]'?(opened?{}:null):find(q);Object.defineProperty(document,'activeElement',{get:()=>typing});var closing=[];sheet.addEventListener=(n,f)=>closing.push(f);sheet.showModal=()=>{opened=sheet.open=true};sheet.close=()=>{opened=sheet.open=false;for(const f of closing.splice(0))f()}");
+  run("var opened=false,typing=null;const find=document.querySelector;document.querySelector=q=>q==='dialog[open]'?(opened?{}:null):find(q);Object.defineProperty(document,'activeElement',{get:()=>typing});var closing=[];sheet.addEventListener=(n,f)=>closing.push(f);sheet.removeEventListener=(n,f)=>{closing=closing.filter(x=>x!==f)};document.hasFocus=()=>true;sheet.showModal=()=>{opened=sheet.open=true};sheet.close=()=>{opened=sheet.open=false;for(const f of closing.splice(0))f()}");
   run("sheet.open=false;var why=[{kind:'jump',name:'7 days',before:20,after:90,due:9e8,reset:9e8}];state.changes={active:{},known:{},ask:true,pending:{a:{at:5,rows:[],why,count:1,more:0}}};state.news={b:{added:['new-model'],gone:[],efforts:[]}}");
   run("typing={tagName:'TEXTAREA',id:'text',value:'my draft'}"); await run('askUsage()');
   check('No question while the user is writing', !run('opened') && !sent('/api/quota/prompt').length, calls);
@@ -152,7 +152,9 @@ async function usageQuestions() {
   run('closeSheet();state.changes.ask=false;modelNews()');
   check('It comes once the question is closed', title() === run('T.newsTitle'), title());
   run("state.changes.pending.b={at:7,rows:[],why,count:1,more:0};state.changes.ask=true"); await run('askUsage()');
-  check('A question waits for the news and is not used up', title() === run('T.newsTitle') && sent('/api/quota/prompt').length === 1, sent('/api/quota/prompt'));
+  const claims = () => sent('/api/quota/prompt').filter(c => !c.body?.member), marked = () => sent('/api/quota/prompt').filter(c => c.body?.member);
+  check('A question waits for the news and is not used up', title() === run('T.newsTitle') && claims().length === 1, claims());
+  check('A question left for later is marked as seen', marked().length === 1 && marked()[0].body.at === 5, marked());
   transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
   run('closeSheet()'); await settle(); await run('askUsage()');
   check('Then it comes too', sent('/api/models/seen').length === 1 && title().startsWith('B'), title());
@@ -174,11 +176,31 @@ async function usageQuestions() {
   check('An answer that is refused leaves the window open', run('opened'), run('link.length'));
   transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 7 } : {};
   run('delete state.changes.pending.b;state.changes.ask=false'); await run('askUsage()');
-  run("state.changes.pending.a.at=9;state.changes.ask=true;claimed=null"); const asks = sent('/api/quota/prompt').length;
+  run("state.changes.pending.a.at=9;state.changes.ask=true;claimed=null"); const asks = claims().length;
   await Promise.all([run('askUsage()'), run('askUsage()'), run('askUsage()')]);
-  check('Several looks at once use up one question', sent('/api/quota/prompt').length === asks + 1, sent('/api/quota/prompt').length - asks);
+  check('Several looks at once use up one question', claims().length === asks + 1, claims().length - asks);
   run('closeSheet();delete state.changes.pending.a;state.changes.ask=false'); await run('askUsage()');
   check('It closes once it has been answered in another window', !run('opened'), title());
+  // Several windows, and answers that come late
+  run("document.hasFocus=()=>false;state.changes.pending.a={at:11,rows:[],why,count:1,more:0};state.changes.ask=true"); const before = claims().length; await run('askUsage()');
+  check('A window that is not in front leaves the question to the others', claims().length === before && !run('opened'), claims().length);
+  run('document.hasFocus=()=>true'); transport.reply = async url => url === '/api/quota/prompt' ? { member: 'b', at: 12, changes: { active: {}, known: {}, ask: false, pending: { b: { at: 12, rows: [], why: run('why'), count: 1, more: 0 } } } } : {};
+  await run('askUsage()');
+  check('A question the page did not know yet is shown at once', run('opened') && title().startsWith('B'), title());
+  run("openSheet('Performance','report')"); const news = sent('/api/models/seen').length; run('closeSheet()'); await run('askUsage()');
+  check('A question that another window replaced comes back', title().startsWith('B') && run('opened'), title());
+  run("usageAsk.writing=()=>'work';state.changes.pending={}"); await run('askUsage()');
+  check('A label that is being written stays', run('opened'), title()); run('closeSheet()');
+  let answer; run("state.changes.pending.b={at:13,rows:[],why,count:1,more:0};usageQuestion('b',state.changes);link=[];each(document.querySelector('#sheetBody'))");
+  transport.reply = url => url === '/api/quota/account' ? new Promise(done => { answer = done; }) : Promise.resolve({});
+  const late = run("link[0].onclick({currentTarget:link[0]})"); await settle(); run("closeSheet();newsAt=null;state.news={b:{added:['x'],gone:[],efforts:[]}};modelNews()"); answer({}); await settle();
+  check('A late answer does not close the news', run('opened') && title() === run('T.newsTitle') && sent('/api/models/seen').length === news, title());
+  run('closeSheet()'); check('The news says what was shown', sent('/api/models/seen').at(-1).body.news.b.added[0] === 'x', sent('/api/models/seen').at(-1));
+  run("usageQuestion('b',{active:{},known:{},pending:{b:{at:14,rows:[],count:1,more:0,why:[{kind:'drop',name:'Credit',unit:'USD',before:50,after:5}]}}})");
+  const lost = run("document.querySelector('#sheetBody').textContent");
+  check('Money that is gone is not called a top-up', lost.includes('expired') && !lost.includes('topped up') && !lost.includes('reset card'), lost);
+  run("T=TEXT.zh"); check('Names that read the same are shown as they are', run("changeLines({rows:[],why:[{kind:'limits',before:['5 hours'],after:['5 hour']}]}).textContent").includes('5 hours → 5 hour'), run("changeLines({rows:[],why:[{kind:'limits',before:['5 hours'],after:['5 hour']}]}).textContent")); run('T=TEXT.en');
+  check('Values in an earlier unit are not on the cards', run("quotaGroups({rows:[{name:'Credit',kind:'amount',value:5},{name:'Credit (USD)',kind:'amount',value:9,old:true}]})[0].rows.length") === 1, 0);
 }
 
 async function controls() {

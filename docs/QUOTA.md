@@ -42,7 +42,7 @@ Not acceptable: opening login files, copying tokens or cookies, scraping a web p
 ```
 
 - Use `windows` for limits that reset and `balances` for money or credits. One of them is enough.
-- `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. The hub then notices when one appears or disappears.
+- `plan` and `complete` are optional. `plan` is the short name of the plan, so the hub can ask when it changes. `complete` says that these windows are all this account has. If it doesn't know the plan, the hub then asks when one appears or disappears.
 - End the name of a limit with its length, such as `5 hours`, `7 days`, `1 week` or `Gemini: 30 days`. The forecast and some of the questions about unusual changes need it.
 - `left_percent` is what is **left**, from 0 to 100. Many tools report what is used, so check.
 - `resets_at` and `as_of` are optional and need a time zone. Use `as_of` when the numbers are older than the call.
@@ -80,14 +80,14 @@ Disabling an assistant pauses its readings and keeps its history. When the usage
 | What changes | When it asks |
 | --- | --- |
 | A limit goes up too early | By 10 points or more, over a minute before the planned reset. A limit without a reset time counts when it begins again twice within one period |
-| A reset time moves | By 15 minutes or more together with the value, or by an hour or more and a tenth of the period without it. After a planned reset, when the new period ends too early to have begun then, or a long one is down to 70% within two hours |
-| A long limit falls quickly | By 30 points or more within two hours, for a limit of a day or longer |
+| A reset time moves | By 15 minutes if the value changes by 3 points or more, by an hour if it changes by 1 or 2, and otherwise by an hour and a tenth of the period. After a planned reset, when the new period ends too early to have begun then |
+| A long limit falls quickly | By 30 points within an hour, or 60 within two, for a limit of a week or longer. Also right after a planned reset |
 | The plan or the list of limits | The reader reports another plan, one name is replaced by a new one, a unit changes, or a limit comes or goes. The last one needs a reader that says `complete`, and only counts while the plan is unknown |
-| A balance | It goes up by a tenth or more, or loses three quarters within two hours. Changes below 1 don't count |
+| A balance | It goes up by a tenth or more, or loses three quarters within two hours. Gains below 1 and losses below 10 don't count |
 
-It doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock because the period hasn't begun. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.
+It doesn't ask when a limit begins again as planned, when a five hour limit is used up quickly, or when a reset time moves along with the clock, because the period hasn't begun or the limit is a rolling one. None of the signs proves that the account changed. Two accounts with the same plan, the same reset time and similar values look alike.
 
-The question opens by itself, once for each change and at most five times a day. It waits while you write or while another window is open, such as the news about models. If you close it, **To confirm** stays next to **Models and usage**, and you can answer there or on the tracking page. Until then the new readings aren't in the history. A second change gets a question of its own. The difference across a reset or a plan change doesn't count as use.
+The question opens by itself, once for each change and at most five times a day. It waits while you write, while another window is open, such as the news about models, and while the hub isn't in front. It doesn't open by itself for a disabled assistant. If you close it, **To confirm** stays next to **Models and usage**, and you can answer there or on the tracking page. Until then the new readings aren't in the history. A second change gets a question of its own. After each answer, the hub looks at the readings that are still on hold again, compared with the account and plan you named. The difference across a reset or a plan change doesn't count as use. If a unit changes, the values in the old one stay as a series of their own, such as `Credit (USD)`.
 
 For a different account, choose an existing label or a short new one. Leave out names, email addresses and credentials. Choosing a history in the chart only changes the view and CSV export. Sign in to the provider's program yourself to change the actual account.
 

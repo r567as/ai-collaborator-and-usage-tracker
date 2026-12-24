@@ -739,7 +739,7 @@ async function draw(force) {
     const { messages, queue, notes, title, pinned, updated, ...rest } = next; // The last five have places of their own.
     sign = here + JSON.stringify([rest, messages.map(m => [m.id, m.status, m.role, m.who, m.text?.length, m.error, m.info])]);
   }
-  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
+  else sign = at === 'usage' ? 'usage'.padEnd(12) + JSON.stringify([state.usage, state.changes?.pending, state.members.map(m => [m.name, m.choice, m.connected, m.route, m.disabled, state.checking])]) : at === 'track' ? 'track'.padEnd(12) + trackSign() : at ? 'c' + JSON.stringify([state.members, state.problems, state.channels.map(({ last, ...c }) => c), state.popup]) : 'new' + ready().map(m => m.id);
   if (hold) { await hold; if (mine !== drawing) return; }
   if (next && forms[here]) {
     const f = forms[here];
@@ -760,6 +760,7 @@ async function draw(force) {
     else node = at === 'usage' ? await usage() : at === 'track' ? await track() : at ? connections() : welcome();
     if (hold) await hold;
     if (mine !== drawing) return;
+    if (!force && shown.slice(0, 12) === sign.slice(0, 12) && busyHere()) return; // Someone began to write while it was loading. The next look draws it.
     const old = shown; shown = sign; view.replaceChildren(node); redrawn = true;
     if (old.slice(0, 12) !== sign.slice(0, 12)) {
       const lastTurn = next?.messages.at(-1)?.turn;
@@ -795,12 +796,12 @@ function modelNews() {
   const news = Object.entries(state.news || {}); if (!news.length || newsAt || !quiet()) return;
   newsAt = news.map(([id]) => id);
   const list = rows => rows.slice(0, 8).join(T.comma) + (rows.length > 8 ? ' ' + T.andMore(rows.length - 8) : '');
-  openSheet(T.newsTitle, [...news.map(([id, n]) => el('section', { class: 'newsItem' }, el('b', {}, member(id).name),
+  openAlone(T.newsTitle, [...news.map(([id, n]) => el('section', { class: 'newsItem' }, el('b', {}, member(id).name),
     n.added.length > 0 && el('p', {}, T.newsAdded(list(n.added))), n.gone.length > 0 && el('p', {}, T.newsGone(list(n.gone))),
     n.efforts.length > 0 && el('p', {}, T.newsEfforts(list(n.efforts.map(x => x.name)))),
     n.usual && el('p', { class: 'warnline' }, T.newsUsual(n.usual, modelName(id, pair(id)[0]))))),
-    el('div', { class: 'row' }, chipBtn(T.newsPick, () => { closeSheet(); go('usage'); }, 'push'), chipBtn(T.newsOk, closeSheet, 'primary'))]);
-  sheet.addEventListener('close', () => { const members = newsAt; state.news = {}; api('models/seen', { members }).catch(() => {}).finally(() => { newsAt = null; }); }, { once: true });
+    el('div', { class: 'row' }, chipBtn(T.newsPick, () => { closeSheet(); go('usage'); }, 'push'), chipBtn(T.newsOk, closeSheet, 'primary'))],
+    () => { const members = newsAt; state.news = {}; api('models/seen', { members, news: Object.fromEntries(news) }).catch(() => {}).finally(() => { newsAt = null; }); }, () => { newsAt = null; });
 }
 // The first time the page is open on a day, the hub reads the model lists. It sends no message to a model.
 function dailyModels() {

@@ -23,6 +23,7 @@ function reasonFor(q) { return { unsupported: q.reason, skipped: T.usageSkipped,
 const expandedModels = new Set();
 // Keep the original names as chart, history and export keys. Group only the display rows.
 function quotaGroups(q) {
+  if(q?.rows.some(r=>r.old))q={...q,rows:q.rows.filter(r=>!r.old)}; // Values in an earlier unit are only for the charts and the table.
   if(!q?.rows.length) return [q];
   const groups=new Map();
   for(const r of q.rows) {
@@ -162,7 +163,7 @@ function span() {
   if (range.kind === 'span') return [new Date(range.from).getTime() / 1000, new Date(range.to).getTime() / 1000];
   return [now - (range.kind === 'days' ? range.days : +range.kind) * DAY, now + 1];
 }
-const trackSign = () => JSON.stringify([range, state.usage, state.changes?.pending, state.members.map(m => m.id + m.connected), Math.floor(Date.now() / 60000)]);
+const trackSign = () => JSON.stringify([range, state.usage, state.changes?.pending, state.members.map(m => m.id + m.name + m.connected), Math.floor(Date.now() / 60000)]);
 function setRange(change) {
   const old = range; range = { ...range, ...change }; const [a, b] = span();
   if (!(b > a && b - a <= 366 * DAY + 3601)) { range = old; return toast(T.rangeBad); }
@@ -218,7 +219,7 @@ function trackCards(q, data) {
       plan && el('small', { class: 'part' }, data.live ? T.leftNow : T.leftEnd),
       rows.map(r => plan ? limitRow(r, data.live, main) : balanceRow(r, data.live)));
   }).filter(Boolean);
-  if (!cards.length) cards.push(el('section', { class: 'card edge off' }, el('div', { class: 'row' }, face(m), el('h2', {}, m.name)), q.error && el('p', { class: 'error' }, say(q.error)), el('p', { class: 'small' }, reasonFor(q) || (q.error ? '' : T.noReadings))));
+  if (!cards.length) cards.push(el('section', { class: 'card edge off' }, el('div', { class: 'row' }, face(m), el('h2', {}, m.name), data.live && el('span', { class: 'push' }, formIssue(q.id))), q.error && el('p', { class: 'error' }, say(q.error)), el('p', { class: 'small' }, reasonFor(q) || (q.error ? '' : T.noReadings))));
   for (const c of cards) if (m.color) c.style.setProperty('--fg', m.color);
   return cards;
 }
@@ -238,7 +239,7 @@ async function track() {
   const [a, b] = span(), data = await api(`quota?from=${a}&to=${b}${accountQuery()}`), set = data.settings, cover = data.coverage, percent = v => num(v * 100), next = data.next;
   const change = name => act(async e => { if(name==='quota_minutes' && (!e.currentTarget.value || !e.currentTarget.checkValidity())) { if(e.currentTarget.value)e.currentTarget.reportValidity();return; } await api('quota/settings', { [name]: name === 'quota_auto' ? e.currentTarget.checked : +e.currentTarget.value }); document.activeElement?.blur(); await reload(); });
   const pick = (name, values, text) => el('select', { onchange: change(name) }, options([...new Set([...values, set[name]])].sort((x, y) => x - y).map(v => [v, text(v)]), set[name]));
-  const charts = data.members.flatMap(q => q.rows.filter(r => r.points?.some(Boolean) && r.state !== 'gone').map(r => [q, r]));
+  const charts = data.members.flatMap(q => q.rows.filter(r => r.points?.some(Boolean) && (r.state !== 'gone' || r.old)).map(r => [q, r]));
   const word = next && (next.source === 'reset' ? T.beforeReset(next.who.map(id => member(id).name).join(T.comma)) : next.source === 'retry' ? T.retry : '');
   return el('div', { class: 'page broad track' }, el('div', { class: 'row trackHead' }, rangeBar(),
       el('button',{type:'button',class:'backUsage push',onclick:()=>go('usage')},icon('chevron'),T.backUsage)),
@@ -273,48 +274,56 @@ function accountsPanel(data) {
 const accountName=(who,all)=>member(who).name+(all.known[who]?.length>1?' · '+(all.active[who]||T.firstAccount):'');
 // The names or units of a member's usage have changed, so its card shows the values from before.
 const formIssue=who=>state.changes?.pending[who]?.form&&el('button',{type:'button',class:'mood danger',title:T.changeAnswer,onclick:()=>usageQuestion(who,state.changes)},'⚠ '+T.formIssue);
-function changeLines(item) {
+function changeLines(item,name=say) {
   const amount=r=>num(r.value)+(r.kind==='percent'?'%':' '+(r.unit||''));
-  const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(say(w.name)):
-    w.kind==='limits'?T.limitsNew(w.before.map(say).join(T.comma),w.after.map(say).join(T.comma)):
-    w.kind==='unit'?say(w.name)+' · '+w.units.map((u,i)=>num([w.before,w.after][i])+(u?' '+u:'%')).join(' → '):
-    w.unit?say(w.name)+' · '+num(w.before)+' → '+num(w.after)+' '+w.unit:
-    say(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.kind==='jump'&&w.due?' · '+T.dueWas(when(w.due)):'');
-  return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>say(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
+  const alike=item.why.some(w=>w.kind==='limits'&&w.before.some(a=>w.after.some(b=>say(a)===say(b)))), names=x=>alike?x:name(x); // Two names can read the same in the user's language.
+  const text=w=>w.kind==='plan'?T.planFrom(w.before,w.after):w.kind==='window'?(w.on?T.limitNew:T.limitGone)(name(w.name)):
+    w.kind==='limits'?T.limitsNew(w.before.map(names).join(T.comma),w.after.map(names).join(T.comma)):
+    w.kind==='unit'?name(w.name)+' · '+w.units.map((u,i)=>num([w.before,w.after][i])+(u?' '+u:'%')).join(' → '):
+    w.unit?name(w.name)+' · '+num(w.before)+' → '+num(w.after)+' '+w.unit:
+    name(w.name)+' · '+num(w.before)+'% → '+num(w.after)+'%'+(w.kind==='moved'?' · '+T.dueMoved(when(w.due),when(w.reset)):w.kind==='jump'&&w.due?' · '+T.dueWas(when(w.due)):'');
+  return el('ul',{class:'changes'},(item.why.length?item.why.map(text):item.rows.map(r=>name(r.name)+' · '+amount(r))).map(x=>el('li',{},x)));
 }
 let usageAsk=null, claimed=null, prompting=false;
 function usageQuestion(who,all) {
-  const item=all.pending[who], name=el('input',{type:'text',maxlength:'40',placeholder:T.accountHint,'aria-label':T.accountHint});
+  let answered=false,close; const item=all.pending[who], name=el('input',{type:'text',maxlength:'40',placeholder:T.accountHint,'aria-label':T.accountHint});
   const send=(reason,account)=>act(async()=>{
-    try { await api('quota/account',{member:who,at:item.at,reason,account}); } catch(e) { if(e.status!==409)throw e; closeSheet(); await reload(); throw e; } // What was typed stays, unless the question is already answered.
-    closeSheet(); delete viewing[who]; if(reason==='form')await api('quota/refresh',{}).catch(()=>{}); await reload();
+    try { await api('quota/account',{member:who,at:item.at,reason,account}); } catch(e) { if(e.status!==409)throw e; answered=true; close(); await reload(); throw e; } // What was typed stays, unless the question is already answered.
+    answered=true; close(); delete viewing[who];
+    const read=reason==='form'?await api('quota/refresh',{member:who}).catch(e=>({error:e.message})):{};
+    await reload(); if(read.error)toast(say(read.error)); // It has to work again before anyone relies on it.
   });
   const choice=(text,fn)=>el('button',{type:'button',onclick:fn},text), now=all.active[who]||'';
   const targets=el('div',{class:'targets',hidden:true},(all.known[who]||['']).filter(x=>x!==now).map(x=>choice(x||T.firstAccount,send('switch',x))),
     el('div',{class:'row'},name,chipBtn(T.newAccount,async()=>{ if(!name.value.trim())return name.focus(); await send('switch',name.value.trim())(); })),el('small',{},T.accountNote));
   const other=el('button',{type:'button','aria-expanded':'false',onclick:()=>{targets.hidden=!targets.hidden;other.setAttribute('aria-expanded',String(!targets.hidden));}});
   // A balance has no reset and no plan. Older entries don't say what changed.
-  const form=item.why.some(w=>['limits','unit'].includes(w.kind)), rest=item.why.filter(w=>!['limits','unit'].includes(w.kind)), money=rest.length>0&&rest.every(w=>w.unit);
-  const reasons=[...(form?[['form',T.becauseForm]]:[]),...(form&&!rest.length||money?[]:[['reset',T.becauseReset]]),...(money?[]:[['plan',T.becausePlan]]),...(rest.some(w=>w.unit)?[['topup',T.becauseTopup]]:[])];
+  const form=item.why.some(w=>['limits','unit'].includes(w.kind)), rest=item.why.filter(w=>!['limits','unit'].includes(w.kind)), money=rest.length?rest.every(w=>w.unit):!form&&item.rows.length>0&&item.rows.every(r=>r.kind==='amount');
+  const less=money&&rest.length>0&&rest.every(w=>w.after<w.before), more=money&&!less||rest.some(w=>w.unit&&w.after>w.before);
+  const reasons=[...(form?[['form',T.becauseForm]]:[]),...(form&&!rest.length||money?[]:[['reset',T.becauseReset]]),...(money?[]:[['plan',T.becausePlan]]),...(more?[['topup',T.becauseTopup]]:[]),...(less?[['normal',T.becauseSpent]]:[])];
   other.textContent=(reasons.length+1)+'　'+T.becauseSwitch;
-  openSheet((form?T.formAsk:money?T.balanceAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
-    form&&el('div',{class:'formHelp'},el('p',{},T.formHelp),el('button',{type:'button',class:'primary',onclick:e=>copy(T.formPrompt(state.folder,member(who).name,[...changeLines(item).children].map(x=>x.textContent).join('; ')))(e)},T.formCopy)),
+  close=openAlone((form?T.formAsk:money?T.balanceAsk:T.changeAsk)(accountName(who,all)),[el('p',{class:'small'},when(item.at)+' · '+T.changeHeld),changeLines(item),
+    form&&el('div',{class:'formHelp'},el('p',{},T.formHelp),el('button',{type:'button',class:'primary',onclick:e=>copy(T.formPrompt(state.folder,`${member(who).name} (id: ${who})`,[...changeLines(item,x=>x).children].map(x=>x.textContent).join('; ')))(e)},T.formCopy)),
     el('div',{class:'choices'},reasons.map(([k,text],i)=>choice((i+1)+'　'+text,send(k))),other,targets),
-    el('div',{class:'row'},el('button',{type:'button',class:'link',onclick:send('normal')},form?T.formFine:T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
-    item.more>0&&el('p',{class:'small'},T.changeMore(item.more))]);
-  usageAsk={who,at:item.at};sheet.addEventListener('close',()=>{usageAsk=null;},{once:true});
+    el('div',{class:'row'},!less&&el('button',{type:'button',class:'link',onclick:send('normal')},form?T.formFine:T.becauseNormal),el('button',{type:'button',class:'link push',onclick:closeSheet},T.changeLater)),
+    item.more>0&&el('p',{class:'small'},T.changeMore(item.more)+(item.form&&!form?' · ⚠ '+T.formIssue:''))],
+    // Left for later. It has been seen, so it doesn't open by itself again.
+    ()=>{ usageAsk=null; if(!answered&&all.pending[who]?.at===item.at)api('quota/prompt',{member:who,at:item.at}).catch(()=>{}); },
+    ()=>{ usageAsk=null; claimed={member:who,at:item.at}; });
+  usageAsk={who,at:item.at,close,writing:()=>name.value.trim()};
 }
 // It asks by itself like the news about models, and never at the same time. Whichever comes second waits until the first is closed.
 async function askUsage() {
-  const all=state.changes;
-  if(!all)return;
-  if(usageAsk&&all.pending[usageAsk.who]?.at!==usageAsk.at)closeSheet(); // Answered in another window
+  if(!state.changes)return;
+  const now=who=>state.changes.pending[who]?.at;
+  if(usageAsk&&now(usageAsk.who)!==usageAsk.at&&!usageAsk.writing())usageAsk.close(); // Answered in another window
   if(usageAsk||!quiet())return;
   if(prompting)return; // Two looks at the same time would each use up a question.
-  if(!claimed&&all.ask){prompting=true;try{const found=await api('quota/prompt',{});if(found.member)claimed=found;}finally{prompting=false;}}
+  // Only the window in front asks. Nobody may be looking at another one.
+  if(!claimed&&state.changes.ask&&document.hasFocus?.()!==false){prompting=true;try{const found=await api('quota/prompt',{});if(found.member){claimed=found;if(found.changes)state.changes=found.changes;}}finally{prompting=false;}}
   if(!claimed||!quiet())return; // Something else may have opened in the meantime.
   const {member:who,at}=claimed;claimed=null;
-  if(all.pending[who]?.at===at)usageQuestion(who,all);
+  if(now(who)===at)usageQuestion(who,state.changes);
 }
 let showReading=()=>{}, quotaFilter=0, cumulative=false;
 const hiddenLines=new Set();
@@ -325,7 +334,7 @@ function chartPoints(row,cashDown,table,id) {
     for(let i=table.length-1;i>=0;i--) {
       const r=table[i], value=r.values[id];
       if(!value)continue;
-      decline+=Math.max(0,-(value[1]||0));
+      if(value[2]!==0)decline+=Math.max(0,-(value[1]||0)); // 0: part of it is from before the range.
       exact.set(r.at,decline);
     }
     return row.points.map(p=>p && [p[0],exact.get(p[0])||0]);

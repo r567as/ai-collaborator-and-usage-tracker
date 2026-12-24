@@ -127,8 +127,8 @@ The page sends the user to you when the limits or balances of an assistant sudde
 
 1. Read [docs/QUOTA.md](docs/QUOTA.md) and run `python hub.py quota <id>`. It reads the usage without sending a message to a model. Compare its output with what the user told you.
 2. If names, units and values are right, change nothing and say so.
-3. If not, correct the reader. One that you or the user wrote stays in `local/`. For one in `adapters/`, follow [Changing the hub](#changing-the-hub). Keep the old names for limits that are still the same, such as `5 hours` and `7 days`, so that their history goes on. Never estimate a value. Then run the command again.
-4. Tell the user what changed and let them answer the question under **Models and usage**. **My AI has adapted it** drops the wrong readings and reads again. **Nothing to adapt** keeps them. The other choices are for a new plan or another account.
+3. If not, correct the reader. One that you or the user wrote stays in `local/`. For one in `adapters/`, follow [Changing the hub](#changing-the-hub). Keep the old names for limits that are still the same, such as `5 hours` and `7 days`, so that their history goes on. Never estimate a value. Then run the command again and look at the values and `as_of`. An exit code of 0 isn't enough. A member that is disabled, or that has `skip` or `unsupported`, isn't read at all.
+4. Tell the user what changed and let them answer the question under **Models and usage**. **My AI has adapted it** drops the wrong readings and reads again. If the names are still the wrong ones, the page asks again. **Nothing to adapt** keeps them. The other choices are for a new plan or another account.
 
 ## Giving tasks
 

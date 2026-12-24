@@ -5,6 +5,7 @@
  "as_of": "2026-01-31T15:20:00+00:00", "plan": "plus", "complete": true}
 
 plan and complete are optional. complete: the windows are all this account has, so a missing one is really gone."""
+import bisect
 import csv
 from datetime import datetime, timezone
 import io
@@ -52,7 +53,7 @@ def parse(text):
         rows.append(dict(name=config.redact(str(x["name"]))[:40], kind="percent", value=number(x["left_percent"], 0, 100),
                          resets_at=moment(x.get("resets_at"))))
     for x in data.get("balances") or []:
-        rows.append(dict(name=config.redact(str(x["name"]))[:40], kind="amount", value=number(x["amount"], -1e9, 1e12), unit=config.redact(str(x["currency"]))[:8]))
+        rows.append(dict(name=config.redact(str(x["name"]))[:40], kind="amount", value=number(x["amount"], -1e9, 1e12), unit=config.redact(str(x["currency"])).strip()[:8]))
     if not rows:
         raise ValueError("the reader returned no usage")
     if len(rows) > 20 or len({r["name"] for r in rows}) != len(rows):
@@ -99,20 +100,16 @@ def fits(gap, every):
 
 
 def reset_between(old, new):
-    """The moment of a known reset between two readings, "early" if the value rose without one, or None."""
+    """The moment of a known reset between two readings, "early" if the value rose without one, or None.
+    If the user called the change a fluctuation, it is none."""
     due = stamp(old["resets_at"])
     if due and old["at"] < due <= new["at"]:
         return due
-    return "early" if new["value"] > old["value"] + 1 else None
+    return "early" if new["value"] > old["value"] + 1 and not new.get("normal") else None
 
 
-def same_unit(old, new):
-    return (old["kind"], old.get("unit")) == (new["kind"], new.get("unit"))
-
-
-def comparable(old, new):
-    """Whether the difference says something. A balance after a change of plan is a new one."""
-    return bool(old) and same_unit(old, new) and not (new.get("fresh") and new["kind"] == "amount")
+def unit_of(row):
+    return row["kind"], (row.get("unit") or "").strip().casefold()
 
 
 def spent(rows, since, until, day=None):
@@ -128,7 +125,7 @@ def spent(rows, since, until, day=None):
             out["partial"] |= old["value"] != new["value"]
             continue
         seen = True
-        if new.get("fresh") or not same_unit(old, new):
+        if new.get("fresh"):
             out["partial"] = True  # Another plan or a reset by hand lies in between, so the difference isn't use.
             continue
         change = old["value"] - new["value"]
@@ -207,6 +204,7 @@ class Tracker:
         self.store, self.notify, self.chores = store, notify or (lambda *a: None), chores or (lambda: None)
         self.latest, self.low, self.lock, self.quit = {}, set(), threading.Lock(), threading.Event()
         self.wake, self.one_at_a_time = threading.Event(), threading.Lock()
+        self.tidied = 0
         self.last_read, self.again = None, {}  # again: {member: (when, source)}
         self.done_resets = set()
 
@@ -226,6 +224,9 @@ class Tracker:
                 job.join(50)
             if only is None:
                 self.last_read = now
+            if abs(now - self.tidied) > DAY:
+                self.tidied = now
+                self.store.forget_quota(now)
             with self.lock:
                 failed = [m["id"] for m in members if self.latest.get(m["id"], {}).get("error")]
                 for m in members:
@@ -240,19 +241,19 @@ class Tracker:
             setting = config.settings()
             every = setting["quota_minutes"] if setting["quota_auto"] else 0
             rows, as_of = read(member)
+            at = stamp(as_of) if as_of else now
+            if at > now + 300:
+                raise runner.RunError("The reader's time is in the future. Check the clock of this computer")
+            accounts.stage(self.store, key, at, rows)  # What is left now is low or not, whoever it belongs to.
         except Exception as exc:
             message = config.redact(str(exc)) if isinstance(exc, (runner.RunError, config.ConfigError)) else f"The reader failed: {type(exc).__name__}"
             with self.lock:
                 self.latest[key] = dict(self.latest.get(key, {}), error=message, tried=now)
             self.store.add_reading(now, source, key, every, message)
             return
-        at = stamp(as_of) if as_of else now
         with self.lock:
-            old = self.latest.get(key, {})
             self.latest[key] = dict(at=at, tried=now, error=None)
         self.store.add_reading(now, source, key, every, data=at)
-        if old.get("at") != at and at <= now + 300:
-            accounts.stage(self.store,key,at,rows)  # What is left now is low or not, whoever it belongs to.
         for row in rows:
             mark = (key, row["name"])
             if row["kind"] != "percent":
@@ -317,18 +318,38 @@ class Tracker:
     # What the page shows
 
     def rows(self, since, until, choices=None):
-        """Every series in a range, with the last value before it, so the range can begin with that."""
-        series = {}
-        fresh = {(m["member"], m["label"], m["at"]): m["reason"] for m in self.store.rows("select * from marks where reason in ('reset','plan')")}
+        """Every series in a range, with the last value before it, so the range can begin with that.
+        Values in an earlier unit are a series of their own, such as "Credit (USD)"."""
+        found = {}
         for r in [*self.store.quota_before(since,choices), *self.store.quota(since, until,choices)]:
-            found = fresh.get((r["member"], r["account"], r["at"]))
-            if found == "plan" or found and r["kind"] == "percent":  # A reset doesn't touch a balance.
-                r["fresh"] = True
-            series.setdefault((r["member"], r["name"]), []).append(r)
+            found.setdefault((r["member"], r["name"]), []).append(r)
+        series = {}
+        for (member, name), rows in found.items():
+            for r in rows:
+                if unit_of(r) != unit_of(rows[-1]):
+                    r.update(name=f"{name} ({r['unit'] or '%'})", old=True)
+                series.setdefault((member, r["name"]), []).append(r)
+        said = {}
+        for m in self.store.rows("select * from marks where reason in ('reset','plan','normal') order by at"):
+            said.setdefault((m["member"], m["label"]), []).append(m)
+        for (member, _), rows in series.items():
+            times = [r["at"] for r in rows]
+            for m in said.get((member, rows[0]["account"]), ()):
+                i = bisect.bisect_left(times, m["at"])  # The first reading since then. It may have been left out at the time.
+                if i == len(rows) or not i and times[0] != m["at"]:
+                    continue
+                r, last = rows[i], rows[i - 1] if i else None
+                if m["reason"] == "plan":
+                    r["fresh"] = r["plan"] = True
+                elif m["reason"] == "normal":
+                    r["normal"] = r.get("normal") or r["at"] == m["at"]
+                elif r["kind"] == "percent" and last and (r["value"] > last["value"] or abs((stamp(r["resets_at"]) or 0) - (stamp(last["resets_at"]) or 0)) >= accounts.MOVED):
+                    r["fresh"] = True  # The other limits went on, and a reset doesn't touch a balance.
         return series
 
     def view(self, since=None, until=None, choices=None):
         now, setting = time.time(), config.settings()
+        choices = {**accounts.active(self.store), **(choices or {})}  # The same accounts throughout, also if the user switches now
         midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         since, until = midnight if since is None else since, now + 1 if until is None else min(until, now + 1)
         live = until >= now - 5
@@ -362,10 +383,13 @@ class Tracker:
                 marks = [r for r in readings if r["member"] == m["id"]]
                 for name, all_rows in sorted(mine.items(), key=lambda x: (x[1][-1]["kind"] != "percent", x[0].rpartition(": ")[0], length(x[0]) or 0, x[0])):
                     rows = series.get((m["id"], name), [])
-                    if not live and (not rows or rows[-1]["at"] < since):
+                    if (not live or all_rows[-1].get("old")) and (not rows or rows[-1]["at"] < since):
                         continue
                     item["rows"].append(self.row(name, all_rows, rows, today.get((m["id"], name), []), newest, since, until, midnight, setting, marks, live))
                 long = [r for r in item["rows"] if r["kind"] == "percent" and r["state"] != "gone"]
+                for r in item["rows"]:  # Without a longer limit that is used up, nobody knows why one is missing.
+                    if r["state"] == "gone":
+                        r["empty"] = any(x["value"] <= 0 and (x["length"] or 0) > (r["length"] or 0) for x in long)
                 # Codex leaves out the 5 hour limit when a plan has none at the moment.
                 if live and long and any("quota_codex" in x for x in quota["command"]) and all((length(r["name"]) or DAY) >= DAY for r in long) \
                         and not any(r["name"] == "5 hours" for r in item["rows"]):
@@ -378,7 +402,7 @@ class Tracker:
                         item["old"] = newest
             out.append(item)
         job = self.plan(now) if live else None
-        events=accounts.events(self.store,series,readings,choices or {},since,until)
+        events=accounts.events(self.store,series,readings,choices,since,until)
         if live and not setting["quota_auto"] and not any(e["reason"]=="off" for e in events):
             events.append(dict(member="",at=until,reason="off"))
         return dict(accounts=accounts.state(self.store),events=events,members=out, since=since, until=until, now=now, live=live, coverage=self.coverage(readings, since, min(until, now)),
@@ -396,8 +420,9 @@ class Tracker:
         used = spent(rows, since, until, day)
         out = dict(name=name, kind=last["kind"], value=last["value"], unit=last["unit"], resets_at=last["resets_at"] if live else None, at=last["at"],
                    state="gone" if live and last["at"] < newest - 1 else "ok", used=used, days=days, length=length(name), points=line(rows, since, marks))
+        if last.get("old"):
+            out["old"] = True
         if out["state"] == "gone":
-            out["empty"] = last["value"] <= 0
             return out
         if last["kind"] == "percent":
             due = stamp(last["resets_at"])
@@ -409,12 +434,13 @@ class Tracker:
                 out["today"] = spent(today, midnight, time.time() + 1)
         else:
             if live:
-                week = [r for r in all_rows if r["at"] >= time.time() - 7 * DAY]
+                start = max((i for i, r in enumerate(all_rows) if r.get("fresh")), default=0)  # Not at the rate of an earlier plan
+                week = [r for r in all_rows[start:] if r["at"] >= time.time() - 7 * DAY]
                 gone = spent(week, week[0]["at"], time.time() + 1) if len(week) > 1 else None
                 span = week[-1]["at"] - week[0]["at"] if week else 0
                 out["days_left"] = round(last["value"] / (gone["used"] / span * DAY), 2) if gone and gone["used"] > 0 and span >= 6 * 3600 and last["value"] > 0 else None
                 out["mood"] = "empty" if last["value"] <= 0 else "watch" if out["days_left"] is not None and out["days_left"] < 7 else "fine" if out["days_left"] else None
-            out["net"] = round(rows[-1]["value"] - rows[0]["value"], 4) if len(rows) > 1 and len({(r["kind"], r["unit"]) for r in rows}) == 1 else None
+            out["net"] = round(rows[-1]["value"] - rows[0]["value"], 4) if len(rows) > 1 and not any(r.get("plan") for r in rows[1:]) else None
         return out
 
     @staticmethod
@@ -441,7 +467,10 @@ class Tracker:
         for (member, name), rows in series.items():
             for old, new in zip([None, *rows], rows):
                 if new["at"] >= since:  # The value before the range is only there to compare with.
-                    lines.setdefault(new["at"], {})[f"{member}/{name}"] = [new["value"], round(new["value"] - old["value"], 4) if comparable(old, new) else None]
+                    cell = [new["value"], round(new["value"] - old["value"], 4) if old and not new.get("plan") else None]
+                    if old and old["at"] < since - 7200:
+                        cell.append(0)  # Some of the difference is from before the range, so nothing is added up from it. See spent().
+                    lines.setdefault(new["at"], {})[f"{member}/{name}"] = cell
         times = sorted(lines.keys() | {t for t, m in marks.items() if m["errors"]}, reverse=True)
         return [dict(at=t, values=lines.get(t, {}), **marks.get(t, dict(source=None, errors={}))) for t in (times[:limit] if limit else times)]
 
@@ -462,9 +491,9 @@ class Tracker:
 def line(rows, since, marks):
     """The points for a chart. None marks a gap, when the hub was closed or a reading failed."""
     out, every = [], {r["data"] or r["at"]: r["every"] for r in marks if not r["error"]}
-    failed = [r["at"] for r in marks if r["error"]]
+    failed = sorted(r["at"] for r in marks if r["error"])
     for old, new in zip([None, *rows], rows):
-        if old and (not same_unit(old, new) or not fits(new["at"] - old["at"], every.get(old["at"]) or 30) or any(old["at"] < t < new["at"] for t in failed)):
+        if old and (new.get("plan") or not fits(new["at"] - old["at"], every.get(old["at"]) or 30) or bisect.bisect_right(failed, old["at"]) < bisect.bisect_left(failed, new["at"])):
             out.append(None)
         elif old and new["kind"] == "percent" and isinstance(due := reset_between(old, new), float) and new["at"] - due < 7200:
             out += [[due, old["value"]], [due, 100]]  # The line jumps where the limit began again.

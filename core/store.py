@@ -33,6 +33,7 @@ create table if not exists pending(member text, at real, body text,primary key(m
 create table if not exists marks(member text,label text,at real,reason text);
 create table if not exists tiers(member text,label text,plan text,primary key(member,label));
 create table if not exists asks(member text,at real,day text,primary key(member,at));
+create table if not exists adapted(member text primary key,form text);
 create table if not exists paused(member text primary key);
 create table if not exists assets(id text primary key, task text, message integer, name text, kind text, size integer, image integer, at real);
 create index if not exists asset_task on assets(task,message);
@@ -92,6 +93,8 @@ class Store:
 
             if "account" not in [x[1] for x in self.db.execute("pragma table_info(quota)")]:
                 self.db.execute("alter table quota add column account text default ''")
+            self.db.execute("create index if not exists quota_series on quota(member,account,name,at)")
+            self.db.execute("create index if not exists quota_time on quota(at)")
             if "parent" not in [x[1] for x in self.db.execute("pragma table_info(tasks)")]:
                 self.db.execute("alter table tasks add column parent text")
             self.db.execute("create index if not exists task_parent on tasks(parent)")
@@ -417,11 +420,17 @@ class Store:
             self.insert_quota(member,rows,at or time.time(),active(self).get(member,""))
 
     def insert_quota(self,member,rows,at,label):
-        self.db.execute("delete from quota where member=? and at=? and account=?", (member,at,label))
+        # Left to itself, SQLite searches by account here and goes through the whole history.
+        self.db.execute("delete from quota indexed by by_time where member=? and at=? and account=?", (member,at,label))
         self.db.executemany("insert into quota(at,member,name,kind,value,unit,resets_at,account) values(?,?,?,?,?,?,?,?)", [
             (at,member,r["name"],r["kind"],r["value"],r.get("unit"),r.get("resets_at"),label) for r in rows])
-        self.db.execute("delete from quota where at<?", (at - 400 * 86400,))
-        self.db.execute("delete from readings where at<?", (at - 400 * 86400,))
+
+    def forget_quota(self, now):
+        """Drop readings from over 400 days ago. A clock that is wrong by a year must not empty the history, so there have to be readings from many recent days."""
+        with self.lock, self.db:
+            if self.db.execute("select count(distinct cast(at/86400 as integer)) from readings where at>? and at<=?", (now - 60 * 86400, now)).fetchone()[0] >= 20:
+                for table in ("quota", "readings"):
+                    self.db.execute(f"delete from {table} where at<?", (now - 400 * 86400,))
 
     def account_rows(self,rows,choices):
         from .accounts import active

@@ -423,7 +423,9 @@ class Handler(BaseHTTPRequestHandler):
         if (method,path)==("POST","/api/quota/account"):
             return 200,accounts.decide(hub.store,data)
         if (method,path)==("POST","/api/quota/prompt"):
-            return 200,accounts.ask(hub.store)
+            if data and not (isinstance(data.get("member"),str) and type(data.get("at")) in (int,float)):
+                raise engine.Refused(409,"Check the pending reading")
+            return 200,accounts.ask(hub.store,data or None)
         choices = {}
         if path in ("/api/quota","/api/quota.csv") and "accounts" in query:
             choices = json.loads(query["accounts"][0])
@@ -445,14 +447,16 @@ class Handler(BaseHTTPRequestHandler):
             hub.tracker.wake.set()
             return 200, {k: v for k, v in config.settings().items() if k.startswith("quota_")}
         if (method, path) == ("POST", "/api/quota/refresh"):
-            hub.tracker.refresh()
-            return 200, dict(done=True)
+            only = data.get("member")
+            hub.tracker.refresh({only} if only else None)
+            return 200, dict(done=True, error=hub.tracker.latest.get(only, {}).get("error"))
         if (method, path) == ("POST", "/api/models/refresh"):
             return 200, hub.refresh_models(data)
         if (method, path) == ("POST", "/api/models/daily"):
             return 200, hub.daily_models()
         if (method, path) == ("POST", "/api/models/seen"):
-            models.seen([m["id"] for m in config.members()[0] if m["id"] in (data.get("members") or [])])
+            shown = data.get("news") or {}  # A list may have changed again while the user was reading.
+            models.seen([m["id"] for m in config.members()[0] if m["id"] in (data.get("members") or []) and shown.get(m["id"]) in (None, models.news(m))])
             return 200, dict(done=True)
         if (method, path) == ("POST", "/api/models/choose"):
             return 200, hub.choose(data)

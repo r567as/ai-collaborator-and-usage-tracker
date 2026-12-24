@@ -23,12 +23,22 @@ const sheet = $('#sheet');
 // Text that isn't saved yet must survive a stray click. unsaved says whether there is some. Windows that keep their text themselves pass keeps.
 const typed = () => sheet.typed, keeps = () => false;
 sheet.oninput = e => { if (e.target.tagName === 'TEXTAREA') sheet.typed = true; };
+let sheetTurn = 0, takenOver = null; // Which window it is, and what a window that opened by itself does when another takes its place
 function openSheet(title, body, wide, unsaved = typed) {
+  const before = takenOver; takenOver = null; if (sheet.open) before?.(); sheetTurn++;
   sheet.unsaved = unsaved; sheet.typed = false;
   sheet.className = wide ? 'wide' : ''; $('#sheetTitle').textContent = title; $('#sheetBody').replaceChildren(...[body].flat().filter(Boolean));
   if (!sheet.open) sheet.showModal(); $('#sheetBody').scrollTop = 0;
 }
 const closeSheet = () => sheet.open && sheet.close();
+// A window that opens by itself. after() runs once it is closed, again() if something the user asked for earlier takes its place.
+// Returns a way to close this window and no other, for an answer that comes late.
+function openAlone(title, body, after, again) {
+  openSheet(title, body); const turn = sheetTurn;
+  sheet.addEventListener('close', after, { once: true });
+  takenOver = () => { sheet.removeEventListener('close', after); again(); };
+  return () => { if (sheetTurn === turn) closeSheet(); };
+}
 const mayLeave = () => !sheet.unsaved?.() || confirm(T.unsavedAsk);
 const leaveSheet = () => { if (mayLeave()) closeSheet(); };
 $('#sheetClose').onclick = leaveSheet;

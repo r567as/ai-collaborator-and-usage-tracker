@@ -604,11 +604,14 @@ async function lowLimits() {
   return (who,model)=>{
     const q=data?.members?.find(q=>q.id===who);
     if(q?.state!=='ready' || !q.rows?.length)return [];
+    // Readings on hold are newer, whoever they belong to. Those with other names may be wrong.
+    const held=state.changes?.pending[who];
+    if(held?.now && !held.form)q.rows=q.rows.map(r=>({...r,...held.now.find(x=>x.name===r.name)}));
     const wanted=/claude|gpt/i.test(model=modelName(who,model)) ? /claude|gpt/i : /gemini/i.test(model) ? /gemini/i : null;
     const found=quotaGroups(q).filter(g=>!g.family || !wanted || wanted.test(g.family)).map(g=>{
       const rows=g.rows.filter(r=>r.state!=='gone' && r.kind==='percent' && r.value<=data.settings.quota_low
         && !(r.resets_at && stampOf(r.resets_at)<Date.now()/1000)); // Reset since the last reading
-      const empty=g.moods?.amount==='empty' && g.rows.find(r=>r.kind==='amount' && r.state!=='gone');
+      const cash=g.rows.filter(r=>r.kind==='amount' && r.state!=='gone'), empty=cash.every(r=>r.value<=0) && cash[0];
       const name=r=>[g.family,say(r.name)].filter(Boolean).join(' · ');
       return [...rows.map(r=>({key:[who,g.family,r.name,r.resets_at].join('|'),
         text:[r.value>0?T.lowLeft(name(r),num(r.value)):T.lowEmpty(name(r)),r.resets_at && resets(r),q.old && T.lastRead(T.ago(dur(Date.now()/1000-q.old)))].filter(Boolean).join(' · ')})),
