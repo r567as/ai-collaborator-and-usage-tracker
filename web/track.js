@@ -10,6 +10,8 @@ const MOOD = { fine: '👍', watch: '😟', danger: '😱', critical: '💀', em
 const walletBadge = rows => rows?.some(r=>r.kind==='amount' && r.state!=='gone' && r.value>0) &&
   el('span',{class:'mood'},T.hasBalance);
 const badge = mood => mood && el('span', { class: 'mood ' + mood }, el('span', { 'aria-hidden': 'true' }, MOOD[mood] + ' '), T.moods[mood]);
+// Balances get no "enough". Whether a sum of money is enough depends on what the user has in mind.
+const walletMood = (mood, rows) => mood === 'fine' ? walletBadge(rows) : badge(mood) || walletBadge(rows);
 const button = (name, text, run, cls = '') => el('button', { type: 'button', class: cls, onclick: act(async e => { const label = e.currentTarget.lastElementChild; label.textContent = T.syncing; try { await run(); } finally { label.textContent = text; } }) }, icon(name), el('span', {}, text));
 
 // Which model everyone uses, and what is left
@@ -131,7 +133,7 @@ function modelCard(m,q,extra=false) {
     el('div',{class:'memberHeading'},face(m),el('h2',{title},title),
       !extra && [toggle,el('span',{class:'tag'},m.kind==='api'?T.apiShort:T.cliShort),toggleMember(m)]),
     el('div',{class:'usageSummary'},el('small',{},summary),
-      formIssue(id)||(q?.old?el('span',{class:'mood watch'},T.stale):q && (badge(q.mood)||walletBadge(q.rows)))),
+      formIssue(id)||(q?.old?el('span',{class:'mood watch'},T.stale):q && (q.moods?.percent?badge(q.mood):walletMood(q.mood,q.rows)))),
     state.changes?.pending[id] && el('p',{class:'small'},T.formOld),
     !extra && prefs,
     q && (reasonFor(q)?el('p',{class:'small'},reasonFor(q)):[
@@ -212,7 +214,7 @@ function trackCards(q, data) {
     const main = plan && rows.find(r => r.state !== 'gone' && isLong(r));
     // The time of the last reading is at the top of the page. A card repeats it only if its own is older.
     const notes = [seen > 0 && (!data.live || data.last - seen > 120) && T.lastRead(when(seen)), rows.some(r => r.used?.partial) && T.partialShort].filter(Boolean).join(' · ');
-    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : badge(mood) || data.live && walletBadge(rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
+    return el('section', { class: 'card edge' + (alarming(mood) ? ' alarm' : '') }, el('div', { class: 'row' }, face(m), el('div', {}, el('h2', {}, q.family ? m.name+' · '+q.family : m.name), el('small', {}, title)), el('span', { class: 'push' }, data.live && formIssue(q.id) || (q.old && data.live ? el('span', { class: 'mood watch' }, '⏳ ' + T.stale) : plan ? badge(mood) : data.live && walletMood(mood, rows)))), data.live && state.changes?.pending[q.id] && el('small', {}, T.formOld), q.error && data.live && el('p', { class: 'error' }, say(q.error)),
       main && el('small', { class: 'part' }, T.limitOf(say(main.name))), // Also on a card with one limit, so the cards next to each other line up.
       main && el('div', { class: 'stats' }, stat(T.usedRange(rangeName()), usedText(main.used)), stat(T.period, num(main.period) + '%')),
       (notes || main) && el('small', { class: 'gapLine', title: notes ? T.partial : '' }, notes), // Its line stays free, so the cards next to each other line up.
