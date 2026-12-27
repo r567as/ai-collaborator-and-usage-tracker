@@ -132,6 +132,8 @@ With [DeepSeek's Codex integration](https://api-docs.deepseek.com/quick_start/ag
 2. Under **Models and usage → Defaults → Text connection**, choose **Test Codex tools**. After you approve the charge, Codex must read a temporary challenge file, return the correct code and leave the requested output file absent. The check uses the first configured model. Check compatibility separately before choosing another model.
 3. Choose **Coding API** after the test passes. If the user wants edits, run the separate file change check in the same panel. It uses a temporary folder and requires a second approval. Give access to a project when sending a task. You can return to **Standard API** in the same menu.
 
+For an API, the hub switches off what you gave to Codex itself: its memory of you, connectors such as mail and cloud storage, hooks, and control of your computer. Codex as a member of its own keeps all of them. This also makes requests much smaller, because the descriptions of the connectors alone can add 400,000 characters to each one. Your global `AGENTS.md` and the names of your Codex skills are still sent. A model with read access can also open other files on your computer, so this isn't a lock on the memory files.
+
 The setup assistant can also run these commands from the hub folder. Replace `deepseek` with the configured member ID. The first command only previews the setup. Each of the next two sends a separate paid test and needs permission.
 
 ```sh

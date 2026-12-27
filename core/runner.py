@@ -15,6 +15,11 @@ from . import config, processes, web_access
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 OUTPUT_LIMIT = 4 * 1024 * 1024
 LINGER = 120  # Seconds a program may take to end after its answer
+# What the user gave to Codex stays with Codex when it only runs an API of another provider: its memory of the user, connectors such as mail,
+# hooks and control of the computer. The connectors alone can add 400,000 characters to every request. Set with -c, because a Codex that
+# doesn't know a name ignores it there. The name of the plugin takes no quotes.
+CODEX_ONLY = [f"features.{x}=false" for x in ("memories", "apps", "hooks", "computer_use", "browser_use", "browser_use_external")]
+CODEX_ONLY.append("plugins.unified-computer-use@openai-bundled.enabled=false")
 ARGUMENT_LIMIT = 24000  # Windows refuses a command line over about 32,000 characters.
 
 
@@ -159,6 +164,8 @@ def arguments(member, prompt, folder, access, model, effort=""):
             args += models.arguments(member, model, effort)
         else:
             args.append(part)
+    if member.get("_api") and args[1:2] == ["exec"]:  # Not part of the saved command, so connections that passed their check stay valid.
+        args[2:2] = [x for setting in CODEX_ONLY for x in ("-c", setting)]
     # Task runs have a watch. The connection check must use the saved command unchanged.
     if member.get("_watch"):
         tool = models.tool(member)

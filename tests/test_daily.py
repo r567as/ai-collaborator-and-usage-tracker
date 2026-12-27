@@ -2539,6 +2539,9 @@ class LocalAPI(base.Case):
             self.assertFalse(worker["_read_probe"])
             args, stdin = runner.arguments(dict(worker, _watch=True), "task", self.project, "edit", "alternative", "medium")
             self.assertEqual(args.count('web_search="live"'), 1)
+            for name in ("memories", "apps", "hooks", "computer_use"):  # What the user gave to Codex isn't for another provider.
+                self.assertIn(f"features.{name}=false", args)
+            self.assertNotIn("features.", str(worker["command"]))  # Otherwise every connection would have to be tested again.
             self.assertIn("sandbox_workspace_write.network_access=true", args)
             self.assertIn('model_reasoning_effort="medium"', args)
             self.assertEqual(stdin, b"task")
