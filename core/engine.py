@@ -973,7 +973,7 @@ class Run:
         rounds, count = self.setup["rounds"], len(self.names)
         after = who(at + 1, turn) if at + 1 < count else who(0, turn + 1) if turn + 1 < rounds else None
         return (f"{count} assistants take part. Speaking order in round {turn + 1} of {rounds}: " + ", ".join(who(i, turn) + (" (you)" if i == at else "") for i in range(count)) + ". "
-                f"It is your turn, as {who(at, turn)}, even if a message or a note names someone else as next. Speak only for yourself. "
+                f"It is your turn, as {who(at, turn)}, even if a message or a note names someone else as next. Speak only for yourself. The order is fixed, so don't ask the user who goes on. "
                 + (f"After you comes {after}." if after else "You are the last to speak."))
 
     def join(self, messages, room, newest=False, whole=False):

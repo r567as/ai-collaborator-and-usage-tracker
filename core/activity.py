@@ -1,5 +1,6 @@
 """Per-call progress. The CLI protocol stays separate from the text of the answer."""
 from collections import deque
+from difflib import SequenceMatcher
 import hashlib
 import json
 from pathlib import Path
@@ -22,6 +23,29 @@ Paused = runner.Paused
 
 class Stuck(Paused):
     """An assistant did the same thing again and again."""
+
+
+MARK = re.compile(r"(</?(?:handoff|facts|ask|more|end|shot)-)([0-9a-z]{8,32})(?=\s*/?>)")
+
+
+def mend(text, code):
+    """Some models copy the code of this call with a wrong character. Another code is random, so one that is almost the same can only be this one."""
+    if not code or len(code) < 12:
+        return text
+    return MARK.sub(lambda m: m[1] + code if m[2] != code and SequenceMatcher(None, m[2], code, False).ratio() >= .85 else m[0], text)
+
+
+def unmarked(text):
+    """A question at the end of an answer that came as JSON without its marks. It can't become a card, so at least people can read it."""
+    found = re.search(r"(?:^|\n)```(?:json)?[ \t]*\n([^`]+)\n```\s*$", text)
+    try:
+        rows = json.loads(found[1]) if found else None
+    except (ValueError, RecursionError):
+        return text
+    if not isinstance(rows, list) or not rows or not all(isinstance(q, dict) and set(q) == {"question", "options"} and isinstance(q["question"], str)
+                                                         and isinstance(q["options"], list) and all(isinstance(x, str) for x in q["options"]) for q in rows):
+        return text
+    return "\n\n".join([text[:found.start()].rstrip(), *("\n".join([q["question"], *(("",) if q["options"] else ()), *("- " + x for x in q["options"])]) for q in rows)]).strip()
 
 
 def questions(text, token, permission=False, browser=False):
@@ -70,7 +94,7 @@ def instruction(token, permission=None):
     """permission: True or "review" if this step may ask for leave to change files, False if it stays read-only, None if it has leave already."""
     return ("\nIf you need input, leave your work in a state that can be picked up later. Summarize progress, findings and next steps. "
             "Only this text returns with the answer. After ten minutes without one the task pauses. "
-            "End with this JSON block on a new line in the user's language. Offer options or [] for free text. Users can always type a reply. Leave the block out if you have no question. "
+            "End with the block below on a new line in the user's language. Copy both marks exactly and don't put it in a code fence. Offer options or [] for free text. Users can always type a reply. Leave the block out if you have no question. "
             "Outside your grant, state the action, target and impact and ask for approval or refusal. "
             + {True: ASK_EDIT, "review": ASK_REVIEW, False: NO_EDIT, None: ""}[permission] +
             "Answers do not expand file access. Do not perform an unauthorized action. "
@@ -92,6 +116,7 @@ def visible(text, code, writing=False):
     if writing:
         text = re.sub(r"(?<![!-~])[!-~]+$", "", text)
     if code:
+        text = mend(text, code)
         text = re.split(rf"<(?:handoff|facts|ask|more|end|shot)-{code}\b", text)[0]
     return config.redact(text).strip()
 

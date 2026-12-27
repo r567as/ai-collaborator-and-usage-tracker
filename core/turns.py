@@ -528,6 +528,7 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
                     files.generated(store,run.key,row,tool,watch.session,start)
             if cli and ("generated_images" in text or "antigravity-cli" in text):
                 files.recover_images(store,run.key,[dict(id=row,who=name,text=text,info=info,status="done",started=start,ended=time.time())])
+            text = activity.mend(text, token)
             if surf:
                 text = browsing.collect(run, row, text, token, active["_shared_browser"])
             text, first = pace.more(text, token)
@@ -538,6 +539,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             if not q:
                 if q == []:
                     text = text[:text.rindex(f"<ask-{token}>")].rstrip()
+                elif plan["mode"] == "discuss":
+                    text = activity.unmarked(text)
                 break
             # Kept right away, so nothing is lost if the answer comes tomorrow or the hub closes.
             saved = config.redact(text[:text.rindex(f"<ask-{token}>")].strip())

@@ -85,6 +85,30 @@ class Daily(base.EngineCase):
         self.assertEqual([files.location(a).read_bytes() for a in assets], data)
         self.assertFalse(list(self.project.iterdir()))
 
+    def test_marks_with_a_miscopied_code(self):
+        from core import activity, notes
+        code, wrong = "7103f0f33b1f1405", "7103f0f33b1f51405"
+        card = f"answer\n\n<handoff-{wrong}>\nwhere it stands\n</handoff-{code}>"
+        self.assertEqual(notes.split(activity.mend(card, code), code), ("answer", "where it stands", None))
+        self.assertEqual(activity.visible(card, code), "answer")
+        ask = f'done\n<ask-{code[:-1]}>[{{"question":"why","options":[]}}]</ask-{wrong}>'
+        self.assertEqual(activity.questions(activity.mend(ask, code), code), [dict(question="why", options=[])])
+        for other in ("<handoff-a90be1c27d3f4e58>x</handoff-a90be1c27d3f4e58>", "<ask-old>[]</ask-old>", f"the code {wrong}"):  # Not this call's
+            self.assertEqual(activity.mend(other, code), other)
+
+    def test_a_question_without_marks_can_be_read(self):
+        from core import activity
+        block = '```json\n[{"question": "What now?", "options": ["Go on", "Stop"]}]\n```'
+        self.assertEqual(activity.unmarked("answer\n\n" + block), "answer\n\nWhat now?\n\n- Go on\n- Stop")
+        for text in ("answer", block + "\nmore", '```json\n{"a": 1}\n```', '```json\n[{"question": "x", "permission": "edit"}]\n```', "```\n[broken\n```"):
+            self.assertEqual(activity.unmarked(text), text)
+        self.connect(base.cli("one"), base.cli("two"))
+        with mock.patch.object(runner, "run", return_value="answer\n\n" + block):
+            _, talk = self.go(members=["one", "two"], mode="discuss")
+            _, alone = self.go(members=["one"])
+        self.assertNotIn("```", talk[-1]["text"])
+        self.assertIn(block, alone[-1]["text"])  # Elsewhere it may be what the user wanted.
+
     def test_A3(self):
         from core import turns, activity
         import re
