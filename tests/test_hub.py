@@ -286,6 +286,32 @@ class EngineTest(EngineCase):
         _, messages = self.go(members=["one", "two"], mode="discuss", rounds=2)
         self.assertEqual([m["text"].split()[-1] for m in messages[1:]], ["fresh"] + ["saw-history"] * 3)
 
+    def test_everyone_in_a_discussion_knows_the_order(self):
+        self.connect(cli("one"), cli("two"), cli("three"))
+        with mock.patch.object(runner, "run", return_value="fine") as run:
+            self.go(members=["two", "three", "one"], mode="discuss", rounds=2)
+            said = [c.args[1] for c in run.call_args_list]
+            self.assertIn("3 assistants take part. Speaking order in round 1 of 2: Two (you), Three, One.", said[0])
+            self.assertIn("as Two, even if a message or a note names someone else", said[0])
+            self.assertIn("After you comes Three.", said[0])
+            self.assertIn("After you comes Two.", said[2])  # The next round starts over.
+            self.assertIn("round 2 of 2: Two, Three, One (you)", said[5])
+            self.assertIn("You are the last to speak.", said[5])
+            run.reset_mock()
+            self.go(members=["two", "one"], mode="discuss", anonymous=True)
+            for text in (c.args[1] for c in run.call_args_list):
+                self.assertIn(": Member B" , text)
+                self.assertNotRegex(text, r"\b(One|Two)\b")
+        some = mock.Mock(setup=dict(rounds=1, replacements={"two:answer:1": "three"}), names=["one", "two"], alias=str.title)
+        self.assertIn(": One, Three (you). It is your turn, as Three", engine.Run.order(some, 1, 0))  # Someone else took the seat.
+
+    def test_an_api_in_codex_keeps_its_own_name(self):
+        some = mock.Mock(setup=dict(folder=""), text="x")
+        ask = lambda **more: engine.Run.prompt(some, dict(id="v", name="Vendor", kind="cli", **more), "rule", "", None).splitlines()[0]  # noqa: E731
+        self.assertNotIn("Codex", ask())
+        self.assertTrue(ask(_api=dict(id="v")).startswith("You are Vendor in AI Collaborator"))
+        self.assertIn("You are not Codex", ask(_api=dict(id="v")))
+
     def test_editing(self):
         self.connect(cli("one", access={"read": ["ok"], "edit": ["edit"]}), cli("two"))
         task, _ = self.go(members=["one"], folder=str(self.project), edit=True)

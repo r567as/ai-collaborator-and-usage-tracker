@@ -512,9 +512,10 @@ function replyTools(t,m,card,compared=isProposal(t,m)) {
           tools.append(chipBtn(T.reviewNow,()=>choosePeople(t,m,'existing')));
       }
     }
-    if(!mine || m.text.length>90 || m.text.split('\n').length>3) { // foldCheck() hides the button when nothing would be hidden.
+    const long=m.text.length>90 || m.text.split('\n').length>3;
+    if(!mine || long || body.querySelector('.results .picture')) { // foldCheck() hides the button when nothing would be hidden.
       const id='fold-'+t.id+'-'+m.id;
-      const folded=mine ? memory.get(id)!=='0' : memory.get(id)==='1'; // Questions start folded.
+      const folded=mine && long ? memory.get(id)!=='0' : memory.get(id)==='1'; // Long questions start folded. A short one with pictures doesn't.
       const set=on=>{card.classList.toggle('folded',on);card.dataset.fold=on?'1':'';};
       set(folded);
       const fold=chipBtn(folded?T.unfold:T.fold,()=>{

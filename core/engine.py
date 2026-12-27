@@ -627,12 +627,12 @@ class Engine:
     def discuss(self, run):
         failed = 0
         for turn in range(run.setup["rounds"]):
-            for name in run.names:
+            for i, name in enumerate(run.names):
                 if run.early:
                     break
                 failed += not run.attempt(name, "answer", (
                     "This is a group discussion. Read what the others said, then add your own view. "
-                    "Say where you agree, where you disagree and why. Don't repeat points already made."), write=True)
+                    "Say where you agree, where you disagree and why. Don't repeat points already made. " + run.order(i, turn)), write=True)
         return self.finish(run, failed)
 
     def finish(self, run, failed, pack=None):
@@ -963,8 +963,18 @@ class Run:
 
     def alias(self, name):
         if self.setup.get("anonymous"):
-            return "Member " + (chr(65+self.names.index(name)) if name in self.names else "S")
+            return "Member " + (chr(65+sorted(self.names).index(name)) if name in self.names else "S")  # The same after a change of order
         return self.members.get(name,{}).get("name",name)
+
+    def order(self, at, turn):
+        """Who speaks when in a discussion. Without it an assistant guesses who is next, and the next one may believe the guess and answer as someone else."""
+        def who(i, turn):
+            return self.alias(self.setup.get("replacements", {}).get(f"{self.names[i]}:answer:{turn + 1}", self.names[i]))
+        rounds, count = self.setup["rounds"], len(self.names)
+        after = who(at + 1, turn) if at + 1 < count else who(0, turn + 1) if turn + 1 < rounds else None
+        return (f"{count} assistants take part. Speaking order in round {turn + 1} of {rounds}: " + ", ".join(who(i, turn) + (" (you)" if i == at else "") for i in range(count)) + ". "
+                f"It is your turn, as {who(at, turn)}, even if a message or a note names someone else as next. Speak only for yourself. "
+                + (f"After you comes {after}." if after else "You are the last to speak."))
 
     def join(self, messages, room, newest=False, whole=False):
         """Newest messages first until the limit, then back in order. One answer passes on up to HANDOFF characters."""
@@ -994,6 +1004,9 @@ class Run:
                  "Use the task's language unless asked otherwise."]
         if self.setup.get("anonymous"):
             lines[0] = "You are "+self.alias(member["id"])+". Keep identities private. Use only the supplied aliases."
+        if member.get("_api"):  # Codex introduces itself in its own instructions, and the user's notes for Codex come along.
+            lines[0] += (" The Codex program only runs you. You are not Codex, which is another assistant. "
+                         "Where the program's instructions, memory or AGENTS.md speak of Codex, they don't mean you. Never speak or sign as Codex.")
         if self.setup["folder"]:
             lines.append("You can't open files, so work from the text only and say so if you need one." if member["kind"] == "api"
                          else "You may read this project folder for the task. Look here unless given another path. "

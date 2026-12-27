@@ -573,6 +573,9 @@ async function daily() {
   checkCode('C3 folding again is saved', "card.classList.contains('folded') && memory.get('fold-test-42')==='1'");
   checkCode('Forgetting a deleted task removes what the page saved for it', "memory.set('draft-test','x');memory.forget('test');memory.get('fold-test-42')===null && memory.get('draft-test')===null");
   checkCode('C3 no fold for brief user message', "box.replaceChildren();replyTools({id:'test',status:'done'},{who:'user',id:43,status:'done',text:'x'},card);box.children[0].children.length===1");
+  checkCode('A brief message with a picture can be folded and starts open', "box.replaceChildren();box.querySelector=s=>s==='.results .picture'?{}:null;replyTools({id:'test',status:'done'},{who:'user',id:44,status:'done',text:'x'},card);box.querySelector=()=>null;!card.classList.contains('folded') && box.children[0].lastElementChild.textContent===T.fold");
+  await run("box.children[0].lastElementChild.onclick()");
+  checkCode('Folding a brief message with a picture is saved', "card.classList.contains('folded') && memory.get('fold-test-44')==='1'");
   checkCode('C6 explicit system default', "commonTheme()==='light'");
   checkCode('C2 secret replaces the prior draft', "rememberDraft('a','keep');rememberDraft('a','token: test');memory.get('draft-a')===''");
   checkCode('A7 overlap', "similar(grams('same paragraph'),grams('same paragraph!'))&&!similar(grams('different'),grams('text'))");
@@ -782,6 +785,18 @@ async function modeSwitches() {
     const {run,calls} = page();
     await run("setMode('custom');form().folder='project';form().steps=[{who:'a',task:'one',edit:true}];refresh();var prompted=false;confirmation=async()=>{prompted=true;return false};sendNow()");
     check('One editable workflow step respects the ordinary confirmation',run('prompted') && !calls.length,calls);
+  }
+  {
+    const {run,form,calls} = page();
+    run("setMode('discuss');form().members=['a','b','c'];refresh()");
+    check('A name in a discussion can be moved to another place',run("moveMember('c',0)") && form().members.join()==='c,a,b',form().members);
+    check('A name cannot leave the row',!run("moveMember('c',-1)||moveMember('b',3)||moveMember('x',0)") && form().members.join()==='c,a,b',form().members);
+    run("stepMember({key:'ArrowRight',shiftKey:true,preventDefault(){}},'c')");
+    check('Shift with an arrow key moves a name by one',form().members.join()==='a,c,b',form().members);
+    run("stepMember({key:'ArrowRight',preventDefault(){}},'c')");
+    check('An arrow key alone moves nothing',form().members.join()==='a,c,b',form().members);
+    await run('sendNow()');
+    check('The new order is sent',calls.at(-1).body?.members.join()==='a,c,b',calls.at(-1));
   }
   {
     const {run} = page();

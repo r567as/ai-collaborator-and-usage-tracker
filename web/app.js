@@ -264,6 +264,57 @@ function choose(id) { // A seat was clicked.
   if (i < 0 && f.members.length < seats[f.mode]) f.members.push(id); else if (i >= 0 && (f.members.length > 2 || !member(id).connected)) { f.members.splice(i, 1); if (f.summary === id) f.summary = ''; }
   refresh();
 }
+// In a discussion the order of the names is the order of speaking. Drag a name, or press Shift with an arrow key.
+function moveMember(id, to) {
+  const f = form(), from = f.members.indexOf(id);
+  if (from < 0 || to < 0 || to >= f.members.length || to === from) return false;
+  f.members.splice(to, 0, ...f.members.splice(from, 1));
+  return true;
+}
+let dragging = false;
+function dragMember(e, id) {
+  const chip = e.currentTarget, box = chip.parentElement, where0 = key();
+  if (e.button || dragging || e.target.closest('.leaveMember')) return;
+  const others = [...box.querySelectorAll('.recipient')].filter(c => c !== chip), start = chip.getBoundingClientRect();
+  // offsetLeft and offsetTop ignore the movement on screen, so names that are still sliding don't confuse the count.
+  const left = start.left - chip.offsetLeft, top = start.top - chip.offsetTop, dx = e.clientX - start.left, dy = e.clientY - start.top, first = [...box.children].indexOf(chip);
+  let to = first, moved = false;
+  const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (!moved) {
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      moved = dragging = true; chip.setPointerCapture(e.pointerId); chip.classList.add('dragging'); box.classList.add('sorting');
+    }
+    const x = ev.clientX - left, y = ev.clientY - top;
+    const at = others.filter(c => c.offsetTop + c.offsetHeight < y || c.offsetTop <= y && c.offsetLeft + c.offsetWidth / 2 < x).length;
+    if (at !== to) {
+      const before = others.map(c => [c.offsetLeft, c.offsetTop]);
+      if (at < others.length) others[at].before(chip); else others.at(-1).after(chip);
+      to = at;
+      if (!still()) others.forEach((c, i) => { const [a, b] = before[i]; if (a !== c.offsetLeft || b !== c.offsetTop) c.animate([{ transform: `translate(${a - c.offsetLeft}px,${b - c.offsetTop}px)` }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); });
+    }
+    chip.style.transform = `translate(${x - dx - chip.offsetLeft}px,${y - dy - chip.offsetTop}px)`;
+  };
+  const end = ev => {
+    if (ev.pointerId !== undefined && ev.pointerId !== e.pointerId || ev.type === 'keydown' && ev.key !== 'Escape') return;
+    for (const n of ['pointermove', 'pointerup', 'pointercancel']) removeEventListener(n, move), removeEventListener(n, end);
+    removeEventListener('keydown', end, true);
+    if (!moved) return;
+    if (ev.type === 'keydown') { ev.preventDefault(); ev.stopPropagation(); }
+    dragging = false; dockSign = ''; // The names are drawn again in the order that counts.
+    const swallow = c => { c.stopPropagation(); c.preventDefault(); }; // Letting go isn't a click on the name.
+    addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true));
+    if (ev.type === 'pointerup' && key() === where0) moveMember(id, to);
+    refresh();
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); addEventListener('keydown', end, true);
+}
+function stepMember(e, id) {
+  const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (!by || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  if (moveMember(id, form().members.indexOf(id) + by)) { refresh(); $('#tune-' + id)?.focus(); }
+}
 // Keep unsent choices with their own mode and conversation.
 const modeChoices = {};
 function setMode(m) {
@@ -353,6 +404,7 @@ function modelControls(id, now, change, running, fetchModels, prefix = '') {
   return [...menus, load].filter(Boolean);
 }
 function drawDock() {
+  if (dragging) return; // A name is being moved. The names are drawn again when it is let go.
   const f = form(), all = ready(), running = open?.status === 'running', few = short(f), folder = f.folder.trim();
   const team = f.mode === 'custom' ? [] : everyone(f).filter(id => member(id).connected && !(f.mode === 'compare' && f.dropped?.includes(id)));
   if (!team.includes(f.tuned)) f.tuned = team[0];
@@ -360,13 +412,13 @@ function drawDock() {
   const focus = document.activeElement?.id;
   const person = (i, role) => { const m = member(f.members[i]), solo = f.mode === 'solo', s = el('select', { id: 'person' + i, title: m.name, 'aria-label': solo ? T.members : role, disabled: running, onchange: e => put(i, e.target.value) }, options([...(m.connected ? [] : [[m.id, `${m.name} (${T.locked})`]]), ...all.map(x => [x.id, x.name])], m.id)); return el('span', { class: 'chip pick' }, face(m), !solo && el('small', {}, role), s); };
   const chip = id => {
-    const m = member(id), active = id === f.tuned, canTune = team.includes(id);
+    const m = member(id), active = id === f.tuned, canTune = team.includes(id), sortable = f.mode === 'discuss' && !running;
     const label = f.mode === 'compare' && f.dropped?.includes(id) ? m.name + ' · ' + T.dropped : m.connected ? m.name : m.name + ' (' + T.locked + ')';
-    const title = m.name + ' · ' + T.model + ' · ' + modelName(id, pair(id, f.models[id], f.efforts[id])[0]);
-    return el('span', { class: 'chip recipient' + (active ? ' selected' : '') },
+    const title = m.name + ' · ' + T.model + ' · ' + modelName(id, pair(id, f.models[id], f.efforts[id])[0]) + (sortable ? '\n' + T.dragOrder : '');
+    return el('span', { class: 'chip recipient' + (active ? ' selected' : '') + (sortable ? ' sortable' : ''), onpointerdown: sortable && (e => dragMember(e, id)), onkeydown: sortable && (e => stepMember(e, id)) },
       el('button', { id: 'tune-' + id, type: 'button', class: 'tuneMember', disabled: running || !canTune,
         'aria-pressed': String(active), 'aria-controls': 'models', title: canTune ? title : label, onclick: () => tune(id) }, face(m), label),
-      (f.members.length > 2 || !m.connected) && !running && el('button', { type: 'button', 'aria-label': T.leave + ' · ' + m.name, onclick: () => choose(id) }, '×'));
+      (f.members.length > 2 || !m.connected) && !running && el('button', { type: 'button', class: 'leaveMember', 'aria-label': T.leave + ' · ' + m.name, onclick: () => choose(id) }, '×'));
   };
   const rest = all.filter(m => !f.members.includes(m.id));
   $('#recipients').replaceChildren(...(f.mode === 'custom' ? f.steps.map((s, i) => el('span', { class: 'chip', title: s.task }, face(member(s.who)), el('small', {}, String(i + 1)), member(s.who).connected ? member(s.who).name : `${member(s.who).name} (${T.locked})`)) : few ? [el('span', { class: 'chip' }, T.needTwo)] : several(f) ? f.members.map(chip) : f.members.map((_, i) => person(i, f.mode === 'parallel' ? i ? T.worker(i) : T.judge : i ? T.reviewer : T.doer))),

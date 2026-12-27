@@ -97,6 +97,8 @@ main>header{border-bottom:1px solid var(--line);padding:0 var(--pad);gap:6px;pos
 #recipients .tuneMember{width:auto;height:auto;gap:5px;margin:0;padding:4px 6px 4px 10px;color:inherit;font-size:inherit;border-radius:30px}
 #recipients .tuneMember:only-child{margin-right:-9px;padding-right:10px}
 #recipients .tuneMember:disabled{opacity:1}
+#recipients .sortable{touch-action:none;user-select:none}#recipients .sortable .tuneMember{cursor:grab}
+#recipients .dragging{position:relative;z-index:2;box-shadow:0 4px 14px rgb(0 0 0/.18)}#recipients.sorting,#recipients.sorting *{cursor:grabbing!important}
 #models{align-items:center}#models select,.chip select{text-overflow:ellipsis}#models .chip{min-height:32px;border-radius:9px}
 #go{max-width:100%}
 @media(min-width:561px){#mode,#access,#models select{field-sizing:content}}

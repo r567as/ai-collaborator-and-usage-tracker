@@ -68,7 +68,7 @@ The limit is five rounds unless you change it, and you can set anything up to 10
 
 In **Compare**, several answer the same question without seeing each other. Continue with one, drop one, have them review each other, or pick the passages you want and combine them in a new task.
 
-In **Discuss**, they take turns and respond to each other. One can write the conclusion. You can hide who is who and let them stop early when they agree.
+In **Discuss**, they take turns and respond to each other. Drag the names above the message box to change who speaks when. One can write the conclusion. You can hide who is who and let them stop early when they agree.
 
 #### Parallel
 
@@ -204,7 +204,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 - **指定一人**：把一个任务交给一个成员。
 - **执行＋复核**：一人执行，另一人检查。默认逐步验收，做一步查一步，小任务一轮就能做完。轮次上限默认是 5，最多可以调到 100。每轮只退回一次，没改完的小问题留到下一轮。最后一步可以改两次，严重问题可以改三次，还没改好就给你一份简短报告，由你决定。在“复核设置”里可以改上限，也可以关掉“逐步验收”，等整个任务做完再一起复核。
 - **对比**：几个成员互不影响，各答一份，并排看。
-- **讨论**：轮流发言、互相回应，可以指定一人写结论。
+- **讨论**：轮流发言、互相回应，拖动输入框上方的名字可以调整顺序，可以指定一人写结论。
 - **并行编程**：一人先预审方案，最多三人同时动手，各改各的项目副本，最后由预审的人统一验收。改动可以一次全部批准，也可以逐个文件批准、打回或要求修改。批准的才会放进项目。想分几轮做，就打开“逐步验收”，轮次上限和上面一样。
 - **自定义**：自己排流程，最多十步，每步指定成员、型号和任务，可以存下来反复用。
 

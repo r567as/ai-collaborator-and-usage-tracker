@@ -479,6 +479,7 @@ for (const [k, list] of Object.entries({
  "andMore": [n => `and ${n} more`, n => `等，另有 ${n} 个`, n => `외 ${n}개`, n => `ほか${n}件`],
  "newsPick": ["Choose models", "去选型号", "모델 선택", "モデルを選ぶ"],
  "newsOk": ["OK", "知道了", "확인", "OK"],
+ "dragOrder": ["Drag to change the speaking order, or press Shift + ← →", "拖动可调整发言顺序，也可以按 Shift + ← →", "끌어서 발언 순서를 바꾸거나 Shift + ← →를 누르세요", "ドラッグ、または Shift + ← → で発言順を変えられます"],
  "manyAsk": [n => `${n} assistants are waiting for you`, n => `${n} 位成员在等你回答`, n => `멤버 ${n}명이 답변을 기다립니다`, n => `${n}人が回答を待っています`],
  "manyAskNote": ["Answer in any order. Each one goes on as soon as you submit.", "先答哪个都行，提交一个，那位成员就接着做。", "순서는 상관없습니다. 제출하면 그 멤버가 바로 이어서 합니다.", "順番は自由です。送信したメンバーから続きを進めます。"],
  "respondOne": ["Submit", "提交", "제출", "送信"],
