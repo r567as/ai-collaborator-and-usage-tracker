@@ -619,7 +619,7 @@ class QuotaTest(Case):
 
     def test_moods(self):
         day = 86400
-        for value, early, mood in ((0, 0, "empty"), (50, 4 * day, "critical"), (50, 2 * day, "danger"), (50, day / 2, "watch"), (10, -day, "watch"), (50, -day, "fine")):
+        for value, early, mood in ((0, 0, "empty"), (50, 4 * day, "critical"), (50, 2 * day, "danger"), (50, day / 2, "watch"), (98, 4 * day, "watch"), (51, 2 * day, "watch"), (10, -day, "watch"), (50, -day, "fine")):
             self.assertEqual(quota.mood(value, 10 * day - early, 10 * day, 20), mood)
         self.assertIsNone(quota.mood(50, None, None, 20))
 

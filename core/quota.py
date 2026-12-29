@@ -181,9 +181,10 @@ def mood(value, ends, due, low):
     if value <= 0:
         return "empty"
     early = due - ends if ends and due else 0
-    if early >= 3 * DAY:
+    plenty = value > 50  # A busy start says little about the whole period, so it is no alarm yet.
+    if early >= 3 * DAY and not plenty:
         return "critical"
-    if early > DAY:
+    if early > DAY and not plenty:
         return "danger"
     if early > 0 or value <= low:
         return "watch"
