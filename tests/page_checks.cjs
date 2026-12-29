@@ -799,6 +799,17 @@ async function modeSwitches() {
     check('The new order is sent',calls.at(-1).body?.members.join()==='a,c,b',calls.at(-1));
   }
   {
+    const {run,calls,restore,select} = page(), row={id:taskId,title:'old',status:'done',topicGuard:true,messages:[],queue:[],setup:{...setup,edit:false}};
+    const sent=async(change='')=>{ calls.length=0; restore(row); run(change+";$('#text').value='next'"); await run('sendNow()'); return calls.find(c=>c.url.endsWith('/reply'))?.body; };
+    check('A follow-up lets the assistant check the topic',(await sent())?.topic_guard===true,calls);
+    check('What the user has placed here is not checked again',(await sent("topicChosen={id:key(),text:'next'}"))?.text==='next' && calls.every(c=>!c.body?.topic_guard) && run('topicChosen')===null,calls);
+    check('Several answers side by side are not checked',(await sent("setMode('compare');form().members=['a','b']"))?.mode==='compare' && calls.every(c=>!c.body?.topic_guard),calls);
+    restore({...row,topicDraft:'x'});
+    check('A message that waits for a choice is offered',!select('#topicNotice').hidden && !!select('#topicNotice').textContent,select('#topicNotice').textContent);
+    restore({...row,topicDraft:'x',status:'running'});
+    check('It is not offered while the task runs',select('#topicNotice').hidden,'running');
+  }
+  {
     const {run} = page();
     run(`var work={mode:'parallel',members:['a','b','c'],milestones:true};
       var history=[['a','preflight'],['c','answer',1],['b','answer',1],['a','review',1],['b','answer',2],['c','answer',2],['a','review',2]]

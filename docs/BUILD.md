@@ -14,6 +14,7 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 | `core/check.py` | The test that unlocks an assistant |
 | `core/engine.py` | The ways of working and the prompts |
 | `core/turns.py`, `core/activity.py` | Per-step history, questions, recovery, program events and reported usage |
+| `core/topics.py` | Lets the assistant that answers say that a message belongs in another conversation, and keeps it until the user picks one |
 | `core/pace.py` | Every time limit, the stage report, saving after twelve hours, and how often a failed step is tried again |
 | `core/live.py` | Open lines to Claude Code and Codex, so the hub can send a message without interrupting them |
 | `core/actions.py` | References, reviews, comparison branches and task management |
@@ -35,7 +36,7 @@ The hub is plain Python and JavaScript, with no packages and no build step. Afte
 | `core/access.py` | The key for each run, so only this user can use the hub |
 | `core/window.py` | The hub's own window |
 | `core/server.py` | The local page and API |
-| `web/` | The page. All wording is in `text.js`, in English, Chinese, Korean and Japanese. `said.js` translates messages from the hub. The round table, relay track and theme change are in `motion.js`, workflows, changes and notes in `work.js`, task controls, downloads and confirmations in `actions.js`, and usage pages in `track.js` |
+| `web/` | The page. All wording is in `text.js`, in English, Chinese, Korean and Japanese. `said.js` translates messages from the hub. The round table, relay track and theme change are in `motion.js`, workflows, changes and notes in `work.js`, task controls, downloads, confirmations and the choice for a new topic in `actions.js`, and usage pages in `track.js` |
 
 ## Common changes
 
@@ -61,6 +62,7 @@ The page keeps the last response in memory for each of four requests, `state`, `
 | `GET /api/tasks`, `GET /api/tasks/<id>` | Pinned and recent tasks. `?q=` searches titles and messages and returns the matching message id in `hit`. Task detail includes `messages`, `files`, `pending`, `queue`, `stats`, `unfinished` and `layouts`. Each stored turn has its own mode, member order and dropped seats |
 | `POST /api/tasks` | Starts a task, returns its `id` |
 | `POST /api/tasks/<id>/reply` | `{"text": "..."}` continues it. For both reply and queue the page sends the displayed `turn` and `base_edit` from the saved setup. A stale turn or a permission that has since been revoked returns 409 |
+| `POST /api/tasks/<id>/topic` | For replies and queued messages sent with `"topic_guard": true` in `solo` or `review`. If the assistant takes one for a new topic, the turn is undone and task detail has its id in `topicDraft`. Send that as `item` to get `text` and `files`. Add `take:true` to claim it, which works once, then send it wherever the user wants. `{"list": true}` returns the titles of the other tasks |
 | `POST /api/tasks/<id>/queue` | Send a reply body with the current `turn` to enqueue it. For an existing entry send its `item` id, `turn` and `action` (`guide` prioritizes the next turn, `send` interrupts and sends, `cancel` removes). A stale interrupt cannot stop a later turn. Manual stop and server restart pause queued work. |
 | `POST /api/tasks/<id>/stop`, `/delete`, `/restore`, `/purge`, `GET /api/trash` | Stop work, move an idle task to trash, restore a task, delete a task in the trash for good with its files in `local/`, or list trash. The hub purges tasks after 10 days in the trash |
 | `POST /api/tasks/<id>/manage` | Send one of `title`, `pinned`, `favorite` or `{"member":"a","drop":true}`. Use false to restore a proposal. `{"abandon":true}` with the `turn` you saw puts an unfinished step aside after an error or a stop, and false takes that back |
@@ -135,6 +137,8 @@ A task or reply can include up to six upload ids in `attachments`. A reply can a
 Every message starts fresh, whoever answers. The hub puts together the memory, the key facts, what the user wrote earlier (about 6,000 characters), the handoff card, all messages newer than the card and the full last answer. After its answer, the assistant doing the work writes the facts and the card between marks such as `<handoff-3fa9c1>`. The code is new for each message, so an example in an answer is never taken for a note. The hub takes the notes off before it shows the answer. Reviewers, the assistants in `compare` and the workers in `parallel` write none. If the marks are missing or a note can't be used, the old notes stay and the newer messages are sent in full, up to `history_chars` in `local/settings.json`.
 
 Programs get a redacted transcript path. Follow-ups in Compare include only the user's regular messages and that assistant's own answers. Anonymous discussion uses aliases, omits notes and starts its history at the first anonymous turn. A directed reply or review quotes the selected answer. Each call gets a new random marker for questions, notes or ending a discussion. The hub waits ten minutes for an answer before pausing. The assistant is told to save its work before it asks. What it writes before the question is kept and goes to the next try. A reply to a question never grants access.
+
+With `topic_guard`, the first assistant is also asked to compare the message with the conversation. Only the mark `<topic-…/>` with the code of this call, and nothing else in the answer, undoes the turn. Until the first answer the message isn't part of the history. A stop, an error or a restart puts it there as usual, and the hub never sends it again by itself. If files were changed already, the step fails instead, so that nothing gets lost.
 
 ### Reviews and fixes
 

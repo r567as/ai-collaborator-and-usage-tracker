@@ -535,6 +535,8 @@ def invoke(run, slot, name, role, rule, before, access, folder, write, step, cho
             text, card, facts = notes.split(text, token) if write else (text,"",None)
             text, second = pace.more(text, token)
             again = (first or second) and not hand_in
+            if run.topic:
+                text = run.topic.decide(text)
             q = activity.questions(text, token, offer, surf)
             if not q:
                 if q == []:

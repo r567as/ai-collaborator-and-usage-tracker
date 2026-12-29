@@ -877,3 +877,108 @@ $('#forgetFolder').onclick=()=>{
   memory.set('defaultFolder','');$('#forgetFolder').hidden=true;
   $('#folder').value='';$('#folder').oninput({target:$('#folder')});$('#folder').onchange();
 };
+
+// A follow-up may turn out to be about something else. The assistant that answers says so, see core/topics.py, and the user picks where the message goes.
+let topicChosen = null, topicOffered = null, topicOpen = false; // topicChosen: the text whose place the user has just picked
+const checksTopic = (f, at, text) => !!at && !!open?.topicGuard && !commentsHere().length && ['solo', 'review'].includes(f.mode) && !(topicChosen?.id === at && topicChosen.text === text);
+const occupied = id => !!(drafts[id] || memory.get('draft-' + id) || baskets[id]?.length || comments[id]?.length);
+
+// The message waits on the server until a choice is made. Escape, another page or a new window lose neither it nor a newer draft.
+function drawTopic() {
+  const pending = open?.topicDraft, notice = $('#topicNotice');
+  notice.hidden = !pending || open.status === 'running';
+  if (notice.hidden) return;
+  notice.textContent = T.topicResume; notice.onclick = act(placeMessage);
+  if (pending !== topicOffered && !topicOpen) setTimeout(() => {
+    if (pending === open?.topicDraft && pending !== topicOffered && !topicOpen && !sending && settled() && !occupied(key()) && !document.hidden && !document.querySelector('dialog[open]')) notice.click();
+  }, 0);
+}
+
+// Resolves to 'new', 'here', 'cancel', a task from the list, or null.
+function pickPlace(found, direct) {
+  return new Promise(resolve => {
+    const source = key(), choices = el('div', { class: 'topicPlaces' });
+    let chosen = null;
+    const close = value => () => { chosen = value; box.close(); };
+    const option = (symbol, title, detail, pick, props = {}) => el('button', { type: 'button', class: 'topicOption', onclick: pick, ...props }, icon(symbol), el('span', {}, el('b', { title }, title), el('small', {}, detail)));
+    const other = option('chat', T.topicOther, T.topicMove, act(list), { 'data-topic': 'other' });
+    async function list() {
+      const rows = (await operation(source, 'topic', { list: true })).tasks;
+      if (!box.open || key() !== source) return;
+      const names = el('div', { class: 'topicPlaces' }), search = el('input', { type: 'search', placeholder: T.searchHint, 'aria-label': T.searchHint });
+      search.oninput = () => {
+        const words = search.value.trim().normalize('NFKC').toLowerCase(), match = rows.filter(t => t.title.normalize('NFKC').toLowerCase().includes(words));
+        names.replaceChildren(...match.length ? match.map(t => option('chat', t.title, occupied(t.id) ? T.topicOccupied : [when(t.updated), statusName(t.status)].join(' · '), close(t), { 'data-topic': t.id, disabled: occupied(t.id) })) : [el('small', {}, T.noMatch)]);
+      };
+      search.oninput();
+      choices.replaceChildren(el('div', { class: 'row topicSearch' }, search, el('button', { type: 'button', class: 'chip', 'data-topic': 'back', onclick: () => { start(); other.focus(); } }, T.topicBack)), names);
+      search.focus();
+    }
+    const start = () => choices.replaceChildren(
+      option('plus', direct ? T.topicSendNew : T.newChat, occupied('') ? T.topicOccupied : direct ? T.topicApart : T.topicReview, close('new'), { 'data-topic': 'new', disabled: occupied('') }), other);
+    if (!found.redacted) start();
+    const line = found.text.trim().split('\n', 1)[0].slice(0, 100);
+    const box = el('dialog', { class: 'folderReview topicChoice', 'aria-labelledby': 'topicTitle', 'aria-describedby': 'topicWhy' },
+      el('header', {}, el('b', { id: 'topicTitle' }, T.topicTitle)),
+      el('div', {}, el('p', { id: 'topicWhy' }, found.redacted ? T.topicMasked : T.topicWhy),
+        el('dl', {}, el('dt', {}, T.topicHere), el('dd', { title: open.title }, open.title), el('dt', {}, T.topicMessage), el('dd', { title: line }, line)),
+        found.files.length > 0 && el('small', {}, found.files.map(f => f.name).join(' · ')), choices),
+      el('footer', {}, el('button', { type: 'button', class: 'chip', autofocus: true, 'data-topic': 'cancel', onclick: close('cancel') }, T.topicEdit),
+        !found.redacted && el('button', { type: 'button', class: 'chip', 'data-topic': 'here', onclick: close('here') }, T.topicStay)));
+    const leave = () => box.close();
+    addEventListener('hashchange', leave);
+    box.onclose = () => { removeEventListener('hashchange', leave); box.remove(); resolve(chosen); };
+    document.body.append(box); box.showModal();
+  });
+}
+
+async function placeMessage() {
+  const from = key(), item = open?.topicDraft;
+  if (!item || topicOpen || sending || !settled() || open.status === 'running') return;
+  if (occupied(from)) return toast(T.topicBusy);
+  topicOpen = true; topicOffered = item;
+  const setup = JSON.stringify(form()), turn = open.messages.at(-1)?.turn;
+  const same = () => key() === from && settled() && open?.topicDraft === item && open.status !== 'running' && !sending && !occupied(from) && open.messages.at(-1)?.turn === turn && JSON.stringify(form()) === setup;
+  try {
+    const found = await operation(from, 'topic', { item });
+    if (!same()) return toast(T.topicChanged);
+    // A new task starts without file access, folder or browser. If this one had them, the user looks at it first.
+    const f = form(), direct = f.mode === 'solo' && !f.edit && !f.browser && !open.setup.browser && f.folder === (memory.get('defaultFolder') || '');
+    const choice = await pickPlace(found, direct);
+    if (!choice) return;
+    const to = choice === 'new' ? '' : choice.id || from;
+    if (choice.id) {
+      let target; try { target = await api('tasks/' + to); } catch { return toast(T.topicGone); }
+      if (target.title !== choice.title) return toast(T.topicChanged);
+    }
+    if (!same()) return toast(T.topicChanged);
+    if (occupied(to)) return toast(T.topicOccupied);
+    const files = found.files.map(({ id, name, size }) => ({ id, file: { name, size, type: '' } }));
+    $('#dock').inert = true; // Only one window gets the message. Nothing is sent if this fails.
+    try { await operation(from, 'topic', { item, take: true }); } finally { $('#dock').inert = false; }
+    const ready = same() && !occupied(to);
+    if (key() === from) { open.topicDraft = null; $('#topicNotice').hidden = true; }
+    if (ready && to !== from) return await moveMessage(from, to, found.text, files, direct);
+    drafts[from] = found.text; rememberDraft(from, found.text); baskets[from] = files;
+    if (key() === from && settled()) { $('#text').value = found.text; drawFiles(); canSend(); $('#text').focus(); }
+    if (!ready) return toast(T.topicChanged);
+    if (found.redacted) return toast(T.topicMasked);
+    if (choice === 'here') { confirmed.delete(from); topicChosen = { id: from, text: found.text }; await submit(); }
+  } finally { topicOpen = false; }
+}
+
+async function moveMessage(from, to, text, files, direct) {
+  if (!to) {
+    const f = form();
+    forms[''] = f.mode === 'solo' ? { ...blank(...f.members), models: { ...f.models }, efforts: { ...f.efforts } } : blank();
+    delete modeChoices['']; confirmed.delete(''); warned.delete('');
+  }
+  drafts[to] = text; rememberDraft(to, text); baskets[to] = files;
+  topicChosen = to ? { id: to, text } : null;
+  go(to);
+  if (!to && direct) {
+    await draw();
+    if (settled() && !key() && $('#text').value === text && !blocked(form())) return submit();
+  }
+  toast(T.topicMoved);
+}

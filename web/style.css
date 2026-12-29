@@ -395,3 +395,11 @@ button.mood.danger,.card button.mood.danger:not(.primary){min-height:0;height:au
 .readState[open]{padding:8px 0}.readState div{width:240px;max-height:none;white-space:normal;color:var(--muted);line-height:1.6}
 @media(max-width:700px){.plotHead{align-items:stretch}.plotTip{max-width:230px}}
 #browser[aria-pressed=true]{color:var(--brand);background:var(--soft);font-weight:600}#browserSign[hidden]{display:none}.signIn{display:grid;gap:4px;justify-items:start;margin:4px 0 8px}.signIn .chip{overflow-wrap:anywhere;white-space:normal;text-align:left}
+
+/* Where a message goes that the assistant took for a new topic */
+#topicNotice{flex:none;margin:0 0 8px;align-self:flex-start;white-space:normal;text-align:start;background:var(--soft);color:var(--brand-2)}#topicNotice[hidden]{display:none}
+.topicChoice{width:min(500px,94vw)}.topicChoice p{margin:0 0 12px;color:var(--ink-2)}.topicChoice>footer{justify-content:space-between;flex-wrap:wrap}
+.topicChoice dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0 0 12px;font-size:13px}.topicChoice dt{color:var(--muted)}.topicChoice dd{margin:0;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.topicPlaces{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block:8px 12px}.topicSearch{position:sticky;top:0;z-index:1;background:inherit}.topicSearch input{flex:1;min-width:0;margin:0}
+.topicOption{width:100%;justify-content:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;text-align:start}.topicOption:hover:not(:disabled){border-color:var(--brand);background:var(--soft)}
+.topicOption svg{flex:none;color:var(--brand)}.topicOption span{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.topicOption small{color:var(--muted)}

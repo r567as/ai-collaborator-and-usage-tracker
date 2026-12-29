@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import activity, browsing, integration, turns, check, codex_route, config, copies, files, models, notes, pace, preflight, runner
+from . import activity, browsing, integration, turns, check, codex_route, config, copies, files, models, notes, pace, preflight, runner, topics
 
 MODES = {"solo": (1, 1), "review": (2, 2), "compare": (2, 6), "discuss": (2, 6), "parallel": (2, 4), "custom": (1, 10)}
 ALL = "*"  # Notes with this task id belong to every task.
@@ -238,7 +238,7 @@ class Engine:
     def queued(self, key):
         with self.lock:
             urgent = self.running.get(key, {}).get("next")
-            rows = self.store.rows("select * from outbox where task=? order by priority desc,rowid", key)
+            rows = self.store.rows("select * from outbox where task=? and ifnull(issue,'') not in (?,?) order by priority desc,rowid", key, topics.CHECK, topics.CHOOSE)
             result = []
             for row in rows:
                 body = json.loads(row["body"])
@@ -269,7 +269,7 @@ class Engine:
             ident = data.get("item")
             if not isinstance(ident, str) or action not in ("send", "cancel", "guide"):
                 raise Refused(400, "Check the task settings")
-            rows = self.store.rows("select body from outbox where task=? and id=?", key, ident)
+            rows = self.store.rows("select body from outbox where task=? and id=? and ifnull(issue,'') not in (?,?)", key, ident, topics.CHECK, topics.CHOOSE)
             if not rows or job and job.get("next"):
                 raise Refused(409, "This request has changed")
             body = json.loads(rows[0]["body"])
@@ -396,7 +396,8 @@ class Engine:
                 if folder:
                     setup["root"] = copies.same(folder)
                 info = {k:setup[k] for k in ("source","targets","action") if k in setup}
-                turn = self.store.begin(key, keep or setup, text, title, data.get("attachments", []), info, setup, queued)
+                turn = self.store.begin(key, keep or setup, text, title, data.get("attachments", []), info, setup, queued,
+                                        data["text"] if not title and topics.wanted(setup, data) else None)
             if turn is None:
                 raise Refused(404, "No such task")
             job = dict(setup=setup, stop=threading.Event())
@@ -485,7 +486,9 @@ class Engine:
                 try:
                     if note == pace.LONG:
                         self.store.write("update plans set body=? where task=? and turn=?", json.dumps(setup), key, turn)
-                    self.store.set_task(key, status, note)
+                    topic = run.topic if run else topics.find(self.store, key, turn)
+                    if not (topic and topic.ended(status)):
+                        self.store.set_task(key, status, note)
                 finally:
                     job = self.running.pop(key)
                     self.waits.pop(key, None)
@@ -861,6 +864,7 @@ class Run:
         self.members, self.cut = engine.ready(), False  # cut: the newest answer was too long to pass on in full
         self.early, self.sequence, self.count_lock = None, {}, threading.Lock()
         self.work, self.copying = None, threading.Lock()  # Copies of the project, for those who work at the same time
+        self.topic = topics.find(self.store, key, turn)  # Set while the first answer decides whether the message belongs here
         self.clock, self.givers = pace.Clock(), {}  # givers: who gave the last answer of a step, if someone took over
         self.completed = {m["slot"]:dict(m,info=json.loads(m["info"] or "{}")) for m in self.store.rows(
             "select c.slot,m.* from messages m join calls c using(id) where m.task=? and m.turn=? and m.status='done'",key,turn)}
@@ -1014,7 +1018,9 @@ class Run:
         if before:
             lines += ["", config.redact(before)]  # An answer or a file may have shown a key.
         lines += ["", "=== The user's task ===", self.text, "", "=== What to do now ===", rule]
-        return "\n".join([*lines, "", "=== Notes for the next assistant ===", notes.rule(code)] if code else lines)
+        if code:
+            lines += ["", "=== Notes for the next assistant ===", notes.rule(code) + (self.topic.rule(code) if self.topic else "")]
+        return "\n".join(lines)
 
     def ask(self, name, role, rule, before=None, access="read", folder=None, write=False, step=None, choice=None):
         with self.count_lock:

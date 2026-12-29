@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import accounts, browsing, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, popup, preflight, processes, quota, runner, store, words
+from . import accounts, browsing, desktop, integration, actions, turns, access, check, codex_route, config, copies, engine, files, lock, models, notes, notify, pace, popup, preflight, processes, quota, runner, store, topics, words
 
 WEB = config.ROOT / "web"
 FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/text.js": ("text.js", "text/javascript"),
@@ -18,7 +18,7 @@ FILES = {"/actions.js": ("actions.js", "text/javascript"), "/": ("index.html", "
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 BODY_LIMIT = 512 * 1024
-TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|purge|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept|access))?")
+TASK = re.compile(r"/api/tasks/([0-9a-f]{12})(?:/(rework|file|act|manage|restore|purge|answer|resume|live|reply|queue|stop|delete|notes|changes|validate|use|accept|access|topic))?")
 DAY = 86400
 
 
@@ -550,7 +550,7 @@ class Handler(BaseHTTPRequestHandler):
                 detail = dict(task, **turns.details(hub.engine,key), queue=hub.engine.queued(key), messages=messages, files=files.rows(hub.store, key), changes=dict(id=kept["id"], turn=kept["turn"], **copies.summary(kept["body"])) if kept else None,
                                  notes={k: bool(row) and bool(notes.load(row, k) if k == "card" else notes.show_facts(notes.load(row, k)))
                                         for k in ("card", "facts") for row in [hub.store.note(key, k)]})
-                return 200, displayed(detail)
+                return 200, displayed(topics.detail(hub.store, detail))
             if method == "GET" and action == "live":
                 return 200, turns.live(hub.engine, key)
             if action in ("notes", "changes", "validate", "use") and not hub.store.task(key):
@@ -584,6 +584,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, dict(id=key)
             if method == "POST" and action == "stop":
                 return 200, dict(stopping=hub.engine.stop(key, data.get("turn")))
+            if method == "POST" and action == "topic":
+                found = topics.choose(hub.engine, key, data)
+                return 200, dict(tasks=display_titles(found["tasks"])) if "tasks" in found else found
             if method == "POST" and action == "accept":
                 hub.engine.accept(key)
                 return 200, dict(id=key)

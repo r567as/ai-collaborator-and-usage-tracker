@@ -25,7 +25,7 @@ class Stuck(Paused):
     """An assistant did the same thing again and again."""
 
 
-MARK = re.compile(r"(</?(?:handoff|facts|ask|more|end|shot)-)([0-9a-z]{8,32})(?=\s*/?>)")
+MARK = re.compile(r"(</?(?:handoff|facts|ask|more|end|shot|topic)-)([0-9a-z]{8,32})(?=\s*/?>)")
 
 
 def mend(text, code):
@@ -117,7 +117,7 @@ def visible(text, code, writing=False):
         text = re.sub(r"(?<![!-~])[!-~]+$", "", text)
     if code:
         text = mend(text, code)
-        text = re.split(rf"<(?:handoff|facts|ask|more|end|shot)-{code}\b", text)[0]
+        text = re.split(rf"<(?:handoff|facts|ask|more|end|shot|topic)-{code}\b", text)[0]
     return config.redact(text).strip()
 
 

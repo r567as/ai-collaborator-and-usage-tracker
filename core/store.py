@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 
-from . import config, files
+from . import config, files, topics
 
 SCHEMA = """
 create table if not exists tasks(id text primary key, title text, status text, note text, setup text, created real, updated real);
@@ -170,13 +170,16 @@ class Store:
     def interrupted(self):
         """After a restart nothing is running any more. Say so instead of showing it as active."""
         note = "The hub closed while this was running"
+        for topic in topics.held(self):  # It may have used tools already, so it is never sent again by itself.
+            topic.accept()
         self.write("update messages set status='failed', error=?, ended=? where status='running'", note, time.time())
         self.write("update tasks set status='stopped', note=? where status='running'", note)
 
         self.write("update outbox set issue='paused' where issue is null")
 
-    def begin(self, key, setup, text, title=None, uploads=None, info=None, plan=None, queued=None):
-        """A new task (with a title) or the next turn of one, all or nothing. Returns the turn, or None if the task is gone."""
+    def begin(self, key, setup, text, title=None, uploads=None, info=None, plan=None, queued=None, guard=None):
+        """A new task (with a title) or the next turn of one, all or nothing. Returns the turn, or None if the task is gone.
+        guard: the text as the user typed it, if the first answer decides whether it belongs here, see topics.py."""
         now = time.time()
         with self.lock, self.db:
             if queued is not None:
@@ -188,10 +191,13 @@ class Store:
                 self.db.execute("""insert or ignore into plans(task,turn,body)
                     select id,(select max(turn) from messages where task=tasks.id),setup
                     from tasks where id=? and removed=0 and fork_at=0""", (key,))
+            prior = guard and self.db.execute("select status,note,setup,updated from tasks where id=?", (key,)).fetchone()
             if title is not None:
                 self.db.execute("insert into tasks(id,title,status,note,setup,created,updated) values(?,?,?,?,?,?,?)", (key, title, "running", None, json.dumps(setup), now, now))
             elif self.db.execute("update tasks set status='running', note=null, setup=?, updated=? where id=? and removed=0", (json.dumps(setup), now, key)).rowcount != 1:
                 return None
+            if guard:
+                info, text = topics.hold(self.db, key, dict(prior), guard, uploads, info), ""
             turn = self.db.execute("select coalesce(max(turn), 0) + 1 from messages where task=?", (key,)).fetchone()[0]
             row = self.db.execute("insert into messages(task,turn,who,role,status,text,started,ended) values(?,?,'user','task','done',?,?,?)", (key, turn, text, now, now))
             self.db.execute("insert into plans values(?,?,?)", (key, turn, json.dumps(plan or setup)))

@@ -117,6 +117,7 @@ Sending the whole conversation again would use more of your plan after every ans
 - **Models:** set each assistant's usual model and effort level under **Models and usage**, with **Defaults** on its card. That is saved for new tasks. What you choose below the message box counts for that task only. In Compare or Discuss, click the assistant's name above the box first. The × removes it. The hub reads the model lists when you first open it each day and tells you if something changed.
 - **Live text:** you see the answer while Claude Code, Codex or Antigravity is writing it. Other programs and normal APIs show it when it is finished.
 - **Follow-ups** go into the queue above the input box while a turn is running. Press Enter to queue. **Steer** moves a message to the front for the next turn. Use **… → Interrupt and send now** to stop the current turn first. The stop button pauses pending messages.
+- **A new topic in an old task:** in Assign and Do + review, the assistant first compares your message with the conversation. If it is clearly about something else, it stops and you choose: send it in a new task, move it to another one, or send it here anyway. The notes of the old task stay as they were. The check is part of the normal call, but if the assistant stops, sending the message is a second one.
 - **Long work:** there is no short time limit. After two hours the assistant is asked for a stage report and decides itself whether to go on in a new round. You get no alert for that. If no report comes within another half hour, the step stops and you are told. In step-by-step work the step is handed in for review instead. After 12 hours of work the hub has it saved and asks you whether to go on. Every round uses your plan or credit.
 - **Errors and repeats:** in step-by-step work, a step that fails is tried again up to three times. If an assistant does the same thing ten times in a row with the same result, that step pauses. You decide whether to go on, use someone else or stop.
 - **Notifications:** turn on pop-ups on your computer under **Settings**. For your phone, your assistant can connect Slack, Discord, Telegram, WeChat Work and others. Both have their own settings: which events they tell you about, and whether they show the task's title. [What is easy and what isn't](docs/NOTIFICATIONS.md)
@@ -239,6 +240,7 @@ It is a small core of plain Python and JavaScript. Add assistants, ways of worki
 ### 更多功能与使用细节
 
 - **插话**：运行中按 Enter 或点发送，消息会排在输入框上方。本轮正常完成后按顺序发送。点“引导”让这条消息排在下一轮，点“… → 打断并立即发送”则先停止当前回复。垃圾桶可取消排队，方形停止键会暂停队列。
+- **发错会话**：在指定一人和执行＋复核里，成员会先看你的消息和当前对话是不是一回事。明显是另一件事时，它会停下来让你选：新开会话、带去别的会话，或者仍在这里发送。原会话的交接卡和长期信息不会变。判断和回答是同一次调用，不过停下以后再发送，就要多用一次。
 - **型号和强度**：在**模型与用量**的**默认设置**里，给每个成员设好型号和思考强度，新会话都会沿用。输入框下面选的只对当前会话有效。对比和讨论时，先点输入框上方的成员名，再在下面选。型号列表从你的客户端和 API 读取，每天第一次打开时自动更新，有变化会弹窗告诉你。
 - **边写边显示**：Claude Code、Codex 和 Antigravity 写到哪，页面就显示到哪。其他程序和普通接口写完才显示。
 - **长任务**：没有很短的时间限制。做满两小时，协作台会让成员写一份阶段汇报，要不要再开一轮由成员自己决定，不会提醒你。再过半小时还没交，这一步就停下并通知你。逐步验收则是先存好、交去复核。累计做满 12 小时，会先存好进度，再问你要不要继续。每一轮都会用掉额度或余额。
@@ -363,6 +365,7 @@ Python 3.10 이상과, 컴퓨터의 폴더에서 작업할 수 있는 AI가 하�
 ### 그 밖의 기능과 사용법
 
 - **이어서 보내기:** 답하는 중에 Enter를 누르면 메시지가 입력창 위에 줄을 섭니다. **우선 전송**을 누르면 그 메시지가 바로 다음 차례가 됩니다. 지금 답을 먼저 멈추려면 **… → 중단하고 지금 보내기**를 누르세요. 정지 버튼을 누르면 대기 중인 메시지도 멈춥니다.
+- **다른 주제를 보냈을 때:** 한 명 지정과 실행 + 검토에서는 멤버가 먼저 메시지를 지금 대화와 비교합니다. 분명히 다른 일이면 멈추고, 새 작업에서 보낼지, 다른 대화로 옮길지, 그대로 여기서 보낼지 직접 고르게 합니다. 원래 대화의 메모는 그대로입니다. 확인은 답변과 같은 호출에서 하지만, 멈춘 뒤 메시지를 보내면 한 번 더 호출합니다.
 - **모델과 강도:** **모델과 사용량**의 **기본 설정**에서 멤버마다 모델과 추론 강도를 정하면 새 작업에도 쓰입니다. 입력창 아래에서 고른 값은 그 작업에만 적용됩니다. 비교와 토론에서는 입력창 위의 멤버 이름을 먼저 누르세요. 목록은 사용 중인 프로그램과 API에서 읽습니다. 매일 처음 열 때 자동으로 갱신하고, 바뀐 것이 있으면 알려 줍니다.
 - **실시간 표시:** Claude Code, Codex, Antigravity의 답은 쓰는 동안 바로 보입니다. 다른 프로그램과 일반 API의 답은 다 쓴 뒤에 나옵니다.
 - **긴 작업:** 짧은 시간 제한은 없습니다. 두 시간이 지나면 멤버에게 중간 보고를 요청하고, 새 라운드로 이어 갈지는 멤버가 직접 정합니다. 이때는 알림을 보내지 않습니다. 30분이 더 지나도 보고가 없으면 그 단계를 멈추고 알려 줍니다. 단계별 작업에서는 저장한 뒤 검토로 넘깁니다. 작업 시간이 12시간이 되면 진행 상황을 저장하고 계속할지 묻습니다. 라운드마다 사용량이나 잔액이 듭니다.
@@ -487,6 +490,7 @@ AIからAIへ、内容をコピーして回る必要はありません。
 ### そのほかの機能と使い方
 
 - **続けて送る：** 回答中に Enter を押すと、メッセージが入力欄の上に並びます。**優先送信**を押すと、そのメッセージが次の番になります。今の回答を先に止めるときは **… → 中断して今すぐ送信** を使います。停止ボタンを押すと、待っているメッセージも止まります。
+- **別の話題を送ったとき：** 「1人に依頼」と「実行＋確認」では、メンバーがまずメッセージを今の会話と比べます。明らかに別の用件なら止まり、新しいタスクで送るか、別の会話に移すか、このまま送るかを選べます。元の会話のメモは変わりません。確認は回答と同じ呼び出しの中で行いますが、止まったあとに送ると、もう1回呼び出します。
 - **モデルと強度：** **モデルと使用量**の**既定の設定**でメンバーごとにモデルと思考の強度を決めると、新しいタスクでも使われます。入力欄の下で選んだものは、そのタスクだけに適用されます。比較と議論では、先に入力欄の上のメンバー名を押してください。一覧はお使いのプログラムとAPIから読み取ります。毎日最初に開いたときに自動で更新し、変更があればお知らせします。
 - **書きながら表示：** Claude Code、Codex、Antigravity の回答は、書いている途中から表示されます。ほかのプログラムと通常の API は、書き終わってから表示されます。
 - **長い作業：** 短い時間制限はありません。2時間たつとメンバーに途中報告を求め、次の回に進むかどうかはメンバーが自分で決めます。このとき通知は送りません。さらに30分たっても報告がなければ、その手順を止めて知らせます。1ステップずつ進める作業では、保存してから確認に回します。作業時間が12時間になると、進み具合を保存し、続けるかどうかを尋ねます。どの回も使用量や残高を消費します。

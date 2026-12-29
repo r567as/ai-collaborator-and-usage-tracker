@@ -470,7 +470,7 @@ const canSend = () => { const f = form(); $('#send').disabled = sending || !sett
 function refresh() {
   if (!ready().length) { $('#dock').hidden = true; return; }
   settle(form()); if (board?.heading.isConnected) drawBoard();
-  drawDock(); drawMembers(); drawTitle();
+  drawDock(); drawMembers(); drawTitle(); drawTopic();
 }
 async function sendNow() {
   const queue = open?.status === 'running', turn = open?.messages?.at(-1)?.turn;
@@ -481,6 +481,7 @@ async function sendNow() {
   const items = basket().slice(), folder=f.folder.trim();
   if (at) Object.assign(body, { turn, base_edit: !!open.setup.edit });
   if (commentsHere().length) body.quotes=commentsHere();
+  if (checksTopic(f, at, text)) body.topic_guard = true;
   if (!await authorize(f,body,items,at) || key()!==at || !settled())return;
   if (items.length) {
     body.attachments = await upload(items);
@@ -489,6 +490,7 @@ async function sendNow() {
   const path = at ? 'tasks/'+at+(queue ? '/queue' : '/reply') : 'tasks';
   const r = await dispatch(path, at ? body : {...body, folder});
   f.browser = undefined; // Each message needs its own yes.
+  topicChosen = null;
   delete baskets[at]; delete comments[at]; drawFiles(); drawComments();
   if (drafts[at] === undefined || drafts[at] === text) { delete drafts[at]; rememberDraft(at,""); } // Keep what was typed since.
   memory.set('access-' + (at || r.id), !f.allow === !f.edit ? '' : f.allow ? '1' : '0'); // The task itself keeps only what applied to this turn.
