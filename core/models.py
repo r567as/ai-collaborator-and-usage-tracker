@@ -19,6 +19,8 @@ LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 LEVEL = re.compile(r"[a-z]{1,20}")
 # Efforts that a provider documents but doesn't report. A list called "efforts" in members.json wins.
 KNOWN_APIS = {"https://api.deepseek.com": ["low", "medium", "high", "max"]}
+# These also list models from other makers. Only the makers the user has chosen a model from are kept.
+MIXED_APIS = {"https://ark.cn-beijing.volces.com/api/v3", "https://api.minimax.cn/v1"}
 SHOW = 20  # A longer list from an API is only shown in full on the models page. The user ticks what they need.
 lock = threading.Lock()
 
@@ -172,8 +174,34 @@ def from_agy(exe, member):
     return rows
 
 
+def maker(name):
+    return re.split(r"[-_./:]", name.lower())[0]
+
+
+def writes_text(row):
+    """False only if the provider says that a model makes something else, such as pictures, video or embeddings."""
+    kinds = row.get("modalities")
+    kinds = kinds.get("output_modalities") if isinstance(kinds, dict) else None
+    if isinstance(kinds, list) and kinds:
+        return "text" in kinds
+    return not str(row.get("domain") or "").endswith("Generation") and "embedding" not in row["id"].lower()
+
+
+def left_out(member, rows):
+    """The names in a provider's list that aren't offered here. A model in members.json is always offered."""
+    out = {m["id"] for m in rows if not writes_text(m)}
+    if member["base_url"].rstrip("/") in MIXED_APIS:
+        data = saved()
+        pair, picked = data["default"].get(member["id"]), data["picked"].get(member["id"])
+        used = [*member["models"], *(picked if isinstance(picked, list) else []), *(pair[:1] if isinstance(pair, list) else [])]
+        makers = {maker(x) for x in used if isinstance(x, str) and x}
+        if any(maker(m["id"]) in makers for m in rows):  # Otherwise the user has only named an endpoint of their own.
+            out |= {m["id"] for m in rows if maker(m["id"]) not in makers}
+    return out
+
+
 def from_api(member):
-    """GET /models, which both API styles document. It costs nothing."""
+    """GET /models, which both API styles document. It costs nothing. A model that isn't offered here has None."""
     key = config.secret(member["key_env"]) if member.get("key_env") else ""
     if member.get("key_env") and not key:
         raise runner.RunError(f"{member['name']}: {member['key_env']} isn't set")
@@ -186,8 +214,11 @@ def from_api(member):
     try:
         with urllib.request.build_opener(runner.NoRedirect, *runner.no_proxy(address)).open(urllib.request.Request(address, headers=headers), timeout=20) as reply:
             data = json.loads(reply.read(runner.OUTPUT_LIMIT))
-        rows = {}
+        rows, out = {}, left_out(member, data["data"])
         for m in data["data"]:
+            if m["id"] in out:
+                rows[m["id"]] = None
+                continue
             effort = (m.get("capabilities") or {}).get("effort") or {}
             rows[m["id"]] = dict(name=m.get("display_name"), efforts=[k for k, v in effort.items() if k in LEVELS and isinstance(v, dict) and v.get("supported")])
         return rows
@@ -224,7 +255,7 @@ def seen(ids):
 
 def refresh(member):
     """Ask one member for its list and keep it. After a failure the old list stays."""
-    kind, old = tool(member), saved()["found"].get(member["id"], {})
+    kind, old, out = tool(member), saved()["found"].get(member["id"], {}), set()
     try:
         if not kind:
             raise runner.RunError(f"{member['name']} has no known way to list its models. Write them in local/members.json")
@@ -235,13 +266,17 @@ def refresh(member):
             if not exe:
                 raise runner.RunError(f"The program {kind} was not found")
             rows = dict(claude=from_claude, codex=from_codex, agy=from_agy)[kind](exe, member)
-        now = dict(models=clean(rows), at=time.time(), error=None)
+        out = {k for k, v in rows.items() if v is None}
+        now = dict(models=clean({k: v for k, v in rows.items() if v is not None}), at=time.time(), error=None)
     except (runner.RunError, OSError, subprocess.SubprocessError) as exc:
         now = dict(old, error=str(exc) if isinstance(exc, runner.RunError) else type(exc).__name__)
     except Exception as exc:
         now = dict(old, error=f"The hub hit an error: {type(exc).__name__}")
-    if old.get("models") and slim(old["models"]) != slim(now["models"]) and member["id"] not in saved()["news"]:
-        change("news", member["id"], slim(old["models"]))  # Kept until the user has seen what is new.
+    # Kept until the user has seen what is new. A model that is still there but no longer offered here isn't gone.
+    waiting = saved()["news"].get(member["id"])
+    before = {k: v for k, v in (waiting if isinstance(waiting, dict) else slim(old.get("models") or {})).items() if k not in out}
+    if isinstance(waiting, dict) and before != waiting or waiting is None and before and before != slim(now["models"]):
+        change("news", member["id"], before)
     change("found", member["id"], now)
     return now
 

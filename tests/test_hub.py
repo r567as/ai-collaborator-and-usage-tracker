@@ -438,6 +438,53 @@ class ModelsTest(EngineCase):
             models.change("picked", "api", [])
             self.assertEqual(list(models.choices(member)), ["m1"])
 
+    def test_a_platform_with_models_from_many_makers(self):
+        """Volcano Ark lists Kimi and picture models too. They are neither offered nor news under the user's Doubao."""
+        text, video = dict(modalities=dict(output_modalities=["text"])), dict(modalities=dict(output_modalities=["video"]))
+        listed = [dict(id="doubao-seed-1", **text), dict(id="doubao-seedance-1", **video), dict(id="doubao-seedream-1", domain="ImageGeneration"),
+                  dict(id="doubao-embedding-1"), dict(id="glm-5", **text)]
+
+        class Api(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                data = json.dumps(dict(data=listed)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        web = HTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        base = f"http://127.0.0.1:{web.server_port}/v1"
+        member = config.member(dict(id="ark", kind="api", style="openai-chat", base_url=base, models=["doubao-seed-1"]))
+
+        def names():
+            found = models.refresh(member)
+            self.assertIsNone(found["error"])
+            return list(found["models"])
+        self.assertEqual(names(), ["doubao-seed-1", "glm-5"])  # An ordinary API keeps every maker.
+        models.change("found", "ark", dict(models={m["id"]: dict(name=m["id"], efforts=[]) for m in listed}))  # A list from an older version
+        with mock.patch.object(models, "MIXED_APIS", {base}):
+            self.assertEqual(names(), ["doubao-seed-1"])
+            self.assertIsNone(models.news(member))
+            listed.append(dict(id="kimi-k3", **text))
+            names()
+            self.assertIsNone(models.news(member))
+            listed.append(dict(id="doubao-seed-2", **text))
+            names()
+            self.assertEqual(models.news(member)["added"], ["doubao-seed-2"])
+            models.change("news", "ark", {"doubao-seed-1": ["doubao-seed-1", []], "glm-5": ["glm-5", []]})  # Unseen news from an older version
+            names()
+            self.assertEqual((models.news(member)["added"], models.news(member)["gone"]), (["doubao-seed-2"], []))
+            models.change("picked", "ark", ["kimi-k3"])  # Chosen by the user on purpose
+            self.assertEqual(names(), ["doubao-seed-1", "kimi-k3", "doubao-seed-2"])
+            member["models"] = ["ep-2026-abc"]
+            models.change("picked", "ark", None)
+            self.assertEqual(names(), ["doubao-seed-1", "glm-5", "kimi-k3", "doubao-seed-2"])
+
 
 class WaysToWorkTest(EngineCase):
     def test_step_by_step(self):

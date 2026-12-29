@@ -80,7 +80,7 @@ This asks every connected program and API for its models. It sends no message to
 | Claude Code | The list it gives to programs that embed it |
 | Codex | `model/list` of its [app-server](https://learn.chatgpt.com/docs/app-server) |
 | Antigravity | `agy models`. The effort level is part of the model's name there |
-| APIs | `GET /models` at `base_url` |
+| APIs | `GET /models` at `base_url`. Models that only make pictures, video or embeddings are left out. Volcano Ark and MiniMax also list other makers' models. You get those once `models` names one from that maker |
 | Other programs | Write `models` and, if there are any, `efforts` and `effort_args` yourself |
 
 A new list doesn't lock an assistant. Changes to `model_args` or `effort_args` do. So does a change to `models` for an API, or to the first entry of `models` for a program.
